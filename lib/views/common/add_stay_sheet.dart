@@ -464,7 +464,7 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
                                     onPressed: () async {
                                       final remainingIds = widget.stayToEdit!.linkedActivityIds.where((id) => id != act.id).toList();
                                       await repo.updateStay(widget.stayToEdit!.copyWith(linkedActivityIds: remainingIds));
-                                      await repo.updateActivity(act.copyWith(stayId: null));
+                                      await repo.updateActivity(act.copyWith(clearStayId: true));
                                     },
                                   ),
                                   const SizedBox(width: 4),

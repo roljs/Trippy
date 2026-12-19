@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
@@ -620,13 +620,7 @@ class _StayCard extends ConsumerWidget {
                   children: [
                     for (final link in stay.links)
                       InkWell(
-                        onTap: () async {
-                          final uri = Uri.tryParse(link);
-                          if (uri != null && await canLaunchUrl(uri)) {
-                            await launchUrl(uri,
-                                mode: LaunchMode.externalApplication);
-                          }
-                        },
+                        onTap: () => AttachmentUploadHelper.openLink(link),
                         borderRadius: BorderRadius.circular(4),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -648,7 +642,7 @@ class _StayCard extends ConsumerWidget {
                                 constraints:
                                     const BoxConstraints(maxWidth: 160),
                                 child: Text(
-                                  link,
+                                  AttachmentUploadHelper.formatLinkLabel(link),
                                   style: const TextStyle(
                                     fontSize: 10.5,
                                     color: AppColors.primary,
@@ -663,35 +657,39 @@ class _StayCard extends ConsumerWidget {
                         ),
                       ),
                     for (final att in stay.attachments)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.attach_file_rounded,
-                                size: 12, color: AppColors.textSecondary),
-                            const SizedBox(width: 4),
-                            ConstrainedBox(
-                              constraints:
-                                  const BoxConstraints(maxWidth: 140),
-                              child: Text(
-                                att,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  color: AppColors.textSecondary,
-                                  fontWeight: FontWeight.w500,
+                      InkWell(
+                        onTap: () => AttachmentUploadHelper.openAttachment(att, context),
+                        borderRadius: BorderRadius.circular(4),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.attach_file_rounded,
+                                  size: 12, color: AppColors.textSecondary),
+                              const SizedBox(width: 4),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 140),
+                                child: Text(
+                                  AttachmentUploadHelper.formatAttachmentLabel(att),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppColors.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                   ],
@@ -827,6 +825,7 @@ class _StayCard extends ConsumerWidget {
                                     if (canEdit) ...[
                                       const SizedBox(width: 4),
                                       IconButton(
+                                        key: ValueKey('unlink_activity_${act.id}'),
                                         icon: const Icon(Icons.link_off_rounded, size: 16, color: Colors.red),
                                         tooltip: 'Unlink Activity',
                                         padding: EdgeInsets.zero,
@@ -835,7 +834,7 @@ class _StayCard extends ConsumerWidget {
                                           final repo = ref.read(tripRepositoryProvider);
                                           final remainingIds = stay.linkedActivityIds.where((id) => id != act.id).toList();
                                           await repo.updateStay(stay.copyWith(linkedActivityIds: remainingIds));
-                                          await repo.updateActivity(act.copyWith(stayId: null));
+                                          await repo.updateActivity(act.copyWith(clearStayId: true));
                                         },
                                       ),
                                     ],

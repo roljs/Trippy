@@ -164,12 +164,39 @@ class AttachmentUploadHelper {
     return 'Attachment';
   }
 
-  /// Formats a link for clean presentation in chips.
-  /// Displays the friendly name if set, otherwise the full URL.
+  /// Formats a link for clean presentation in chips and lists.
+  /// Displays the friendly name if set, otherwise a clean host name (e.g. 'agoda.com')
+  /// instead of a verbose full URL.
   static String formatLinkLabel(String link) {
     final friendlyName = extractFriendlyName(link);
-    if (friendlyName != null) return friendlyName;
-    return extractUrlOrPath(link);
+    if (friendlyName != null && friendlyName.isNotEmpty) return friendlyName;
+    final target = extractUrlOrPath(link);
+    try {
+      final uri = Uri.tryParse(target);
+      if (uri != null && uri.host.isNotEmpty) {
+        var host = uri.host.toLowerCase();
+        if (host.startsWith('www.')) {
+          host = host.substring(4);
+        }
+        return host;
+      }
+    } catch (_) {}
+    return target;
+  }
+
+  /// Opens an external web link in the default browser.
+  static Future<bool> openLink(String raw) async {
+    final target = extractUrlOrPath(raw);
+    if (!isUrl(target)) return false;
+    try {
+      final uri = Uri.parse(target);
+      if (await canLaunchUrl(uri)) {
+        return await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      debugPrint('Error launching url: $e');
+    }
+    return false;
   }
 
   /// Checks if the attachment or link target is a URL.

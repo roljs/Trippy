@@ -400,31 +400,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Expanded mode initially shows day locations or Wake up at
-      expect(find.text('WAKE UP AT'), findsWidgets);
-      expect(find.text('SLEEP AT'), findsWidgets);
+      // Iteration 27: Compact mode is default, hiding Wake up at and Sleep at initially
+      expect(find.text('WAKE UP AT'), findsNothing);
+      expect(find.text('SLEEP AT'), findsNothing);
+      expect(find.byKey(const ValueKey('day_planner_header_expand_arrow')), findsWidgets);
+      expect(find.text('Itinerary'), findsWidgets);
 
-      // Double tap on header to collapse
+      // Double tap on header to expand
       final headerGesture = find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
       await tester.tap(headerGesture);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(headerGesture);
       await tester.pumpAndSettle();
 
-      // Compact mode hides Wake up at and Sleep at
-      expect(find.text('WAKE UP AT'), findsNothing);
-      expect(find.text('SLEEP AT'), findsNothing);
-      expect(find.text('Itinerary'), findsWidgets);
+      // Expanded mode shows Wake up at and Sleep at
+      expect(find.text('WAKE UP AT'), findsWidgets);
+      expect(find.text('SLEEP AT'), findsWidgets);
 
-      // Double tap again to expand back
+      // Double tap again to collapse back
       await tester.tap(headerGesture);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(headerGesture);
       await tester.pumpAndSettle();
 
-      // Expanded mode returns
-      expect(find.text('WAKE UP AT'), findsWidgets);
-      expect(find.text('SLEEP AT'), findsWidgets);
+      // Compact mode returns
+      expect(find.text('WAKE UP AT'), findsNothing);
+      expect(find.text('SLEEP AT'), findsNothing);
+      expect(find.byKey(const ValueKey('day_planner_header_expand_arrow')), findsWidgets);
     });
 
     testWidgets(

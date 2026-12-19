@@ -494,8 +494,21 @@ class FirestoreTripRepository implements TripRepository {
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: activity.lastModifiedSource ?? 'ui',
     );
+    final map = _cleanMap(stamped.toMap());
+    if (stamped.stayId == null) {
+      map['stayId'] = FieldValue.delete();
+    }
+    if (stamped.flightId == null) {
+      map['flightId'] = FieldValue.delete();
+    }
+    if (stamped.fromStayId == null) {
+      map['fromStayId'] = FieldValue.delete();
+    }
+    if (stamped.toStayId == null) {
+      map['toStayId'] = FieldValue.delete();
+    }
     await _activityDoc(stamped.tripId, stamped.id).set(
-      _cleanMap(stamped.toMap()),
+      map,
       SetOptions(merge: true),
     );
   }

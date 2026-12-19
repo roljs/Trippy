@@ -84,4 +84,56 @@ class MapLauncherHelper {
       return await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
     }
   }
+
+  /// Resolves directions Uri between origin, destination and optional waypoints.
+  static Uri getMultiStopDirectionsUri({
+    required String origin,
+    required String destination,
+    List<String> waypoints = const [],
+    TargetPlatform? platform,
+    bool isWeb = kIsWeb,
+  }) {
+    final encOrigin = Uri.encodeComponent(origin.trim());
+    final encDest = Uri.encodeComponent(destination.trim());
+    final cleanWaypoints = waypoints
+        .map((w) => w.trim())
+        .where((w) => w.isNotEmpty)
+        .map(Uri.encodeComponent)
+        .join('%7C'); // '|' encoded
+
+    var url =
+        'https://www.google.com/maps/dir/?api=1&origin=$encOrigin&destination=$encDest';
+    if (cleanWaypoints.isNotEmpty) {
+      url += '&waypoints=$cleanWaypoints';
+    }
+    return Uri.parse(url);
+  }
+
+  /// Opens multi-stop directions in Google Maps (native app or browser).
+  static Future<bool> openMultiStopDirections({
+    required String? origin,
+    required String? destination,
+    List<String> waypoints = const [],
+  }) async {
+    if (origin == null || destination == null) return false;
+    final orig = origin.trim();
+    final dest = destination.trim();
+    if (orig.isEmpty || dest.isEmpty) return false;
+
+    final primaryUri = getMultiStopDirectionsUri(
+      origin: orig,
+      destination: dest,
+      waypoints: waypoints,
+    );
+    try {
+      if (await canLaunchUrl(primaryUri)) {
+        return await launchUrl(primaryUri,
+            mode: LaunchMode.externalApplication);
+      }
+      return await launchUrl(primaryUri, mode: LaunchMode.platformDefault);
+    } catch (_) {
+      return await launchUrl(primaryUri, mode: LaunchMode.platformDefault);
+    }
+  }
 }
+

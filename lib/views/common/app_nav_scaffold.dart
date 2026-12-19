@@ -8,7 +8,6 @@ import '../dashboard/trip_dashboard_screen.dart';
 import '../day_planner/day_planner_view.dart';
 import '../flights/flights_view.dart';
 import '../logistics/logistics_view.dart';
-import '../settings/settings_screen.dart';
 import '../stays/stays_view.dart';
 import 'add_activity_sheet.dart';
 import 'add_flight_sheet.dart';
@@ -242,43 +241,58 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
               ),
               actions: [
                 if (activeTrip != null) ...[
-                  // 1. Trip-level Notes, Links & Attachments button
-                  IconButton(
+                  PopupMenuButton<String>(
+                    key: const ValueKey('trip_header_more_menu'),
                     icon: Badge(
                       isLabelVisible: (activeTrip.notes != null &&
                               activeTrip.notes!.trim().isNotEmpty) ||
                           activeTrip.links.isNotEmpty ||
                           activeTrip.attachments.isNotEmpty,
                       smallSize: 8,
-                      child: const Icon(Icons.description_outlined),
+                      child: const Icon(Icons.more_vert),
                     ),
-                    tooltip: 'Trip Notes & Attachments',
-                    onPressed: () {
-                      EditTripDialog.show(context, ref, activeTrip);
+                    tooltip: 'More Options',
+                    onSelected: (val) {
+                      if (val == 'notes') {
+                        EditTripDialog.show(context, ref, activeTrip);
+                      } else if (val == 'offline') {
+                        OfflineSyncDialog.show(context, trip: activeTrip);
+                      }
                     },
-                  ),
-                  // 2. Offline Travel Mode button
-                  IconButton(
-                    icon: const Icon(Icons.cloud_sync_outlined),
-                    tooltip: 'Offline Travel Mode',
-                    onPressed: () {
-                      OfflineSyncDialog.show(context, trip: activeTrip);
-                    },
+                    constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
+                        value: 'notes',
+                        child: Row(
+                          children: [
+                            Badge(
+                              isLabelVisible: (activeTrip.notes != null &&
+                                      activeTrip.notes!.trim().isNotEmpty) ||
+                                  activeTrip.links.isNotEmpty ||
+                                  activeTrip.attachments.isNotEmpty,
+                              smallSize: 7,
+                              child: const Icon(Icons.description_outlined,
+                                  size: 20, color: AppColors.primary),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(child: Text('Trip Details & Notes')),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'offline',
+                        child: Row(
+                          children: [
+                            Icon(Icons.cloud_sync_outlined,
+                                size: 20, color: AppColors.primary),
+                            SizedBox(width: 10),
+                            Expanded(child: Text('Offline Travel Mode')),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                // 3. Settings & AI Tokens
-                IconButton(
-                  icon: const Icon(Icons.settings_outlined),
-                  tooltip: 'Settings & AI Tokens',
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const SettingsScreen(),
-                      ),
-                    );
-                  },
-                ),
-                // 4. Account Profile Icon
                 const UserAccountButton(),
                 const SizedBox(width: 8),
               ],

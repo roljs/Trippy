@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_formatters.dart';
+import '../../../core/utils/home_location_helper.dart';
 import '../../../core/utils/map_launcher_helper.dart';
 import '../../../models/models.dart';
+import '../../../state/trip_providers.dart';
+import '../../common/activity_directions_dialog.dart';
 import '../../common/modification_source_badge.dart';
 
-class ActivityCardWidget extends StatelessWidget {
+class ActivityCardWidget extends ConsumerWidget {
   final Activity activity;
   final VoidCallback? onTap;
   final ValueChanged<bool>? onToggleCompleted;
+  final List<Activity>? dayActivities;
 
   const ActivityCardWidget({
     super.key,
     required this.activity,
     this.onTap,
     this.onToggleCompleted,
+    this.dayActivities,
   });
 
   Color _getCategoryColor(ActivityCategory cat) {
@@ -68,9 +74,26 @@ class ActivityCardWidget extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final catColor = _getCategoryColor(activity.category);
     final catContainerColor = _getCategoryContainerColor(activity.category);
+    final homeLoc = ref.watch(userHomeLocationProvider);
+    final allActivities = ref.watch(activeTripActivitiesProvider).value ?? [];
+    final effectiveDayActivities = dayActivities ??
+        allActivities
+            .where((a) =>
+                a.date.year == activity.date.year &&
+                a.date.month == activity.date.month &&
+                a.date.day == activity.date.day)
+            .toList();
+    final locStr = activity.locations.length > 1
+        ? 'Multiple Locations'
+        : (activity.location ??
+            (activity.category == ActivityCategory.transport &&
+                    activity.effectiveFromLocation != null &&
+                    activity.effectiveToLocation != null
+                ? '${activity.effectiveFromLocation} → ${activity.effectiveToLocation}'
+                : null));
 
     return InkWell(
       onTap: onTap,
@@ -204,39 +227,82 @@ class ActivityCardWidget extends StatelessWidget {
               ),
             ),
 
-            // Location
-            if (activity.location != null && activity.location!.isNotEmpty) ...[
+            // Location with Directions Button
+            if (locStr != null && locStr.isNotEmpty) ...[
               const SizedBox(height: 4),
-              InkWell(
-                onTap: () => MapLauncherHelper.openAddress(activity.location!),
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 13,
-                      color: AppColors.primary,
-                    ),
-                    const SizedBox(width: 3),
-                    Expanded(
-                      child: Text(
-                        activity.location!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        if (activity.locations.length > 1 ||
+                            (activity.category == ActivityCategory.transport &&
+                                activity.effectiveFromLocation != null &&
+                                activity.effectiveToLocation != null)) {
+                          ActivityDirectionsDialog.openDirectionsForActivity(
+                            context: context,
+                            activity: activity,
+                            dayActivities: effectiveDayActivities,
+                            configuredHomeAddress: homeLoc,
+                          );
+                        } else {
+                          final resolved =
+                              HomeLocationHelper.resolveLocationForDirections(
+                                  locStr, homeLoc);
+                          MapLauncherHelper.openAddress(resolved);
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(4),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 13,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              locStr,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 11,
+                            color: AppColors.textMuted,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.open_in_new_rounded,
-                      size: 11,
-                      color: AppColors.textMuted,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: ValueKey('activity_directions_${activity.id}'),
+                    icon: const Icon(
+                      Icons.directions_rounded,
+                      size: 16,
+                      color: AppColors.primary,
                     ),
-                  ],
-                ),
+                    tooltip: 'Directions',
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        ActivityDirectionsDialog.openDirectionsForActivity(
+                      context: context,
+                      activity: activity,
+                      dayActivities: effectiveDayActivities,
+                      configuredHomeAddress: homeLoc,
+                    ),
+                  ),
+                ],
               ),
             ],
 

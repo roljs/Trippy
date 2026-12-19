@@ -89,6 +89,7 @@ class Activity {
   final String title;
   final ActivityCategory category;
   final String? location;
+  final List<String> locations;
   final BookingStatus bookingStatus;
   final String? confirmationRef;
   final String? ticketUrl;
@@ -117,6 +118,7 @@ class Activity {
     required this.title,
     this.category = ActivityCategory.attraction,
     this.location,
+    this.locations = const [],
     this.bookingStatus = BookingStatus.planned,
     this.confirmationRef,
     this.ticketUrl,
@@ -136,6 +138,20 @@ class Activity {
     this.lastModifiedAt,
     this.lastModifiedSource,
   });
+
+  /// All locations associated with this activity
+  List<String> get allLocations {
+    if (locations.isNotEmpty) return locations;
+    if (location != null && location!.trim().isNotEmpty) return [location!.trim()];
+    return const [];
+  }
+
+  /// Primary location (first location if multiple)
+  String? get primaryLocation {
+    if (location != null && location!.trim().isNotEmpty) return location;
+    if (locations.isNotEmpty) return locations.first;
+    return null;
+  }
 
   bool get isModifiedByMcp => lastModifiedSource?.toLowerCase() == 'mcp';
   bool get isModifiedByUi => lastModifiedSource == null || lastModifiedSource?.toLowerCase() == 'ui';
@@ -193,6 +209,7 @@ class Activity {
     String? title,
     ActivityCategory? category,
     String? location,
+    List<String>? locations,
     BookingStatus? bookingStatus,
     String? confirmationRef,
     String? ticketUrl,
@@ -202,16 +219,27 @@ class Activity {
     double? cost,
     bool? isCompleted,
     String? stayId,
+    bool clearStayId = false,
     String? flightId,
+    bool clearFlightId = false,
     String? mealType,
+    bool clearMealType = false,
     String? fromLocation,
     String? toLocation,
     String? transportDirection,
     String? fromStayId,
+    bool clearFromStayId = false,
     String? toStayId,
+    bool clearToStayId = false,
     DateTime? lastModifiedAt,
     String? lastModifiedSource,
   }) {
+    final effectiveLocations = locations ?? this.locations;
+    final effectiveLocation = location ??
+        (locations != null && locations.isNotEmpty
+            ? locations.first
+            : this.location);
+
     return Activity(
       id: id ?? this.id,
       tripId: tripId ?? this.tripId,
@@ -220,7 +248,8 @@ class Activity {
       endTime: endTime ?? this.endTime,
       title: title ?? this.title,
       category: category ?? this.category,
-      location: location ?? this.location,
+      location: effectiveLocation,
+      locations: effectiveLocations,
       bookingStatus: bookingStatus ?? this.bookingStatus,
       confirmationRef: confirmationRef ?? this.confirmationRef,
       ticketUrl: ticketUrl ?? this.ticketUrl,
@@ -229,14 +258,14 @@ class Activity {
       attachments: attachments ?? this.attachments,
       cost: cost ?? this.cost,
       isCompleted: isCompleted ?? this.isCompleted,
-      stayId: stayId ?? this.stayId,
-      flightId: flightId ?? this.flightId,
-      mealType: mealType ?? this.mealType,
+      stayId: clearStayId ? null : (stayId ?? this.stayId),
+      flightId: clearFlightId ? null : (flightId ?? this.flightId),
+      mealType: clearMealType ? null : (mealType ?? this.mealType),
       fromLocation: fromLocation ?? this.fromLocation,
       toLocation: toLocation ?? this.toLocation,
       transportDirection: transportDirection ?? this.transportDirection,
-      fromStayId: fromStayId ?? this.fromStayId,
-      toStayId: toStayId ?? this.toStayId,
+      fromStayId: clearFromStayId ? null : (fromStayId ?? this.fromStayId),
+      toStayId: clearToStayId ? null : (toStayId ?? this.toStayId),
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       lastModifiedSource: lastModifiedSource ?? this.lastModifiedSource,
     );
@@ -252,6 +281,7 @@ class Activity {
       'title': title,
       'category': category.toJson(),
       'location': location,
+      if (locations.isNotEmpty) 'locations': locations,
       'bookingStatus': bookingStatus.toJson(),
       'confirmationRef': confirmationRef,
       'ticketUrl': ticketUrl,
@@ -274,6 +304,15 @@ class Activity {
   }
 
   factory Activity.fromMap(Map<String, dynamic> map) {
+    final rawLocations = (map['locations'] as List<dynamic>?)
+        ?.map((e) => e.toString())
+        .toList();
+    final singleLoc = map['location'] as String?;
+    final resolvedLocations = rawLocations ??
+        (singleLoc != null && singleLoc.isNotEmpty ? [singleLoc] : const <String>[]);
+    final resolvedLocation = singleLoc ??
+        (resolvedLocations.isNotEmpty ? resolvedLocations.first : null);
+
     return Activity(
       id: map['id'] as String? ?? '',
       tripId: map['tripId'] as String? ?? '',
@@ -282,7 +321,8 @@ class Activity {
       endTime: map['endTime'] as String?,
       title: map['title'] as String? ?? '',
       category: ActivityCategory.fromString(map['category'] as String?),
-      location: map['location'] as String?,
+      location: resolvedLocation,
+      locations: resolvedLocations,
       bookingStatus: BookingStatus.fromString(map['bookingStatus'] as String?),
       confirmationRef: map['confirmationRef'] as String?,
       ticketUrl: map['ticketUrl'] as String?,

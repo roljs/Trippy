@@ -295,7 +295,12 @@ class TrippyMcpToolDefinitions {
             'enum': ['attraction', 'dining', 'transport', 'entertainment', 'stay', 'custom'],
             'description': 'Category of activity.',
           },
-          'location': {'type': 'string', 'description': 'Address or place name.'},
+          'location': {'type': 'string', 'description': 'Address or primary place name.'},
+          'locations': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Optional list of locations/stops for activities with multiple locations (e.g. ["Grand Palace", "Wat Pho"]).',
+          },
           'notes': {'type': 'string', 'description': 'Optional notes or tips.'},
           'cost': {'type': 'number', 'description': 'Optional estimated or actual cost.'},
           'bookingStatus': {
@@ -344,6 +349,11 @@ class TrippyMcpToolDefinitions {
           'title': {'type': 'string', 'description': 'Updated title.'},
           'category': {'type': 'string', 'description': 'Updated category.'},
           'location': {'type': 'string', 'description': 'Updated location.'},
+          'locations': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Updated list of locations for activities with multiple locations.',
+          },
           'notes': {'type': 'string', 'description': 'Updated notes.'},
           'cost': {'type': 'number', 'description': 'Updated cost.'},
           'bookingStatus': {'type': 'string', 'description': 'Updated booking status.'},

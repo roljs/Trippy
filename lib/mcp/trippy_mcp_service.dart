@@ -998,6 +998,13 @@ class TrippyMcpService {
 
     final links = _parseStringList(args['links']);
     final attachments = _parseStringList(args['attachments']);
+    final rawLocations = args['locations'] != null
+        ? _parseStringList(args['locations'])
+        : (args['location'] != null && (args['location'] as String).isNotEmpty
+            ? [args['location'] as String]
+            : const <String>[]);
+    final location = args['location'] as String? ??
+        (rawLocations.isNotEmpty ? rawLocations.first : null);
 
     final activity = Activity(
       id: actId,
@@ -1007,7 +1014,8 @@ class TrippyMcpService {
       endTime: args['endTime'] as String?,
       title: args['title'] as String,
       category: category,
-      location: args['location'] as String?,
+      location: location,
+      locations: rawLocations,
       notes: args['notes'] as String?,
       cost: (args['cost'] as num?)?.toDouble(),
       bookingStatus: bookingStatus,
@@ -1095,6 +1103,11 @@ class TrippyMcpService {
       updatedAttachments = List<String>.from(updatedAttachments ?? existing.attachments)..addAll(toAdd);
     }
 
+    List<String>? updatedLocations;
+    if (args.containsKey('locations')) {
+      updatedLocations = _parseStringList(args['locations']);
+    }
+
     final ticketUrl = args.containsKey('ticketUrl')
         ? (args['ticketUrl'] as String?)
         : existing.ticketUrl;
@@ -1106,6 +1119,7 @@ class TrippyMcpService {
       title: args['title'] as String?,
       category: category,
       location: args['location'] as String?,
+      locations: updatedLocations,
       notes: args['notes'] as String?,
       cost: (args['cost'] as num?)?.toDouble(),
       bookingStatus: bookingStatus,

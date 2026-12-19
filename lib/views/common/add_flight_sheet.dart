@@ -619,7 +619,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                                       onPressed: () async {
                                         final remainingIds = widget.flightToEdit!.linkedActivityIds.where((id) => id != xfer.id).toList();
                                         await repo.updateFlight(widget.flightToEdit!.copyWith(linkedActivityIds: remainingIds));
-                                        await repo.updateActivity(xfer.copyWith(flightId: null));
+                                        await repo.updateActivity(xfer.copyWith(clearFlightId: true));
                                       },
                                     ),
                                     const SizedBox(width: 4),
