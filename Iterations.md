@@ -331,16 +331,15 @@ In Day Planner, implement the following features:
        - Attachment chips open `AttachmentPreviewDialog` on tap for instantaneous in-app offline preview.
 
 
-
-       # Iteration #26
-       1. Fix the UI in Day PLanner for activities that last 15mins and are next to others, the adjacent activity overlaps the UI of the 15min activity entirely covering its title. Make the minimum size for an activity card in the day planner to be 30mins instead. This doesn't mean activities cannot be shorter than 30mins, it just means that if the activity is shorter than 30mins, the activity card in the day planner will be the same size as a 30min activity card.
-       2. Swap the order of the top-level buttong in the top right so that the Trip sharing button shows on the left next to the trip title (only on web, on mobile should remain hidden) and the trip notes, offline and settings are shown on the right  next to the account icon.
-       3. When adding activities, do not automatically add new places to the day (at day-level locations). If activity is added via the UI, upon saving the activity, only if the Activity happens in a new place/city, suggest adding the place to the Day, but allow the user to reject. 
-       4. Fix a usability issue that causes accidental activity length changes when dragging the end of the activity, this is very sensitive and easy to do in mobile devices. Users trying to just scroll up and down accidentally hit the edge of an activity and make it longer or shorter. To prevent this, require an additional hold gesture on the edge handle of the activity before entering the mode where the user can change the duration of the activity by dragging. I.e. The user has to long press and hold the bottom edge of the activity (specifically the resize handle) for a certain time (e.g. 1 second) without scrolling to "arm" the resize mode, and only after this "arming" gesture does the edge become resizable via dragging, otherwise, a drag gesture anywhere else on the activity card (including the bottom edge) counts as a normal scroll movement for the timeline. Do the same for the drag control on the top right of the activity cards. 
-       5. Fix an UI issue in the new setting page in mobile screens, that makes the text that reads "Personal Access Tokens (AI Assistants) Model Context Protocol..." wrap into multiple vertical lines because the "Generate Token" occupies all the space on its right. Instead make the text be on top of the button.
-       6. OPtimize the UI real estate in Day PLanner to maximize vertical space for the scrollable hourly timeline on mobile devices. Make the Day header collapsible into a single line with just the date, badge with number of items and "itinerary" button. The other elements can be hidded or shown by douple tapping on the header. I.e. Double-tapping the header must toggle between compact mode and expanded mode. Compact mode must also hide the Wake up at and Sleep at elements, while expanded mode should show all elements as in the current layout. 
-       7. On the Trips tab, make the "+" button to add a trip a floating buttong on the right bottom corner consistent with the layout and coloring style of the other tabs (remove the + button from the toip header). Also fix the rendering of the 4 icons for edit/offline/share/download to avoid the download icon to be rendered outside the trip card.
-       8. OPtimize the UI of the Edit Activity dialog for mobile devices. The Category can be just a single droplist-style control instead of individual buttons for each category (this way it will occupy only one line). Also, add a small icon (like the one used in the Calendar view) that navigates to the Day planner view on the day and scroll position where that activity is. 
+# Iteration #26
+1. Fix the UI in Day PLanner for activities that last 15mins and are next to others, the adjacent activity overlaps the UI of the 15min activity entirely covering its title. Make the minimum size for an activity card in the day planner to be 30mins instead. This doesn't mean activities cannot be shorter than 30mins, it just means that if the activity is shorter than 30mins, the activity card in the day planner will be the same size as a 30min activity card.
+2. Swap the order of the top-level buttong in the top right so that the Trip sharing button shows on the left next to the trip title (only on web, on mobile should remain hidden) and the trip notes, offline and settings are shown on the right  next to the account icon.
+3. When adding activities, do not automatically add new places to the day (at day-level locations). If activity is added via the UI, upon saving the activity, only if the Activity happens in a new place/city, suggest adding the place to the Day, but allow the user to reject. 
+4. Fix a usability issue that causes accidental activity length changes when dragging the end of the activity, this is very sensitive and easy to do in mobile devices. Users trying to just scroll up and down accidentally hit the edge of an activity and make it longer or shorter. To prevent this, require an additional hold gesture on the edge handle of the activity before entering the mode where the user can change the duration of the activity by dragging. I.e. The user has to long press and hold the bottom edge of the activity (specifically the resize handle) for a certain time (e.g. 1 second) without scrolling to "arm" the resize mode, and only after this "arming" gesture does the edge become resizable via dragging, otherwise, a drag gesture anywhere else on the activity card (including the bottom edge) counts as a normal scroll movement for the timeline. Do the same for the drag control on the top right of the activity cards. 
+5. Fix an UI issue in the new setting page in mobile screens, that makes the text that reads "Personal Access Tokens (AI Assistants) Model Context Protocol..." wrap into multiple vertical lines because the "Generate Token" occupies all the space on its right. Instead make the text be on top of the button.
+6. OPtimize the UI real estate in Day PLanner to maximize vertical space for the scrollable hourly timeline on mobile devices. Make the Day header collapsible into a single line with just the date, badge with number of items and "itinerary" button. The other elements can be hidded or shown by douple tapping on the header. I.e. Double-tapping the header must toggle between compact mode and expanded mode. Compact mode must also hide the Wake up at and Sleep at elements, while expanded mode should show all elements as in the current layout. 
+7. On the Trips tab, make the "+" button to add a trip a floating buttong on the right bottom corner consistent with the layout and coloring style of the other tabs (remove the + button from the toip header). Also fix the rendering of the 4 icons for edit/offline/share/download to avoid the download icon to be rendered outside the trip card.
+8. OPtimize the UI of the Edit Activity dialog for mobile devices. The Category can be just a single droplist-style control instead of individual buttons for each category (this way it will occupy only one line). Also, add a small icon (like the one used in the Calendar view) that navigates to the Day planner view on the day and scroll position where that activity is. 
 
     - **Day Planner 30-Min Minimum Card Size (`lib/views/day_planner/day_planner_view.dart`)**:
       - Configured `minActivityHeight` to 30.0 dp (representing 30 minutes at 60 dp/hour) for all activities under 30 minutes, preventing overlapping cards and ensuring activity titles and times remain completely visible and legible even for 15-minute quick stops.
@@ -369,6 +368,223 @@ In Day Planner, implement the following features:
       - On mobile devices, rendered a single-line `DropdownButtonFormField<ActivityCategory>` replacing multi-line choice chips.
       - Added Day Planner navigation button (`Icons.open_in_new_rounded`) in the sheet header when editing an existing activity, focusing the target date, setting the scroll target minute position, and switching navigation to the Day Planner.
 
-# Iteration #26
+# Iteration #27
 1. Day planner view: Make the compact view (i.e. collapsed Day header and hidden wake up at and sleep at) the default. When collapsed ad a small and subtle down arrow under the date (without occupying additional vertical space) that indicates the header can be expanded. 
 2. Add a first-time, welcome experience that guides the user through the main features of the app in a non-intrusive way. This should be an optional experience that can be skipped and re-visited at any time from the settings menu.
+
+    - **Day Planner Default Compact View & Zero-Height Expand Arrow (`lib/views/day_planner/day_planner_view.dart`)**:
+      - Configured `_isHeaderCompact = true` by default in `_DayPlannerViewState`, defaulting the Day Planner header to single-line compact mode on open and hiding the Wake-Up subheader and Sleep-At footer to maximize vertical timeline real estate.
+      - Integrated a subtle down arrow icon (`Icons.keyboard_arrow_down_rounded`, 14dp, key `day_planner_header_expand_arrow`) positioned directly under the date text using `Stack(clipBehavior: Clip.none, children: [..., Positioned(bottom: -8, left: 0, child: ...)])`, ensuring it indicates expandable state without occupying any extra vertical layout height.
+      - Enabled both single-tap and double-tap gestures on `day_planner_header_double_tap_gesture` to seamlessly toggle between compact and expanded states.
+    - **First-Time Welcome Experience & Feature Tour Dialog (`lib/views/common/welcome_tour_dialog.dart`)**:
+      - Built a 5-step interactive feature walkthrough dialog (`WelcomeTourDialog.show(context, ref)`) highlighting Trippy's signature capabilities:
+        1. *Day Planner & Proportional Timeline*: 24-hour visual schedule with quick suggestions and drag-and-drop adjustments.
+        2. *Full Itinerary & Interactive Maps*: Chronological multi-city route tracking with flight connections and stay bars.
+        3. *Stays, Flights & Logistics*: Automated airport transfers, check-in/out sync, and confirmation tracking.
+        4. *AI & MCP Collaboration*: Seamless pairing with AI agents (Claude, Gemini, Antigravity) via Model Context Protocol and Personal Access Tokens.
+        5. *Offline Travel Ready*: 1-tap pre-caching of all trip details, documents, and attachments for reliable offline access anywhere.
+      - Designed with responsive layout, step dot indicators, "Skip" option, "Back" / "Next" / "Get Started" buttons, and full keyboard/modal dismissal.
+    - **Persistent State & Non-Intrusive Dismissal (`lib/state/trip_providers.dart`)**:
+      - Added `welcomeTourCompletedProvider` with `WelcomeTourCompletedNotifier`, persisting completion state to cross-platform storage (`welcome_tour_completed.flag`) so the tour is never shown again once skipped or finished.
+    - **Non-Intrusive Day Planner Banner (`lib/views/day_planner/day_planner_view.dart`)**:
+      - Added `_buildWelcomeTourBanner` at the top of the Day Planner when `!welcomeTourCompleted`, offering a friendly "New to Trippy?" prompt with 1-tap "Start Tour" and an instant dismiss (x) button.
+    - **Re-visitable Anytime via Settings (`lib/views/settings/settings_screen.dart`)**:
+      - Added a dedicated "Welcome Guide & Tour" card (`_buildWelcomeTourCard`) in the Settings screen with `start_welcome_tour_button`, allowing users to relaunch the full walkthrough whenever desired.
+
+# Iteration #28
+1. Enhance the "Directions" functionality by doing the following: 
+  1.1 On all activities, add a "Directions" button next to the location of the activity that shows a dialog to select the "From" and "To" destinations for the directions. The "From" must be preppulated with the location of the current activity and the "To" must be prepopulated with the location of the next activity of the day. If there is no next activity on that day, the "To" must be left empty.
+  1.2 The "From" and the "To" fields must also allow the user to select any other activity from the current day (except for Transport activities). The current day must be determined by the activity from which the directions button was pressed. The selection must show the activity titles (not the actual locations), but once an activity is selected, the corresponding "to/from" field must be populated with the location for that activity.
+  1.3. If an activity has two locations, like Transport activities, the "Directions" button must skip the "To/From" dialog and directly open the directions in Google maps. 
+  1.4. Once the user presses the "Show Directions" button, the dialog must close and the app must open Google Maps (native app if in mobile) with the directions between the selected "From" and "To" locations.
+2. On Day Planner, the existing "Map" button on the top header, must be repurposed to open Google Maps (via the dialog specified in 2.1 below) with the directions to go from the "Wake up at" location of the current day to the location of the first activity, then to the location of the next activity and so on until the last activity of the day and finally to the "Sleep At" location, in sequence. Transport activities must be ignored for this function. Also the existing "Map" functionality in day planner showing an embedded map must be removed/cleaned up. The "Map" button must still show a badge with the number of locations that would be considered for the entire day's route (ignoring Transport Activities).
+  2.1 When pressing the Map button in day planner, a dialog must be shown to allow the user to select up to 10 locations for the route, including the starting and finishing locations. The dialog must display all activities of the day with checkboxes (including "Wake up at" and "Sleep At", with first ten preselected) and allow the user to select/deselect them. Each element of the list must show the Activity name as Read only label and the location associated with that activity (even if empty) as a writeable field. The user must be able to override the location for the activity from this dialog. If the user edits the location for an activity, a subtle button must appear next to the location field with a floppy disk icon to save the new location for that activity. The dialog must also allow the user to change the order of the locations for the route (this should not impact the actual order of the activities in the actual itinerary, only the order for this specific map route) by enabling reordering using drag and drop. Once the user presses the "Show Directions" button on that dialog, the dialog must close and the app must open Google Maps (native app if in mobile) with the directions to go through all locations in the selected order.
+  2.2 If the "Wake up at" or "Sleep at" locations are a flight, then the location must correspond to the airport associated with the flight. Departure airport for "sleep at" and Arrival airport for "Wake up at".
+3. In the Settings page, add a field to configure "Home" location. This should be an optional field and if set, it should be used as the default starting and finishing locations for new trips. Also, when displaying "Wake up at" and "Sleep at" locations "Home" should be displayed instead of the actual address. Whenever Home location is used for directions, it must be replaced with the actual address before passing it to a maps application like Google Maps or displaying it in an actual map. The moniker "Home" should be usable on any location field and expanded to the actual address as needed.
+4. When toggling between collapsed and expanded Day header in day planner, preserve the scrolling location for the day (currently it resets to the beginning of the day).
+5. Transport Activities, replace the icon show on the right of the activity (currently a "Stay" icon) with a "..." icon that launches a selection dialog. The selection dialog, must have a tab that shows all the stays of the trip by name, and another tab that shows all the activities of the day (excluding Transport Activities) and should also allow the user to just select "Home". If a Stay or Activity is selected, its location must be used to populate the target location field. If "Home" is selected, the moniker "Home" must be populated into the location (it must not be expanded to its actual address). 
+6. Any location field must also display the "..." icon to show the location selection dialog as specified in #5 above. 
+
+    - **Activity Directions Dialog & Direct Transport Navigation (`lib/views/common/activity_directions_dialog.dart`, `lib/views/logistics/widgets/activity_card_widget.dart`, `lib/views/day_planner/day_planner_view.dart`)**:
+      - Added Directions icon button (`Icons.directions_rounded`) next to the location field in both `ActivityCardWidget` (`activity_directions_${activity.id}`) and Day Planner timeline activity cards (`day_planner_activity_directions_${act.id}`).
+      - For multi-location activities (e.g. transport with `fromLocation` and `location`/toLocation), the directions button immediately invokes Google Maps navigation (`MapLauncherHelper.openDirections`) between the two endpoints without prompting.
+      - For single-location activities, launches `ActivityDirectionsDialog` with prepopulated "From" (current activity location) and "To" (subsequent activity location on the same day, or empty if none).
+      - Added day activity selection chips and popup menus displaying activity titles for non-transport activities of that day, automatically populating the respective From/To text fields upon selection.
+      - "Show Directions" resolves "Home" monikers via `HomeLocationHelper.resolveLocationForDirections`, closes the dialog, and opens Google Maps in browser/native app.
+    - **Repurposed Day Planner Header Map Button & Reorderable Multi-Stop Route Dialog (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`, `lib/views/day_planner/day_planner_view.dart`, `lib/core/utils/map_launcher_helper.dart`)**:
+      - Cleaned up and removed the embedded map panel and toggle state in Day Planner.
+      - Repurposed the header map button (`header_map_button` and floating mobile map button) to display a badge count of total stops (`1 [Wake-up] + non-transport activities + 1 [Sleep-at]`) and open `DayRouteDirectionsDialog`.
+      - Built `DayRouteDirectionsDialog` showing all candidate stops with checkboxes (`route_stop_checkbox_${item.id}`), preselecting up to the first 10 stops with a maximum limit of 10 selections.
+      - Rendered read-only activity title labels alongside editable location text fields (`route_stop_location_field_${item.id}`) with a subtle floppy disk save icon (`save_route_location_${item.id}`) that updates the activity in `TripRepository` without affecting others.
+      - Implemented drag-and-drop reordering via Flutter's modern `ReorderableListView` (`onReorderItem`) to let users customize navigation waypoints without altering trip itinerary order.
+      - Flight resolution automatically maps arrival airport for "Wake up at" and departure airport for "Sleep at".
+      - "Show Directions" compiles Google Maps multi-stop waypoint URLs (`MapLauncherHelper.openMultiStopDirections`), seamlessly resolving any "Home" locations to actual configured addresses.
+    - **Home Location Configuration & Dynamic Moniker Resolution (`lib/core/utils/home_location_helper.dart`, `lib/state/trip_providers.dart`, `lib/views/settings/settings_screen.dart`, `lib/views/dashboard/trip_dashboard_screen.dart`)**:
+      - Added `UserHomeLocationNotifier` and `userHomeLocationProvider`, persisting the user's home location to `trippy_user_home_location` via `AttachmentStorage`.
+      - Implemented `_buildHomeLocationCard` in Settings with `home_location_text_field`, `save_home_location_button`, and `clear_home_location_button`.
+      - Prepopulated default starting and finishing locations in the "Create Trip" dialog (`trip_start_location_field`, `trip_finish_location_field`) with "Home" whenever configured.
+      - Built `HomeLocationHelper` with `formatForDisplay` to render the clean moniker `"Home"` in Day Planner "Wake up at" and "Sleep at" subheaders when matching the home address, while `resolveLocationForDirections` transparently substitutes the full address before calling navigation APIs.
+    - **Preserved Day Planner Scroll Position across Header Collapse/Expand (`lib/views/day_planner/day_planner_view.dart`)**:
+      - Created `_toggleHeaderCompact` which records `_scrollController.offset` prior to toggling header state and restores it on the subsequent frame via `WidgetsBinding.instance.addPostFrameCallback`, preventing timeline jumps.
+    - **Universal Location Picker Dialog for Stays, Day Activities, and Home (`lib/views/common/location_selection_dialog.dart`, `lib/views/common/add_activity_sheet.dart`)**:
+      - Replaced the transport Stay icon with a universal "..." button (`transport_from_location_picker_button`, `transport_to_location_picker_button`, `standard_location_picker_button`) across all transport and standard activity location fields.
+      - Built `LocationSelectionDialog` featuring a quick "Home" button (`quick_select_home_chip`) that populates the raw `"Home"` moniker directly, a "Stays" tab listing all trip stays by name, and an "Activities" tab listing that day's non-transport activities by title.
+
+# Iteration #29
+1. In the Route Directions dialog (Day planner), if two or more consecutive Activities have the same location only preselect the first one and do not pre-select the subsequent ones with same direction. Pre-select again only if you encounter a different location. Pre-select up to 10 locations. 
+2. In settings, the Save Home locations should be hidden if no changes have been made to the home location. 
+
+    - **Consecutive Same-Location Preselection Filter in Route Directions Dialog (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`)**:
+      - Updated `_DayRouteDirectionsDialogState.initState` preselection algorithm to detect duplicate locations across consecutive stops (including Wake-up, day activities, and Sleep-at).
+      - When two or more consecutive stops share the same location (resolved against configured home address and normalized), only the first stop is preselected. Subsequent stops with the identical location are left unselected by default.
+      - Preselection resumes as soon as a new, distinct location is encountered in the sequence, allowing return visits (e.g., returning to hotel for dinner) to be correctly preselected.
+      - Maintains the maximum limit of up to 10 preselected stops while allowing users to manually toggle any checkbox.
+    - **Dynamic Visibility for Save Home Location Button (`lib/views/settings/settings_screen.dart`)**:
+      - Added `_lastSyncedHome` and `_userHasEditedHomeLocation` state tracking to accurately compare the controller text against the active `userHomeLocationProvider` state.
+      - The `save_home_location_button` is now completely hidden when no changes have been made to the home location (including on initial screen load, after saving, after clearing, or when manual edits are reverted back to the saved address).
+      - When text in `home_location_text_field` differs from the saved home location, the Save button dynamically appears.
+
+# Iteration #30
+1. In the location selection dialog, add a tab for Airports that shows all the airports from the flights that happen on the same day.
+2. In the "Wake up at" and "Sleep At" locations, if the location is a flight, the title should just be formatted as: `Flight: <Flight Airline> <Flight Number>`.
+3. In the directions dialog (from activity), remove the action chips to select an activity as "From" and "To" and add a button to swap the "From" and "To" locations. Also, invert the pre-fill logic: the "To" must be pre-filled with the current activity location, and the "From" must be pre-filled with the previous activity location on the day (or empty if none).
+
+    - **Airports Tab in Location Selection Dialog (`lib/views/common/location_selection_dialog.dart`, `lib/views/common/add_activity_sheet.dart`)**:
+      - Expanded `LocationSelectionDialog` to include a 3rd tab (`Airports (count)` with `Icons.flight_rounded`) alongside "Stays" and "Activities".
+      - Populated with all departure and arrival airports from flights operating on the active day (`dayFlights`).
+      - Displayed formatted subtitles indicating context (e.g., `Departure • Airline FlightNumber`, `Arrival • Airline FlightNumber`, or `Departure & Arrival`), with each airport item keyed as `location_picker_airport_<AirportName>`.
+      - Connected all three location picker buttons (`transport_from_location_picker_button`, `transport_to_location_picker_button`, and `standard_location_picker_button`) in `AddActivitySheet` to pass `dayFlights` for the selected activity date.
+    - **Flight Title Formatting for Wake-Up and Sleep-At (`lib/views/day_planner/day_planner_view.dart`)**:
+      - Refactored `_resolveWakeUpLocation` and `_resolveSleepAtLocation` when backed by a flight to strictly format the display title as `'Flight: ${f.airline} ${f.flightNumber}'.trim()`, eliminating outdated verbose prefixes (`Arrival Flight (...)` or `Overnight Flight:`).
+      - Added a dedicated flight badge and edit button (`_openEditFlightModal`) in `_buildWakeUpSubHeader` matching the visual pattern of `_buildSleepAtFooter`.
+    - **Directions Dialog Swap Button & Inverted Prefill Direction (`lib/views/common/activity_directions_dialog.dart`)**:
+      - Inverted the prefill logic in `ActivityDirectionsDialog`: "To" is now prefilled with the current activity's location, and "From" is prefilled with the location of the previous non-transport activity of that day (empty if no preceding activity).
+      - Added a swap button (`reverse_directions_button` with `Icons.swap_vert_rounded`) positioned between the From and To fields allowing 1-tap switching of directions.
+      - Removed the quick location action chips underneath the From and To text input fields for a cleaner, streamlined layout.
+
+
+# Iteration #31
+1. Add the ability to add multiple locations to "Attraction" and "Other" activities. The other types should remain as they are. If an activity has multiple locations, all of them must be considered when generating the route for the day. For features where only considering one location is required, the first one should be considered. 
+2. When an activity with multiple locations is added, the Day view should indicate that "Multiple Locations" are included in the activity instead of listing them all. 
+3. When clicking, "Directions" on a transport activity, don't go directly to Google maps, show the same "Get Directions" intermediate dialog that allows you to confirm/re-select the "From" and "To" locations. The from and to must be pre-selected based on the transport activity. 
+4. On the "Get Directions" dialog, make the selection picking experience consistent with the location picking experience on the Activity card. I.e. The same "..." icon must be shown on the right of the location box and the same "Select Location" dialog must be used to allow picking a location. 
+5. The "Select Location" dialog should now include a day filter at the top that applies to all three tabs "Stays", "Activities", and "Airports". This will allow the user to select a location from a different day than the one they are currently viewing, which is useful for pre-planning and logistics. By default the Day filter must be set to the same day of the activity for which we are picking a location or the day in context, but the user can change it to any other day of the trip. The day picker filter/UI, must be the same as the one shown on top of the day planner. Stays, Activities and Airports, must be filtered according to the day selected. If an activity has multiple locations, all locations must be individually selectable. The name of each row should still show the name of the activity, but with a sequence number that indicates the location's index within the activity's locations and the total locations in the activity (e.g. "1/3") and the actual location/address underneath as currently shown for single location activities.
+6. Performance Issue: Saving an activity is now taking much longer than before. Check why and optimize the latency/performance of this operation. 
+
+    - **Multiple Locations for Attraction & Other Activities (`lib/models/activity.dart`, `lib/views/common/add_activity_sheet.dart`)**:
+      - Added `locations` list property to `Activity` model, along with `allLocations` and `primaryLocation` helpers, ensuring backwards and forward serialization compatibility with existing `location` strings.
+      - In `AddActivitySheet`, when category is `ActivityCategory.attraction` or `ActivityCategory.custom` ("Other"), multiple location inputs are supported with dynamic "Add Another Location" button (`add_location_input_button`), individual location removal (`remove_location_button_$i`), and per-location picker buttons (`location_picker_button_$i`). Other categories remain single-location.
+      - In `DayRouteDirectionsDialog` and `DayPlannerView.routeStopsCount`: multi-location activities are expanded into individual sequential stops (`"${act.title} (${i+1}/${total})"`) and included in the route calculation.
+    - **"Multiple Locations" Indicator in Day View (`lib/views/day_planner/day_planner_view.dart`, `lib/views/logistics/widgets/activity_card_widget.dart`)**:
+      - In the Day Planner timeline activity cards and `ActivityCardWidget`, when `activity.locations.length > 1`, `"Multiple Locations"` is displayed in place of single location strings.
+    - **Directions Dialog for Transport Activities (`lib/views/common/activity_directions_dialog.dart`, `lib/views/logistics/widgets/activity_card_widget.dart`, `lib/views/day_planner/day_planner_view.dart`)**:
+      - Tapping "Directions" on transport activities now opens the intermediate `ActivityDirectionsDialog` rather than opening Google Maps directly.
+      - Automatically pre-populates "From" with the transport activity's `effectiveFromLocation` and "To" with `effectiveToLocation`.
+    - **Location Picker Icon in Directions Dialog (`lib/views/common/activity_directions_dialog.dart`)**:
+      - Added "..." location picker buttons (`directions_from_location_picker_button` and `directions_to_location_picker_button`) adjacent to the "From" and "To" text fields.
+      - Tapping opens `LocationSelectionDialog` with full trip context to select locations from Stays, Activities, Airports, or Home.
+    - **Day Filter in LocationSelectionDialog (`lib/views/common/location_selection_dialog.dart`)**:
+      - Added top day navigation header (`location_picker_prev_day_button`, `location_picker_day_dropdown`, `location_picker_next_day_button`) displaying `'Day $dayNumber of ${days.length}'` matching the Day Planner view.
+      - Filters all 3 tabs (Stays, Activities, Airports) according to the selected date, defaulting to the activity's date or focused date.
+      - For multi-location activities, every location is rendered as an individually selectable row with title `"${act.title} (${i+1}/${total})"` and location address underneath (`ValueKey('location_picker_act_${act.id}_$i')`).
+    - **Save Activity Latency & Concurrency Optimization (`lib/views/common/add_activity_sheet.dart`)**:
+      - Pre-evaluates candidate city in memory before database writes, displaying any confirmation dialog immediately.
+      - Parallelizes all Firestore/repository updates (activity write, flight reciprocal links, stay reciprocal links, and day locations) using `Future.wait(writes)`.
+      - Sheet is promptly dismissed upon completion.
+
+# Iteration #32
+1. For activity cards with multiple locations on day planner view, change the logic to allow showing as many locations as possible in the available space instead of just showing "Multiple Locations" every time. The Multiple Locations label must be shown only if the space available is for a single line. 
+2. In the "Get Directions" dialog, remove the "Select Activity as From location" icon, since we now have the "..." which fulfills the same function. 
+3. Allow locations from Transport activities to show up in the "Select Location" dialog via new tab for Transport activities. This tab must show all from and to locations from each transport activity for the selected day. Similarly, in the Day Route Directions dialog, include To and From locations from Transport activities. I.e. remove the rule to ignore Transport activities on this dialog. The to and from locations from transport activities must be included in the chronological sequence and pre-selected as part of the pre-selection logic. Since transport activities have two locations, the same logic used for showing multi-location activities on this dialog must apply to Transport activities.
+
+    - **Adaptive Location Lines on Timeline Activity Cards (`lib/views/day_planner/day_planner_view.dart`)**:
+      - Dynamically calculates `maxLocLines` based on `cardHeight`. When `cardHeight < 72` (space for 1 line), displays `"Multiple Locations"`.
+      - When `cardHeight >= 72` (space for 2+ lines), renders each location on its own line up to `maxLocLines` (`act.locations.take(maxLocLines)`).
+    - **Removed Redundant From Activity Menu (`lib/views/common/activity_directions_dialog.dart`)**:
+      - Removed `directions_from_activity_menu` (`PopupMenuButton<Activity>`) and its tooltip `'Select activity as From location'` from the From field `suffixIcon`, retaining the `"..."` location picker button (`directions_from_location_picker_button`) that connects to `LocationSelectionDialog`.
+    - **Transport Tab in LocationSelectionDialog (`lib/views/common/location_selection_dialog.dart`)**:
+      - Expanded `DefaultTabController` from 3 to 4 tabs, introducing `'Transport (${transportOptions.length})'` with `Icons.directions_car_rounded`.
+      - Lists all `fromLocation` and `toLocation` points from transport activities occurring on the selected date as distinct rows (`"${act.title} (1/2 - From)"` and `"${act.title} (2/2 - To)"`, keyed as `location_picker_transport_${act.id}_from` and `location_picker_transport_${act.id}_to`).
+    - **Transport Stops in Day Route Directions & Route Count (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`, `lib/views/day_planner/day_planner_view.dart`)**:
+      - Included transport activities in the chronological stops of `DayRouteDirectionsDialog`, generating two stops (`(1/2)` From and `(2/2)` To) styled with transport iconography (`Icons.directions_car_rounded`).
+      - Consecutive identical locations between transport stops and neighboring activities/stays are suppressed by the preselection filter.
+      - Supported editing and saving transport stops back to the database (`fromLocation` at index 0, `toLocation` at index 1).
+      - Updated `routeStopsCount` in `DayPlannerView` header to add 2 stops per transport activity.
+
+# Iteration #33 - Mobile UI Optimizations for Directions, Locations, and Day Route Dialogs
+1. **Day Route Directions Transport Activity Handling (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`)**:
+   - Changed pre-selection logic to avoid preselecting any locations from activities of type Transport (`isSelected: false`).
+   - Added a switch toggle (`day_route_show_transport_toggle`) at the top of the dialog to show or hide locations from Transport Activities.
+   - By default, Transport activities are hidden and not pre-selected.
+2. **Optimize Day Route Directions Dialog for Mobile UI (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`)**:
+   - Maximized horizontal space for Activity Title and Location text field on mobile by placing the controls (drag handle, checkbox, icon, stop badge, and save button) on a separate vertical line (Line 1), with full-width Title and Location text field underneath (Line 2).
+   - Changed the action button label from `"Show Directions"` to `"Directions"`.
+   - Made the dialog wider on mobile with `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`.
+3. **Get Directions Dialog Mobile UI Optimization (`lib/views/common/activity_directions_dialog.dart`)**:
+   - Changed button label from `"Show Directions"` to `"Directions"`.
+   - Removed decorative icons inside the location text boxes (From/To prefix icons) to free up horizontal space.
+   - Removed the old `"Select Activity as To Location"` button (`directions_to_activity_menu`) from the To location, keeping only the `"..."` location picker button (`directions_to_location_picker_button`).
+   - Made the dialog wider on mobile with `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`.
+4. **Select Location Dialog Mobile UI Optimization (`lib/views/common/location_selection_dialog.dart`)**:
+   - On mobile, `TabBar` displays only icons for the Stays, Activities, Airport, and Transport tabs without text labels to fit cleanly without crowding.
+   - Removed the trailing `>` chevron icons from Quick Home and all list rows.
+   - Made the dialog wider on mobile with `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`.
+5. **Mobile Dialog Width Consistency (`lib/views/day_planner/widgets/day_route_directions_dialog.dart`, `lib/views/common/activity_directions_dialog.dart`, `lib/views/common/location_selection_dialog.dart`, `lib/views/common/welcome_tour_dialog.dart`, `lib/views/logistics/widgets/manage_day_locations_dialog.dart`)**:
+   - Standardized all dialogs on mobile to use `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`, providing a consistent, spacious layout across mobile viewports.
+
+# Iteration #34 - Mobile UI Enhancements, Activity Collapsible Sections & Fullscreen Notes, Dynamic Versioning & Tab Polish
+1. **Mobile UI Enhancements**:
+   - **1.1 Logistics / Full Itinerary View Header (`lib/views/logistics/logistics_view.dart`)**:
+     - Removed the static `"ITINERARY"` text title from the header to maximize space on mobile screens.
+     - Right-aligned the group of 4 view mode icons (Full, Compact, Calendar, Map).
+     - Positioned the day picker dropdown control to the left of the view mode icons.
+     - Removed left and right chevron navigation buttons next to the day picker.
+     - Uses responsive label (`isMobile ? 'Day $dayNumber' : 'Day $dayNumber of ${days.length}'`) to prevent horizontal overflow on smaller viewports.
+   - **1.2 Shared Trip Top Header (`lib/views/common/app_nav_scaffold.dart`)**:
+     - Consolidated "Edit Trip Details and Notes" and "Offline Travel Mode" into a 3-dots popup menu (`Icons.more_vert`, key: `trip_header_more_menu`).
+     - Removed redundant Settings icon button from the header (accessible via the user avatar/account sheet).
+     - Applied `BoxConstraints(minWidth: 220, maxWidth: 300)` and wrapped menu label texts in `Expanded` to prevent RenderFlex overflow.
+   - **1.3 Stay Badge in Activities Tab (`lib/views/attractions/attractions_view.dart`)**:
+     - Replaced text-and-icon stay chip with an icon-only badge (`Icons.hotel_rounded`) matching the compact flight badge pattern, eliminating 1-char-per-line vertical wrapping of activity titles.
+   - **1.4 Trip Dashboard Cards (`lib/views/dashboard/trip_dashboard_screen.dart`)**:
+     - Moved action buttons (Invite, Export, Edit, Delete) to a dedicated, single bottom line row (`trip_card_actions_${trip.id}`) on each trip card instead of sharing a line with trip role/code metadata.
+   - **1.5 Edit Trip Details & Notes Dialog (`lib/views/dashboard/trip_dashboard_screen.dart`)**:
+     - Standardized dialog width across mobile devices with `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`.
+     - Added top padding (`EdgeInsets.only(top: 8)`) above the "Trip Name" text field to eliminate top edge clipping.
+   - **1.6 Import Trip(s) Dialog (`lib/views/dashboard/trip_dashboard_screen.dart`)**:
+     - Fixed header title overflow by wrapping dialog title in `Flexible(child: Text(...))`.
+     - Standardized dialog layout with `insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 24)` and `maxWidth: double.infinity`.
+
+2. **Activity Dialog Fullscreen Notes & Tips Toggle (`lib/views/common/add_activity_sheet.dart`)**:
+   - Added an expand/collapse toggle button in the header of the "Notes and Tips" section (`notes_fullscreen_toggle` / `notes_restore_button`).
+   - When expanded, the dialog smoothly transitions to a dedicated full-screen Notes & Tips editor with an expansive multiline editor and instant "Done Editing Notes" return button.
+
+3. **Activity Dialog Collapsible Sections (`lib/views/common/add_activity_sheet.dart`)**:
+   - Structured the dialog into 6 independent, collapsible sections with expansion indicators and state preservation:
+     - 3.1 **Category** (`activity_section_header_category`)
+     - 3.2 **Date and Time** (`activity_section_header_datetime`)
+     - 3.3 **Locations** (`activity_section_header_locations`)
+     - 3.4 **Booking Status** (`activity_section_header_booking`)
+     - 3.5 **Notes and Tips** (`activity_section_header_notes`)
+     - 3.6 **Links and Attachments** (`activity_section_header_attachments`)
+   - Added `add_activity_sheet_scroll_view` for reliable scrolling and wrapped header title in `Flexible`.
+
+4. **Activities Tab Polish (`lib/views/attractions/attractions_view.dart`)**:
+   - Removed the "Done" checkboxes from attraction cards, replacing them with category-themed icon badges for clean visual alignment.
+
+5. **Dynamic App Version in Settings (`lib/views/settings/settings_screen.dart`, `pubspec.yaml`)**:
+   - Integrated `package_info_plus: ^10.2.2`.
+   - Updated the About card (`settings_app_info_card`) in Settings to load the live version and build number via `PackageInfo.fromPlatform()`, with graceful fallback to `AppConstants.appVersion`.
+
+6. **Trips Tab Top Bar Clean-up (`lib/views/dashboard/trip_dashboard_screen.dart`)**:
+   - Consolidated "Import trip(s) from JSON" and "Join a Trip" into a 3-dots popup menu (`Icons.more_vert`, key: `dashboard_more_menu`).
+   - Removed the redundant Settings icon from the dashboard app bar.
+
+7. **Flights Tab Copyable Details and Friendly Links (`lib/views/flights/flights_view.dart`, `lib/core/utils/attachment_upload_helper.dart`)**:
+   - Clicking Terminal, Gate, Seat, or Booking Reference copies the value to clipboard and shows an instant confirmation SnackBar (`"$label copied: $value"`).
+   - Links in flight cards now display clean, friendly hostnames/labels and launch directly in the default browser using `openLink()`.
+
+8. **Stays Tab Unlink Fix and Friendly Links (`lib/views/stays/stays_view.dart`, `lib/models/activity.dart`, `lib/data/repositories/firestore_trip_repository.dart`, `lib/core/utils/attachment_upload_helper.dart`)**:
+   - Fixed unlinking of linked activities by supporting `clearStayId: true` in `Activity.copyWith` and issuing `FieldValue.delete()` in Firestore for `stayId`.
+   - Added key `ValueKey('unlink_activity_${act.id}')` and fixed unlink handler.
+   - Links in stay cards display clean friendly labels and launch in the default browser using `openLink()`. 

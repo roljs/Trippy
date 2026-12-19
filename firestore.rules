@@ -74,6 +74,7 @@ rules_version = '2';
 //   - title: string (required, 1-200 chars)
 //   - category: string (required: 'attraction', 'dining', 'transport', 'entertainment', 'stay', 'custom')
 //   - location: string (optional, <= 500 chars)
+//   - locations: list of strings (optional, <= 100 items)
 //   - bookingStatus: string (required: 'planned', 'booked', 'ticketed')
 //   - confirmationRef: string (optional, <= 100 chars)
 //   - ticketUrl: string (optional, <= 1000 chars)
@@ -259,7 +260,7 @@ service cloud.firestore {
     function isValidActivity(data, tripId) {
       let allowed = [
         'id', 'tripId', 'date', 'startTime', 'endTime', 'title',
-        'category', 'location', 'bookingStatus', 'confirmationRef',
+        'category', 'location', 'locations', 'bookingStatus', 'confirmationRef',
         'ticketUrl', 'notes', 'cost', 'isCompleted', 'stayId',
         'flightId', 'mealType', 'fromLocation', 'toLocation',
         'transportDirection', 'fromStayId', 'toStayId',
@@ -277,6 +278,7 @@ service cloud.firestore {
              data.isCompleted is bool &&
              isValidOptionalString(data, 'endTime', 20) &&
              isValidOptionalString(data, 'location', 1000) &&
+             (!('locations' in data) || isValidStringList(data.locations, 100)) &&
              isValidOptionalString(data, 'confirmationRef', 200) &&
              isValidOptionalString(data, 'ticketUrl', 2000) &&
              isValidOptionalString(data, 'notes', 5000) &&

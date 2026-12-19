@@ -14,7 +14,6 @@ import '../common/notes_and_attachments_section.dart';
 import '../common/offline_sync_dialog.dart';
 import '../common/user_account_button.dart';
 import '../logistics/widgets/transport_header_bridge_widget.dart';
-import '../settings/settings_screen.dart';
 import '../../services/offline/offline_sync_service.dart';
 
 class TripDashboardScreen extends ConsumerWidget {
@@ -228,31 +227,40 @@ class TripDashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('My Trips'),
         actions: [
-          IconButton(
-            tooltip: 'Import Trip(s) from JSON',
-            icon: const Icon(Icons.file_upload_outlined),
-            onPressed: () => _showImportDialog(context, ref),
-          ),
           PopupMenuButton<String>(
-            tooltip: 'Trip Database Options',
+            key: const ValueKey('dashboard_more_menu'),
+            tooltip: 'Trip Options',
             icon: const Icon(Icons.more_vert_rounded),
             onSelected: (value) {
-              if (value == 'export_all') {
-                _exportAllTrips(context, ref);
+              if (value == 'join') {
+                _showJoinTripDialog(context, ref);
               } else if (value == 'import') {
                 _showImportDialog(context, ref);
+              } else if (value == 'export_all') {
+                _exportAllTrips(context, ref);
               } else if (value == 'load_thailand_sample') {
                 _loadThailandSample(context, ref);
               }
             },
+            constraints: const BoxConstraints(minWidth: 230, maxWidth: 300),
             itemBuilder: (ctx) => [
               const PopupMenuItem(
-                value: 'load_thailand_sample',
+                value: 'join',
                 child: Row(
                   children: [
-                    Icon(Icons.auto_awesome_rounded, size: 18, color: AppColors.primary),
+                    Icon(Icons.group_add_rounded, size: 18, color: AppColors.primary),
                     SizedBox(width: 8),
-                    Text('Load Thailand 2026 Sample'),
+                    Expanded(child: Text('Join a Trip')),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'import',
+                child: Row(
+                  children: [
+                    Icon(Icons.file_upload_rounded, size: 18, color: AppColors.primary),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Import Trip(s) from JSON')),
                   ],
                 ),
               ),
@@ -263,36 +271,21 @@ class TripDashboardScreen extends ConsumerWidget {
                   children: [
                     Icon(Icons.file_download_rounded, size: 18),
                     SizedBox(width: 8),
-                    Text('Export All Trips (.json)'),
+                    Expanded(child: Text('Export All Trips (.json)')),
                   ],
                 ),
               ),
               const PopupMenuItem(
-                value: 'import',
+                value: 'load_thailand_sample',
                 child: Row(
                   children: [
-                    Icon(Icons.file_upload_rounded, size: 18),
+                    Icon(Icons.auto_awesome_rounded, size: 18, color: AppColors.textSecondary),
                     SizedBox(width: 8),
-                    Text('Import Trip(s) from JSON'),
+                    Expanded(child: Text('Load Thailand 2026 Sample')),
                   ],
                 ),
               ),
             ],
-          ),
-          IconButton(
-            tooltip: 'Join with Code',
-            icon: const Icon(Icons.group_add_rounded),
-            onPressed: () => _showJoinTripDialog(context, ref),
-          ),
-          IconButton(
-            tooltip: 'Settings & AI Tokens',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
           ),
           const UserAccountButton(),
           const SizedBox(width: 8),
@@ -616,7 +609,7 @@ class TripDashboardScreen extends ConsumerWidget {
 
                         const Divider(height: 24),
 
-                        // Bottom Action Row: Role Badge + Invite Code + Edit + Share Button
+                        // Bottom Line 1: Role Badge + Invite Code
                         Row(
                           children: [
                             // Role Badge
@@ -654,67 +647,70 @@ class TripDashboardScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            const Spacer(),
-                            Flexible(
-                              flex: 3,
-                              child: Wrap(
-                                alignment: WrapAlignment.end,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 2,
-                                runSpacing: 2,
-                                children: [
-                                  if (role.canEdit)
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.all(5),
-                                      constraints: const BoxConstraints(),
-                                      icon: const Icon(Icons.edit_note_rounded, size: 20),
-                                      tooltip: 'Edit Trip Details, Notes & Attachments',
-                                      onPressed: () =>
-                                          _showEditTripModal(context, ref, trip),
-                                    ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.all(5),
-                                    constraints: const BoxConstraints(),
-                                    icon: const Icon(Icons.cloud_sync_outlined, size: 19),
-                                    tooltip: 'Offline Travel Mode',
-                                    onPressed: () =>
-                                        OfflineSyncDialog.show(context, trip: trip),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.all(5),
-                                    constraints: const BoxConstraints(),
-                                    icon: const Icon(Icons.share_rounded, size: 19),
-                                    tooltip: 'Share & Invite Co-Travelers',
-                                    onPressed: () =>
-                                        _showShareTripModal(context, trip, ref),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.all(5),
-                                    constraints: const BoxConstraints(),
-                                    icon: const Icon(Icons.file_download_outlined,
-                                        size: 19),
-                                    tooltip: 'Export Trip Details (.json)',
-                                    onPressed: () =>
-                                        _exportSingleTrip(context, ref, trip),
-                                  ),
-                                  if (role.isOwner)
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.all(5),
-                                      constraints: const BoxConstraints(),
-                                      icon: const Icon(Icons.delete_outline,
-                                          size: 19, color: Colors.red),
-                                      tooltip: 'Delete Trip',
-                                      onPressed: () =>
-                                          _confirmDeleteTrip(context, ref, trip),
-                                    ),
-                                ],
+                          ],
+                        ),
+
+                        // Bottom Line 2: Dedicated line for card action buttons
+                        const SizedBox(height: 8),
+                        Row(
+                          key: ValueKey('trip_card_actions_${trip.id}'),
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (role.canEdit)
+                              IconButton(
+                                key: ValueKey('trip_edit_btn_${trip.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(5),
+                                constraints: const BoxConstraints(),
+                                icon: const Icon(Icons.edit_note_rounded, size: 20),
+                                tooltip: 'Edit Trip Details, Notes & Attachments',
+                                onPressed: () =>
+                                    _showEditTripModal(context, ref, trip),
                               ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(5),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.cloud_sync_outlined, size: 19),
+                              tooltip: 'Offline Travel Mode',
+                              onPressed: () =>
+                                  OfflineSyncDialog.show(context, trip: trip),
                             ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(5),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.share_rounded, size: 19),
+                              tooltip: 'Share & Invite Co-Travelers',
+                              onPressed: () =>
+                                  _showShareTripModal(context, trip, ref),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(5),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.file_download_outlined, size: 19),
+                              tooltip: 'Export Trip Details (.json)',
+                              onPressed: () =>
+                                  _exportSingleTrip(context, ref, trip),
+                            ),
+                            if (role.isOwner) ...[
+                              const SizedBox(width: 6),
+                              IconButton(
+                                key: ValueKey('trip_delete_btn_${trip.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(5),
+                                constraints: const BoxConstraints(),
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 19, color: Colors.red),
+                                tooltip: 'Delete Trip',
+                                onPressed: () =>
+                                    _confirmDeleteTrip(context, ref, trip),
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -815,6 +811,16 @@ class _CreateTripDialogState extends State<_CreateTripDialog> {
   MemberRole _defaultRole = MemberRole.editor;
   TransportType _arrivalMethod = TransportType.flight;
   TransportType _departureMethod = TransportType.flight;
+
+  @override
+  void initState() {
+    super.initState();
+    final homeLoc = widget.ref.read(userHomeLocationProvider);
+    if (homeLoc != null && homeLoc.trim().isNotEmpty) {
+      _startLocationController.text = 'Home';
+      _endLocationController.text = 'Home';
+    }
+  }
 
   @override
   void dispose() {
@@ -1219,7 +1225,12 @@ class _EditTripDialogState extends State<EditTripDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 40,
+        vertical: 24,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
@@ -1242,8 +1253,9 @@ class _EditTripDialogState extends State<EditTripDialog> {
         ],
       ),
       content: SizedBox(
-        width: 540,
+        width: isMobile ? double.infinity : 540,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1803,16 +1815,29 @@ class _ImportTripDialogState extends State<_ImportTripDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 40,
+        vertical: 24,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Row(
         children: [
           Icon(Icons.file_upload_outlined, color: AppColors.primary),
           SizedBox(width: 8),
-          Text('Import Trip(s) from JSON'),
+          Expanded(
+            child: Text(
+              'Import Trip(s) from JSON',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
       content: SizedBox(
-        width: 520,
+        width: isMobile ? double.infinity : 520,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

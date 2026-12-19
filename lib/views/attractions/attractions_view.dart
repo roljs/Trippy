@@ -499,17 +499,18 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        leading: Checkbox(
-          value: act.isCompleted,
-          activeColor: AppColors.primary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-          onChanged: canEdit
-              ? (val) {
-                  if (val != null) {
-                    repo.updateActivity(act.copyWith(isCompleted: val));
-                  }
-                }
-              : null,
+        leading: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: _getCategoryColor(act.category).withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            _getCategoryIcon(act.category),
+            size: 18,
+            color: _getCategoryColor(act.category),
+          ),
         ),
         title: Row(
           children: [
@@ -518,70 +519,61 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
                 builder: (context) {
                   final stays = ref.watch(activeTripStaysProvider).value ?? [];
                   final sty = stays.where((s) => s.id == act.stayId).firstOrNull;
-                  final label = sty != null ? sty.name : 'Stay';
-                  return InkWell(
-                    onTap: sty != null
-                        ? () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
-                              builder: (ctx) => AddStaySheet(stayToEdit: sty),
-                            );
-                          }
-                        : null,
-                    borderRadius: BorderRadius.circular(4),
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.stayContainer,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: AppColors.stay.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.hotel_rounded, size: 12, color: AppColors.stay),
-                          const SizedBox(width: 3),
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.stay,
-                            ),
+                  final tooltipMsg = sty != null
+                      ? 'Stay: ${sty.name} • Tap to view'
+                      : 'Stay details';
+                  return Tooltip(
+                    message: tooltipMsg,
+                    child: InkWell(
+                      onTap: sty != null
+                          ? () {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (ctx) => AddStaySheet(stayToEdit: sty),
+                              );
+                            }
+                          : null,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: AppColors.stayContainer,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: AppColors.stay.withValues(alpha: 0.3),
                           ),
-                          const SizedBox(width: 2),
-                          const Icon(Icons.arrow_forward_ios_rounded, size: 8, color: AppColors.stay),
-                        ],
+                        ),
+                        child: const Icon(
+                          Icons.hotel_rounded,
+                          size: 13,
+                          color: AppColors.stay,
+                        ),
                       ),
                     ),
                   );
                 },
               ),
             ] else if (act.category == ActivityCategory.stay) ...[
-              Container(
-                margin: const EdgeInsets.only(right: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.stayContainer,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.hotel_rounded, size: 12, color: AppColors.stay),
-                    SizedBox(width: 3),
-                    Text(
-                      'Stay',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.stay,
-                      ),
+              Tooltip(
+                message: 'Stay',
+                child: Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: AppColors.stayContainer,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: AppColors.stay.withValues(alpha: 0.3),
                     ),
-                  ],
+                  ),
+                  child: const Icon(
+                    Icons.hotel_rounded,
+                    size: 13,
+                    color: AppColors.stay,
+                  ),
                 ),
               ),
             ],
@@ -631,11 +623,10 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
             Expanded(
               child: Text(
                 act.title,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  decoration: act.isCompleted ? TextDecoration.lineThrough : null,
-                  color: act.isCompleted ? AppColors.textMuted : AppColors.textPrimary,
+                  color: AppColors.textPrimary,
                 ),
               ),
             ),
@@ -670,6 +661,47 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
                 ],
               ],
             ),
+            if (act.stayId != null) ...[
+              Builder(
+                builder: (context) {
+                  final stays = ref.watch(activeTripStaysProvider).value ?? [];
+                  final sty = stays.where((s) => s.id == act.stayId).firstOrNull;
+                  if (sty == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: InkWell(
+                      onTap: () {
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (ctx) => AddStaySheet(stayToEdit: sty),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.hotel_rounded, size: 11, color: AppColors.stay),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              sty.name,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.stay,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             if (act.flightId != null) ...[
               Builder(
                 builder: (context) {

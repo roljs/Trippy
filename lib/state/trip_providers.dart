@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,8 +8,8 @@ import '../data/repositories/firestore_trip_repository.dart';
 import '../data/repositories/mock_trip_repository.dart';
 import '../data/repositories/trip_repository.dart';
 import '../models/models.dart';
-
 import '../services/auth/auth_service.dart';
+import '../services/offline/attachment_storage/attachment_storage_platform.dart';
 
 // Repository Provider
 final tripRepositoryProvider = Provider<TripRepository>((ref) {
@@ -284,3 +286,85 @@ final activitiesByDayProvider =
     error: (_, _) => {},
   );
 });
+
+// First-time welcome tour completion state
+class WelcomeTourCompletedNotifier extends Notifier<bool> {
+  static const String storageKey = 'trippy_welcome_tour_completed';
+  bool _userHasExplicitlySet = false;
+
+  @override
+  bool build() {
+    _loadFromStorage();
+    return true; // Default to true synchronously so UI doesn't flash before storage responds
+  }
+
+  Future<void> _loadFromStorage() async {
+    try {
+      final storage = AttachmentStorage.create();
+      final hasCompleted = await storage.hasFile(storageKey);
+      if (!_userHasExplicitlySet) {
+        state = hasCompleted;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setCompleted(bool completed) async {
+    _userHasExplicitlySet = true;
+    state = completed;
+    try {
+      final storage = AttachmentStorage.create();
+      if (completed) {
+        await storage.saveFile(storageKey, Uint8List.fromList([1]));
+      } else {
+        await storage.deleteFile(storageKey);
+      }
+    } catch (_) {}
+  }
+}
+
+final welcomeTourCompletedProvider =
+    NotifierProvider<WelcomeTourCompletedNotifier, bool>(
+        WelcomeTourCompletedNotifier.new);
+
+class UserHomeLocationNotifier extends Notifier<String?> {
+  static const String storageKey = 'trippy_user_home_location';
+  bool _userHasExplicitlySet = false;
+
+  @override
+  String? build() {
+    _loadFromStorage();
+    return null;
+  }
+
+  Future<void> _loadFromStorage() async {
+    try {
+      final storage = AttachmentStorage.create();
+      final bytes = await storage.getFileBytes(storageKey);
+      if (bytes != null && !_userHasExplicitlySet) {
+        final decoded = utf8.decode(bytes).trim();
+        state = decoded.isNotEmpty ? decoded : null;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setHomeLocation(String? home) async {
+    _userHasExplicitlySet = true;
+    final trimmed = home?.trim();
+    state = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    try {
+      final storage = AttachmentStorage.create();
+      if (state != null) {
+        await storage.saveFile(
+            storageKey, Uint8List.fromList(utf8.encode(state!)));
+      } else {
+        await storage.deleteFile(storageKey);
+      }
+    } catch (_) {}
+  }
+}
+
+final userHomeLocationProvider =
+    NotifierProvider<UserHomeLocationNotifier, String?>(
+        UserHomeLocationNotifier.new);
+
+

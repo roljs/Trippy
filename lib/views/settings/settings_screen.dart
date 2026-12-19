@@ -5,9 +5,11 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../core/theme/app_colors.dart';
 import '../../services/offline/attachment_cache_service.dart';
 import '../../state/trip_providers.dart';
+import '../common/welcome_tour_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -19,6 +21,22 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const String _defaultServerBaseUrl =
       'https://trippy-mcp-server-392329008088.us-central1.run.app';
+
+  late final TextEditingController _homeLocationController;
+  String? _lastSyncedHome;
+  bool _userHasEditedHomeLocation = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _homeLocationController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _homeLocationController.dispose();
+    super.dispose();
+  }
 
   FirebaseFirestore? get _firestore {
     try {
@@ -475,7 +493,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildUserCard(context, ref, user),
           const SizedBox(height: 24),
 
-          // Section 2: Personal Access Tokens (AI Assistants)
+          // Section 1.5: Home Location Card
+          _buildHomeLocationCard(context),
+          const SizedBox(height: 24),
+
+          // Section 2: Welcome Guide & Feature Tour
+          _buildWelcomeTourCard(context),
+          const SizedBox(height: 24),
+
+          // Section 3: Personal Access Tokens (AI Assistants)
           _buildPatSection(context, user),
           const SizedBox(height: 24),
 
@@ -621,6 +647,220 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       icon: const Icon(Icons.logout, size: 16),
                       label: const Text('Sign Out'),
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHomeLocationCard(BuildContext context) {
+    final currentHome = ref.watch(userHomeLocationProvider);
+    if (!_userHasEditedHomeLocation && currentHome != _lastSyncedHome) {
+      _homeLocationController.text = currentHome ?? '';
+      _lastSyncedHome = currentHome;
+    }
+
+    final hasChanges =
+        _homeLocationController.text.trim() != (currentHome?.trim() ?? '');
+
+    return Card(
+      key: const ValueKey('settings_home_location_card'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.home_rounded,
+                      color: AppColors.primary, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Home Location',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      ),
+                      Text(
+                        'Default address for new trips, wake/sleep locations, and map routing',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('home_location_text_field'),
+              controller: _homeLocationController,
+              decoration: InputDecoration(
+                labelText: 'Home Address or City',
+                hintText: 'e.g. 123 Main St, Springfield, IL or Seattle, WA',
+                prefixIcon: const Icon(Icons.location_on_outlined, size: 20),
+                suffixIcon: _homeLocationController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        onPressed: () {
+                          _userHasEditedHomeLocation = true;
+                          setState(() {
+                            _homeLocationController.clear();
+                          });
+                        },
+                      )
+                    : null,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onChanged: (_) {
+                _userHasEditedHomeLocation = true;
+                setState(() {});
+              },
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (currentHome != null && currentHome.isNotEmpty) ...[
+                  OutlinedButton.icon(
+                    key: const Key('clear_home_location_button'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                    ),
+                    onPressed: () async {
+                      _userHasEditedHomeLocation = false;
+                      _homeLocationController.clear();
+                      _lastSyncedHome = null;
+                      await ref.read(userHomeLocationProvider.notifier).setHomeLocation(null);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Home location cleared')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.clear_rounded, size: 16),
+                    label: const Text('Clear'),
+                  ),
+                  if (hasChanges) const SizedBox(width: 10),
+                ],
+                if (hasChanges)
+                  FilledButton.icon(
+                    key: const Key('save_home_location_button'),
+                    onPressed: () async {
+                      final text = _homeLocationController.text.trim();
+                      _userHasEditedHomeLocation = false;
+                      _lastSyncedHome = text.isEmpty ? null : text;
+                      await ref.read(userHomeLocationProvider.notifier).setHomeLocation(text.isEmpty ? null : text);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Home location saved successfully')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.save_rounded, size: 16),
+                    label: const Text('Save Home Location'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWelcomeTourCard(BuildContext context) {
+    return Card(
+      key: const ValueKey('settings_welcome_tour_card'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.explore_rounded,
+                      color: AppColors.primary, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Welcome Guide & Feature Tour',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      ),
+                      Text(
+                        'Explore the core features of Trippy anytime',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.lightbulb_outline_rounded,
+                      size: 20, color: AppColors.primary),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Revisit the interactive walkthrough covering Day Planner gestures, Map routes, Flight logistics, MCP AI bots, and offline storage.',
+                      style: TextStyle(fontSize: 12, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('start_welcome_tour_button'),
+                  onPressed: () {
+                    WelcomeTourDialog.show(context, ref, isRevisit: true);
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: const Text('Start Tour'),
+                ),
+              ],
             ),
           ],
         ),
@@ -1077,28 +1317,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _buildAppInfoCard() {
     return Card(
+      key: const ValueKey('settings_app_info_card'),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: Colors.grey.shade200),
       ),
-      child: const Padding(
-        padding: EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.luggage_rounded, color: AppColors.primary, size: 20),
-                SizedBox(width: 8),
-                Text('Trippy Itinerary Planner',
+                const Icon(Icons.luggage_rounded, color: AppColors.primary, size: 20),
+                const SizedBox(width: 8),
+                const Text('Trippy Itinerary Planner',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                Spacer(),
-                Text('v1.0.0+9',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                const Spacer(),
+                FutureBuilder<PackageInfo>(
+                  future: PackageInfo.fromPlatform(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasData) {
+                      final info = snapshot.data!;
+                      final bNum = info.buildNumber.isNotEmpty ? '+${info.buildNumber}' : '';
+                      return Text(
+                        'v${info.version}$bNum',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      );
+                    }
+                    return const Text(
+                      'v1.0.1',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    );
+                  },
+                ),
               ],
             ),
-            SizedBox(height: 6),
-            Text(
+            const SizedBox(height: 6),
+            const Text(
               'Cross-platform collaborative travel planning with multi-day stays, flight logistics, day timelines, and Model Context Protocol AI bot integration.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),

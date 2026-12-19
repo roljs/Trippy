@@ -12,6 +12,7 @@ class NotesAndAttachmentsSection extends StatefulWidget {
   final String? notesLabel;
   final String? notesHint;
   final String? tripId;
+  final bool showNotes;
 
   const NotesAndAttachmentsSection({
     super.key,
@@ -23,6 +24,7 @@ class NotesAndAttachmentsSection extends StatefulWidget {
     this.notesLabel,
     this.notesHint,
     this.tripId,
+    this.showNotes = true,
   });
 
   @override
@@ -458,20 +460,22 @@ class _NotesAndAttachmentsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Notes text field
-        TextField(
-          controller: widget.notesController,
-          minLines: 1,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: widget.notesLabel ?? 'Notes',
-            hintText: widget.notesHint ??
-                'Enter notes, tips, confirmation details, or instructions...',
-            prefixIcon: const Icon(Icons.note_alt_outlined, size: 18),
-            alignLabelWithHint: true,
+        if (widget.showNotes) ...[
+          // Notes text field
+          TextField(
+            controller: widget.notesController,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: widget.notesLabel ?? 'Notes',
+              hintText: widget.notesHint ??
+                  'Enter notes, tips, confirmation details, or instructions...',
+              prefixIcon: const Icon(Icons.note_alt_outlined, size: 18),
+              alignLabelWithHint: true,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
 
         // Links Section Header
         Row(

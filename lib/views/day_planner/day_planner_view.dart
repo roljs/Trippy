@@ -12,7 +12,10 @@ import '../common/add_flight_sheet.dart';
 import '../common/add_stay_sheet.dart';
 import '../logistics/widgets/manage_day_locations_dialog.dart';
 import '../common/modification_source_badge.dart';
-import 'widgets/day_planner_map_panel.dart';
+import '../common/welcome_tour_dialog.dart';
+import '../../core/utils/home_location_helper.dart';
+import '../common/activity_directions_dialog.dart';
+import 'widgets/day_route_directions_dialog.dart';
 
 class DayPlannerView extends ConsumerStatefulWidget {
   final void Function([DateTime? initialDate, Activity? activityToEdit])?
@@ -41,8 +44,6 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
   final GlobalKey _timelineKey = GlobalKey();
   bool _hasInitialScrolled = false;
   bool _isDesktopSuggestionsVisible = true;
-  bool _isDesktopMapVisible = false;
-  Activity? _selectedMapActivity;
   DateTime? _lastSyncedFocusedDate;
   TapDownDetails? _lastTimelineDoubleTapDetails;
   int? _hoverDropStartMinutes;
@@ -54,7 +55,28 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
   int _resizeStartDurationMinutes = 60;
   double _resizeAccumulatedDeltaY = 0.0;
   double _resizeInitialGlobalY = 0.0;
-  bool _isHeaderCompact = false;
+  bool _isHeaderCompact = true; // Iteration #27: Default to compact mode
+
+  void _toggleHeaderCompact() {
+    final currentOffset = _timelineScrollController.hasClients
+        ? _timelineScrollController.offset
+        : null;
+    setState(() {
+      _isHeaderCompact = !_isHeaderCompact;
+    });
+    if (currentOffset != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_timelineScrollController.hasClients) {
+          _timelineScrollController.jumpTo(
+            currentOffset.clamp(
+              0.0,
+              _timelineScrollController.position.maxScrollExtent,
+            ),
+          );
+        }
+      });
+    }
+  }
 
   Future<void> _commitResizedDuration(
       Activity act, int durationMin, int startMin) async {
@@ -100,7 +122,6 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
       _selectedDate = newDate;
       _lastSyncedFocusedDate = newDate;
       _hasInitialScrolled = false;
-      _selectedMapActivity = null;
       _hoverDropStartMinutes = null;
       _hoverDropStartMinutesNotifier.value = null;
       _draggedActivity = null;
@@ -516,167 +537,63 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     );
   }
 
-  void _openMobileMapSheet({
+  String _resolveWakeUpLocationString(_LocationInfo info) {
+    if (info.flight != null) {
+      return info.flight!.arrivalAirport;
+    }
+    if (info.stay != null) {
+      return (info.stay!.address?.trim().isNotEmpty == true)
+          ? info.stay!.address!.trim()
+          : info.stay!.name;
+    }
+    if (!info.isMissing && info.title.isNotEmpty) {
+      return info.title;
+    }
+    return '';
+  }
+
+  String _resolveSleepAtLocationString(_LocationInfo info) {
+    if (info.flight != null) {
+      return info.flight!.departureAirport;
+    }
+    if (info.stay != null) {
+      return (info.stay!.address?.trim().isNotEmpty == true)
+          ? info.stay!.address!.trim()
+          : info.stay!.name;
+    }
+    if (!info.isMissing && info.title.isNotEmpty) {
+      return info.title;
+    }
+    return '';
+  }
+
+  void _openDayRouteDirections({
     required Trip trip,
     required DateTime currentDate,
     required int dayNumber,
     required List<Activity> dayActivities,
-    required List<Flight> dayFlights,
-    required List<Stay> stays,
-    required String defaultCountry,
+    required _LocationInfo wakeUpInfo,
+    required _LocationInfo sleepAtInfo,
   }) {
-    showModalBottomSheet(
+    final userHome = ref.read(userHomeLocationProvider);
+    final wakeUpLoc = _resolveWakeUpLocationString(wakeUpInfo);
+    final sleepAtLoc = _resolveSleepAtLocationString(sleepAtInfo);
+
+    DayRouteDirectionsDialog.show(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        return Consumer(
-          builder: (context, ref, _) {
-            final activitiesByDay = ref.watch(activitiesByDayProvider);
-            final currentDayActivities = activitiesByDay[currentDate] ?? dayActivities;
-            final currentTrip = ref.watch(activeTripProvider) ?? trip;
-            final currentStays = ref.watch(sortedActiveTripStaysProvider).value ?? stays;
-            final currentFlights = ref.watch(activeTripFlightsProvider).value ?? dayFlights;
-
-            return StatefulBuilder(
-              builder: (ctx, setModalState) {
-                return DraggableScrollableSheet(
-                  initialChildSize: 0.85,
-                  minChildSize: 0.45,
-                  maxChildSize: 0.96,
-                  builder: (sheetContentCtx, scrollController) {
-                    return Container(
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        borderRadius:
-                            BorderRadius.vertical(top: Radius.circular(20)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 16,
-                            offset: Offset(0, -2),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          // Drag handle
-                          Container(
-                            margin: const EdgeInsets.only(top: 10, bottom: 6),
-                            width: 40,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade300,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                          Expanded(
-                            child: DayPlannerMapPanel(
-                              trip: currentTrip,
-                              date: currentDate,
-                              dayNumber: dayNumber,
-                              dayActivities: currentDayActivities,
-                              dayFlights: currentFlights,
-                              stays: currentStays,
-                              defaultCountry:
-                                  (currentTrip.getCustomLocationsForDate(currentDate)?.firstOrNull) ??
-                                      defaultCountry,
-                              selectedActivity: _selectedMapActivity,
-                              onSelectActivity: (act) {
-                                setModalState(() {
-                                  _selectedMapActivity = act;
-                                });
-                                setState(() {
-                                  _selectedMapActivity = act;
-                                });
-                              },
-                              onClose: () => Navigator.pop(sheetCtx),
-                              isModal: true,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
+      trip: trip,
+      date: currentDate,
+      dayNumber: dayNumber,
+      wakeUpTitle: HomeLocationHelper.formatForDisplay(wakeUpInfo.title, userHome),
+      wakeUpLocation: wakeUpLoc,
+      sleepAtTitle: HomeLocationHelper.formatForDisplay(sleepAtInfo.title, userHome),
+      sleepAtLocation: sleepAtLoc,
+      dayActivities: dayActivities,
+      configuredHomeAddress: userHome,
+      repo: ref.read(tripRepositoryProvider),
     );
   }
 
-  Widget _buildFloatingMapButton({
-    required int pinCount,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: Tooltip(
-        message: 'Day Map ($pinCount locations)',
-        child: InkWell(
-          key: const ValueKey('floating_map_button'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(28),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: AppColors.primary,
-                width: 1.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(
-                  Icons.map_rounded,
-                  size: 26,
-                  color: AppColors.primary,
-                ),
-                if (pinCount > 0)
-                  Positioned(
-                    right: -6,
-                    top: -6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      constraints:
-                          const BoxConstraints(minWidth: 18, minHeight: 18),
-                      child: Center(
-                        child: Text(
-                          '$pinCount',
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   void _openEditTripLocations(BuildContext context, Trip trip) {
     final startController =
@@ -868,14 +785,16 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
       repo: repo,
     );
     final overlapGroups = _detectOverlapGroups(dayActivities);
-    final mapPinCount = dayActivities
-        .where((a) =>
-            (a.location != null && a.location!.trim().isNotEmpty) ||
-            (a.effectiveFromLocation != null &&
-                a.effectiveFromLocation!.trim().isNotEmpty) ||
-            (a.effectiveToLocation != null &&
-                a.effectiveToLocation!.trim().isNotEmpty))
-        .length;
+    // Requirement 2:
+    final routeStopsCount = 1 +
+        dayActivities.fold<int>(
+            0,
+            (sum, a) =>
+                sum +
+                (a.category == ActivityCategory.transport
+                    ? 2
+                    : (a.locations.length > 1 ? a.locations.length : 1))) +
+        1;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1040,27 +959,53 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   if (isWide) ...[
                     const SizedBox(width: 4),
                     IconButton(
-                      icon: Icon(
-                        _isDesktopMapVisible
-                            ? Icons.map_rounded
-                            : Icons.map_outlined,
-                        color: _isDesktopMapVisible
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
-                        size: 20,
+                      key: const ValueKey('header_map_button'),
+                      icon: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(
+                            Icons.map_rounded,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                          if (routeStopsCount > 0)
+                            Positioned(
+                              right: -6,
+                              top: -6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.white, width: 1),
+                                ),
+                                constraints: const BoxConstraints(
+                                    minWidth: 14, minHeight: 14),
+                                child: Center(
+                                  child: Text(
+                                    '$routeStopsCount',
+                                    style: const TextStyle(
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      tooltip: _isDesktopMapVisible
-                          ? 'Hide Day Map'
-                          : 'Show Day Map',
+                      tooltip: 'Day Route Directions ($routeStopsCount locations)',
                       visualDensity: VisualDensity.compact,
-                      onPressed: () {
-                        setState(() {
-                          _isDesktopMapVisible = !_isDesktopMapVisible;
-                          if (!_isDesktopMapVisible) {
-                            _selectedMapActivity = null;
-                          }
-                        });
-                      },
+                      onPressed: () => _openDayRouteDirections(
+                        trip: trip,
+                        currentDate: currentDate,
+                        dayNumber: dayNumber,
+                        dayActivities: dayActivities,
+                        wakeUpInfo: wakeUpInfo,
+                        sleepAtInfo: sleepAtInfo,
+                      ),
                     ),
                     const SizedBox(width: 4),
                     IconButton(
@@ -1155,7 +1100,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                         children: [
                           const Icon(Icons.map_rounded,
                               size: 20, color: AppColors.primary),
-                          if (mapPinCount > 0)
+                          if (routeStopsCount > 0)
                             Positioned(
                               right: -6,
                               top: -6,
@@ -1171,7 +1116,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                     minWidth: 14, minHeight: 14),
                                 child: Center(
                                   child: Text(
-                                    '$mapPinCount',
+                                    '$routeStopsCount',
                                     style: const TextStyle(
                                       fontSize: 8.5,
                                       fontWeight: FontWeight.w800,
@@ -1183,17 +1128,15 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                             ),
                         ],
                       ),
-                      tooltip: 'Show Day Map ($mapPinCount locations)',
+                      tooltip: 'Day Route Directions ($routeStopsCount locations)',
                       visualDensity: VisualDensity.compact,
-                      onPressed: () => _openMobileMapSheet(
+                      onPressed: () => _openDayRouteDirections(
                         trip: trip,
                         currentDate: currentDate,
                         dayNumber: dayNumber,
                         dayActivities: dayActivities,
-                        dayFlights: dayFlights,
-                        stays: stays,
-                        defaultCountry:
-                            effectiveLocations.firstOrNull ?? defaultCountry,
+                        wakeUpInfo: wakeUpInfo,
+                        sleepAtInfo: sleepAtInfo,
                       ),
                     ),
                   ],
@@ -1217,13 +1160,11 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  // 1. Single Day Pane (expanded, ~420dp or 540dp if suggestions and map hidden)
+                                  // 1. Single Day Pane (expanded, ~480dp or 600dp if suggestions hidden)
                                   SizedBox(
-                                    width: _isDesktopMapVisible
-                                        ? 420
-                                        : (_isDesktopSuggestionsVisible
-                                            ? 450
-                                            : 540),
+                                    width: _isDesktopSuggestionsVisible
+                                        ? 480
+                                        : 600,
                                     height: constraints.maxHeight - 75,
                                     child: _buildSingleDayPane(
                                       trip: trip,
@@ -1242,9 +1183,9 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                   ),
                                   if (_isDesktopSuggestionsVisible) ...[
                                     const SizedBox(width: 20),
-                                    // 2. Right Suggestions Pane (~340dp or 380dp)
+                                    // 2. Right Suggestions Pane (~380dp)
                                     SizedBox(
-                                      width: _isDesktopMapVisible ? 340 : 380,
+                                      width: 380,
                                       height: constraints.maxHeight - 75,
                                       child: _buildSuggestionsPane(
                                         suggestions: suggestions,
@@ -1256,46 +1197,6 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                         onClose: () => setState(() =>
                                             _isDesktopSuggestionsVisible =
                                                 false),
-                                      ),
-                                    ),
-                                  ],
-                                  if (_isDesktopMapVisible) ...[
-                                    const SizedBox(width: 20),
-                                    // 3. Map Panel (takes advantage of remaining desktop real estate)
-                                    SizedBox(
-                                      width: max(
-                                        460.0,
-                                        constraints.maxWidth -
-                                            40.0 -
-                                            420.0 -
-                                            (_isDesktopSuggestionsVisible
-                                                ? (340.0 + 20.0)
-                                                : 0.0) -
-                                            20.0,
-                                      ),
-                                      height: constraints.maxHeight - 75,
-                                      child: DayPlannerMapPanel(
-                                        trip: trip,
-                                        date: currentDate,
-                                        dayNumber: dayNumber,
-                                        dayActivities: dayActivities,
-                                        dayFlights: dayFlights,
-                                        stays: stays,
-                                        defaultCountry:
-                                            effectiveLocations.firstOrNull ??
-                                                defaultCountry,
-                                        selectedActivity: _selectedMapActivity,
-                                        onSelectActivity: (act) {
-                                          setState(() {
-                                            _selectedMapActivity = act;
-                                          });
-                                        },
-                                        onClose: () {
-                                          setState(() {
-                                            _isDesktopMapVisible = false;
-                                            _selectedMapActivity = null;
-                                          });
-                                        },
                                       ),
                                     ),
                                   ],
@@ -1312,28 +1213,6 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                 overlapsCount: overlapGroups.length,
                                 onTap: () => setState(() =>
                                     _isDesktopSuggestionsVisible = true),
-                              ),
-                            ),
-                          if (!_isDesktopMapVisible)
-                            Positioned(
-                              right: 24,
-                              bottom: !_isDesktopSuggestionsVisible ? 90 : 24,
-                              child: _buildFloatingMapButton(
-                                pinCount: dayActivities
-                                    .where((a) =>
-                                        (a.location != null &&
-                                            a.location!.trim().isNotEmpty) ||
-                                        (a.effectiveFromLocation != null &&
-                                            a.effectiveFromLocation!
-                                                .trim()
-                                                .isNotEmpty) ||
-                                        (a.effectiveToLocation != null &&
-                                            a.effectiveToLocation!
-                                                .trim()
-                                                .isNotEmpty))
-                                    .length,
-                                onTap: () => setState(
-                                    () => _isDesktopMapVisible = true),
                               ),
                             ),
                         ],
@@ -1474,23 +1353,38 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                         child: GestureDetector(
                           key: const ValueKey('day_planner_header_double_tap_gesture'),
                           behavior: HitTestBehavior.opaque,
-                          onDoubleTap: () {
-                            setState(() {
-                              _isHeaderCompact = !_isHeaderCompact;
-                            });
-                          },
+                          onTap: _toggleHeaderCompact,
+                          onDoubleTap: _toggleHeaderCompact,
                           child: Row(
                             children: [
                               Expanded(
-                                child: Text(
-                                  DateFormatters.dayHeader.format(date),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: isToday ? Colors.white : AppColors.textPrimary,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  alignment: Alignment.centerLeft,
+                                  children: [
+                                    Text(
+                                      DateFormatters.dayHeader.format(date),
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: isToday ? Colors.white : AppColors.textPrimary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Positioned(
+                                      bottom: -8,
+                                      left: 0,
+                                      child: Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        key: const ValueKey('day_planner_header_expand_arrow'),
+                                        size: 14,
+                                        color: isToday
+                                            ? Colors.white.withValues(alpha: 0.8)
+                                            : AppColors.textMuted.withValues(alpha: 0.85),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -1568,11 +1462,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   child: GestureDetector(
                     key: const ValueKey('day_planner_header_double_tap_gesture'),
                     behavior: HitTestBehavior.opaque,
-                    onDoubleTap: () {
-                      setState(() {
-                        _isHeaderCompact = !_isHeaderCompact;
-                      });
-                    },
+                    onDoubleTap: _toggleHeaderCompact,
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1817,8 +1707,13 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
           if (!_isHeaderCompact)
             _buildWakeUpSubHeader(wakeUpInfo, trip, date),
 
+          // Welcome Tour Banner (optional, non-intrusive, dismissible)
+          if (!ref.watch(welcomeTourCompletedProvider))
+            _buildWelcomeTourBanner(),
+
           // 3. 24-HOUR PROPORTIONAL TIMELINE (Scrollable)
           Expanded(
+            key: const ValueKey('day_planner_timeline_expanded_area'),
             child: _build24HourTimeline(
               activities: dayActivities,
               flights: dayFlights,
@@ -1857,10 +1752,90 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
   }
 
   // ---------------------------------------------------------------------------
+  // Welcome Tour Banner (First-time non-intrusive guide trigger)
+  // ---------------------------------------------------------------------------
+  Widget _buildWelcomeTourBanner() {
+    return Container(
+      key: const ValueKey('welcome_tour_banner'),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(
+              Icons.auto_awesome_rounded,
+              color: Colors.white,
+              size: 16,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'New to Trippy?',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                Text(
+                  'Explore the 1-minute welcome guide to master the main features.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('welcome_tour_banner_start_button'),
+            onPressed: () => WelcomeTourDialog.show(context, ref),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            child: const Text('Start Tour', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          IconButton(
+            key: const ValueKey('welcome_tour_banner_dismiss_button'),
+            icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
+            tooltip: 'Dismiss & Skip',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            onPressed: () {
+              ref.read(welcomeTourCompletedProvider.notifier).setCompleted(true);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Wake-Up Sub-Header
   // ---------------------------------------------------------------------------
   Widget _buildWakeUpSubHeader(
       _LocationInfo info, Trip trip, DateTime date) {
+    final userHome = ref.watch(userHomeLocationProvider);
+    final displayTitle = HomeLocationHelper.formatForDisplay(info.title, userHome);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: const BoxDecoration(
@@ -1897,7 +1872,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   ),
                 ),
                 Text(
-                  info.title,
+                  displayTitle,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -1939,6 +1914,35 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                 ),
               ),
             ),
+          ] else if (info.flight != null) ...[
+            InkWell(
+              onTap: () => _openEditFlightModal(info.flight!),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.flightContainer,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.flight_takeoff_rounded,
+                        size: 12, color: AppColors.flight),
+                    SizedBox(width: 4),
+                    Text(
+                      'Flight',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.flight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ] else if (info.isMissing) ...[
             TextButton(
               style: TextButton.styleFrom(
@@ -1966,6 +1970,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
   // ---------------------------------------------------------------------------
   Widget _buildSleepAtFooter(
       _LocationInfo info, Trip trip, DateTime date) {
+    final userHome = ref.watch(userHomeLocationProvider);
+    final displayTitle = HomeLocationHelper.formatForDisplay(info.title, userHome);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: const BoxDecoration(
@@ -2002,7 +2008,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   ),
                 ),
                 Text(
-                  info.title,
+                  displayTitle,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -2105,6 +2111,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     const double totalHeight = 24 * hourHeight; // 1440 dp
 
     return SingleChildScrollView(
+      key: const ValueKey('day_planner_timeline_scroll_view'),
       controller: _timelineScrollController,
       physics: const BouncingScrollPhysics(),
       child: DragTarget<Activity>(
@@ -2549,8 +2556,6 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   final double leftPos = 56 + lane * (laneWidth + laneGap);
 
                   final catColor = _getCategoryColor(act.category);
-                  final isSelectedOnMap =
-                      _isDesktopMapVisible && _selectedMapActivity?.id == act.id;
                   final displayEndStr = isResizingThis
                       ? _formatMinutesToHHmm(min(24 * 60 - 1, startMin + effectiveDurationMin))
                       : act.endTime;
@@ -2558,12 +2563,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   final cardWidget = InkWell(
                     key: ValueKey('activity_card_${act.id}'),
                     onTap: () {
-                      if (_isDesktopMapVisible) {
-                        setState(() {
-                          _selectedMapActivity =
-                              _selectedMapActivity?.id == act.id ? null : act;
-                        });
-                      } else if (widget.onActivityTap != null) {
+                      if (widget.onActivityTap != null) {
                         widget.onActivityTap!(act);
                       } else {
                         _openAddActivitySheet(date: date, activityToEdit: act);
@@ -2575,26 +2575,20 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: isSelectedOnMap
-                            ? AppColors.primaryContainer.withValues(alpha: 0.25)
-                            : Colors.white,
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: isResizingThis
                               ? catColor
-                              : isSelectedOnMap
-                                  ? AppColors.primary
-                                  : Colors.grey.shade300,
-                          width: (isSelectedOnMap || isResizingThis) ? 2.0 : 0.8,
+                              : Colors.grey.shade300,
+                          width: isResizingThis ? 2.0 : 0.8,
                         ),
                         boxShadow: [
                           BoxShadow(
                             color: isResizingThis
                                 ? catColor.withValues(alpha: 0.2)
-                                : isSelectedOnMap
-                                    ? AppColors.primary.withValues(alpha: 0.15)
-                                    : Colors.black.withValues(alpha: 0.03),
-                            blurRadius: (isSelectedOnMap || isResizingThis) ? 6 : 3,
+                                : Colors.black.withValues(alpha: 0.03),
+                            blurRadius: isResizingThis ? 6 : 3,
                             offset: const Offset(0, 1),
                           ),
                         ],
@@ -2720,19 +2714,86 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                               ],
                                             ],
                                           ),
-                                          if (act.location != null &&
-                                              act.location!.isNotEmpty &&
+                                          if (((act.location != null &&
+                                                  act.location!.isNotEmpty) ||
+                                              act.locations.length > 1) &&
                                               cardHeight >= 54) ...[
                                             const SizedBox(height: 1),
-                                            Text(
-                                              act.location!,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color:
-                                                    AppColors.textSecondary,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                            Builder(
+                                              builder: (context) {
+                                                final bool hasMulti = act.locations.length > 1;
+                                                final int maxLocLines = cardHeight < 72
+                                                    ? 1
+                                                    : ((cardHeight - 36) / 16).floor().clamp(1, 10);
+                                                final bool showIndividualLines = hasMulti && maxLocLines > 1;
+
+                                                return Row(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Expanded(
+                                                      child: showIndividualLines
+                                                          ? Column(
+                                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                                              mainAxisSize: MainAxisSize.min,
+                                                              children: [
+                                                                for (final loc in act.locations.take(maxLocLines))
+                                                                  Text(
+                                                                    loc,
+                                                                    style: const TextStyle(
+                                                                      fontSize: 10,
+                                                                      color: AppColors.textSecondary,
+                                                                    ),
+                                                                    maxLines: 1,
+                                                                    overflow: TextOverflow.ellipsis,
+                                                                  ),
+                                                              ],
+                                                            )
+                                                          : Text(
+                                                              hasMulti
+                                                                  ? 'Multiple Locations'
+                                                                  : (act.location ?? ''),
+                                                              style: const TextStyle(
+                                                                fontSize: 10,
+                                                                color: AppColors.textSecondary,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow: TextOverflow.ellipsis,
+                                                            ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    InkWell(
+                                                      key: ValueKey('day_planner_activity_directions_${act.id}'),
+                                                      onTap: () {
+                                                        ActivityDirectionsDialog.openDirectionsForActivity(
+                                                          context: context,
+                                                          activity: act,
+                                                          dayActivities: activities,
+                                                          configuredHomeAddress: ref.read(userHomeLocationProvider),
+                                                        );
+                                                      },
+                                                      borderRadius: BorderRadius.circular(4),
+                                                      child: const Padding(
+                                                        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                                        child: Row(
+                                                          mainAxisSize: MainAxisSize.min,
+                                                          children: [
+                                                            Icon(Icons.directions_rounded, size: 12, color: AppColors.primary),
+                                                            SizedBox(width: 2),
+                                                            Text(
+                                                              'Directions',
+                                                              style: TextStyle(
+                                                                fontSize: 9.5,
+                                                                fontWeight: FontWeight.w600,
+                                                                color: AppColors.primary,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                );
+                                              },
                                             ),
                                           ],
                                         ],
@@ -3078,11 +3139,13 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
+                                      horizontal: 10, vertical: 4),
+                                  child: SingleChildScrollView(
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
                                       // 1. Airline & Flight Number + Badges Row
                                       Row(
                                         children: [
@@ -3348,6 +3411,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                     ],
                                   ),
                                 ),
+                              ),
                               ),
                             ],
                           ),
@@ -4420,7 +4484,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     for (final f in allFlights) {
       if (f.isOvernight && _isSameDay(_normalize(f.arrivalTime), currentDate)) {
         return _LocationInfo(
-          title: 'Arrival Flight (${f.departureAirport} → ${f.arrivalAirport})',
+          title: 'Flight: ${f.airline} ${f.flightNumber}'.trim(),
           flight: f,
           isMissing: false,
         );
@@ -4461,8 +4525,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
       final arr = _normalize(f.arrivalTime);
       if ((f.isOvernight || arr.isAfter(dep)) && _isSameDay(dep, currentDate)) {
         return _LocationInfo(
-          title:
-              'Overnight Flight: ${f.airline} ${f.flightNumber} (${f.departureAirport} → ${f.arrivalAirport})',
+          title: 'Flight: ${f.airline} ${f.flightNumber}'.trim(),
           flight: f,
           isMissing: false,
         );

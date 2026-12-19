@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
@@ -525,13 +526,7 @@ class _FlightCard extends ConsumerWidget {
                 children: [
                   for (final link in flight.links)
                     InkWell(
-                      onTap: () async {
-                        final uri = Uri.tryParse(link);
-                        if (uri != null && await canLaunchUrl(uri)) {
-                          await launchUrl(uri,
-                              mode: LaunchMode.externalApplication);
-                        }
-                      },
+                      onTap: () => AttachmentUploadHelper.openLink(link),
                       borderRadius: BorderRadius.circular(4),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -553,7 +548,7 @@ class _FlightCard extends ConsumerWidget {
                               constraints:
                                   const BoxConstraints(maxWidth: 160),
                               child: Text(
-                                link,
+                                AttachmentUploadHelper.formatLinkLabel(link),
                                 style: const TextStyle(
                                   fontSize: 10.5,
                                   color: AppColors.primary,
@@ -568,35 +563,39 @@ class _FlightCard extends ConsumerWidget {
                       ),
                     ),
                   for (final att in flight.attachments)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.attach_file_rounded,
-                              size: 12, color: AppColors.textSecondary),
-                          const SizedBox(width: 4),
-                          ConstrainedBox(
-                            constraints:
-                                const BoxConstraints(maxWidth: 140),
-                            child: Text(
-                              att,
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w500,
+                    InkWell(
+                      onTap: () => AttachmentUploadHelper.openAttachment(att, context),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.attach_file_rounded,
+                                size: 12, color: AppColors.textSecondary),
+                            const SizedBox(width: 4),
+                            ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: 140),
+                              child: Text(
+                                AttachmentUploadHelper.formatAttachmentLabel(att),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -900,34 +899,58 @@ class _FlightDetailBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+    return Tooltip(
+      message: 'Click to copy $label',
+      child: InkWell(
+        key: ValueKey('flight_detail_badge_${label}_$value'),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: value));
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('$label copied: $value'),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$label: ',
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.textMuted,
-              fontWeight: FontWeight.w500,
-            ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.border),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              fontFamily: isMonospace ? 'monospace' : null,
-              color: AppColors.textPrimary,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$label: ',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: isMonospace ? 'monospace' : null,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 5),
+              const Icon(
+                Icons.copy_rounded,
+                size: 11,
+                color: AppColors.textMuted,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

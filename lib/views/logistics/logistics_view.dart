@@ -502,6 +502,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
             standardWidth > (maxStayRight + 20.0) ? standardWidth : (maxStayRight + 20.0);
         final bool isWideScreen = constraints.maxWidth >= 1150;
         final bool showDateRange = constraints.maxWidth >= 1350;
+        final bool isMobile = constraints.maxWidth < 600;
 
         return Column(
           children: [
@@ -510,32 +511,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.view_week_rounded,
-                      size: 15,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    constraints.maxWidth >= 1350
-                        ? 'ITINERARY  •  ${days.length} DAYS'
-                        : 'ITINERARY',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.6,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
                   if (showDateRange) ...[
-                    const SizedBox(width: 10),
                     Text(
                       DateFormatters.formatTripDateRange(
                           trip.startDate, trip.endDate),
@@ -547,6 +523,75 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
                     ),
                   ],
                   const Spacer(),
+                  if (viewMode == ItineraryViewMode.full && days.isNotEmpty) ...[
+                    // Jump to Day Dropdown Picker
+                    PopupMenuButton<int>(
+                      tooltip: 'Jump to specific day',
+                      initialValue: effectiveDayIndex,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_today_rounded,
+                                size: 12, color: Colors.grey.shade700),
+                            const SizedBox(width: 4),
+                            Text(
+                              isMobile
+                                  ? 'Day $dayNumber'
+                                  : 'Day $dayNumber of ${days.length}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.arrow_drop_down_rounded, size: 16),
+                          ],
+                        ),
+                      ),
+                      itemBuilder: (ctx) {
+                        return [
+                          for (int k = 0; k < days.length; k++)
+                            PopupMenuItem<int>(
+                              value: k,
+                              child: Row(
+                                children: [
+                                  Text(
+                                    'Day ${k + 1}',
+                                    style: TextStyle(
+                                      fontWeight: k == effectiveDayIndex
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: k == effectiveDayIndex
+                                          ? AppColors.primary
+                                          : AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    DateFormatters.dayHeader.format(days[k]),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ];
+                      },
+                      onSelected: (idx) => _navigateToDay(idx, days),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   // View Switcher: Full View vs Compact View vs Map View vs Calendar View
                   SegmentedButton<ItineraryViewMode>(
                     showSelectedIcon: false,
@@ -607,95 +652,6 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
                       minimumSize: Size.zero,
                     ),
                   ),
-                  if (viewMode == ItineraryViewMode.full && days.isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    IconButton(
-                      icon: const Icon(Icons.chevron_left_rounded, size: 20),
-                      tooltip: 'Previous Day',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      onPressed: effectiveDayIndex > 0
-                          ? () => _navigateToDay(effectiveDayIndex - 1, days)
-                          : null,
-                    ),
-
-                    // Jump to Day Dropdown Picker
-                    PopupMenuButton<int>(
-                      tooltip: 'Jump to specific day',
-                      initialValue: effectiveDayIndex,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.calendar_today_rounded,
-                                size: 12, color: Colors.grey.shade700),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Day $dayNumber of ${days.length}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            const Icon(Icons.arrow_drop_down_rounded, size: 16),
-                          ],
-                        ),
-                      ),
-                      itemBuilder: (ctx) {
-                        return [
-                          for (int k = 0; k < days.length; k++)
-                            PopupMenuItem<int>(
-                              value: k,
-                              child: Row(
-                                children: [
-                                  Text(
-                                    'Day ${k + 1}',
-                                    style: TextStyle(
-                                      fontWeight: k == effectiveDayIndex
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                      color: k == effectiveDayIndex
-                                          ? AppColors.primary
-                                          : AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    DateFormatters.dayHeader.format(days[k]),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ];
-                      },
-                      onSelected: (idx) => _navigateToDay(idx, days),
-                    ),
-
-                    IconButton(
-                      icon: const Icon(Icons.chevron_right_rounded, size: 20),
-                      tooltip: 'Next Day',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      onPressed: effectiveDayIndex < days.length - 1
-                          ? () => _navigateToDay(effectiveDayIndex + 1, days)
-                          : null,
-                    ),
-                  ],
                 ],
               ),
             ),

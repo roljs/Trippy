@@ -223,8 +223,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Find stay picker tooltip button on From location field
-      final fromStayPicker = find.byTooltip('Select Stay as From Location');
+      // Find stay picker button on From location field
+      final fromStayPicker = find.byKey(const ValueKey('transport_from_location_picker_button'));
       expect(fromStayPicker, findsOneWidget);
 
       // Tap the stay picker button for From location
