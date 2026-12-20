@@ -32,12 +32,33 @@ abstract class TripRepository {
   Future<void> updateFlight(Flight flight);
   Future<void> deleteFlight(String tripId, String flightId);
 
+  // Photo albums (links to external albums, never the photos themselves)
+  /// Albums kept on the trip itself, which only its members see.
+  Stream<List<PhotoAlbum>> watchTripPhotoAlbums(String tripId);
+
+  /// Albums any party shared with the group.
+  Stream<List<PhotoAlbum>> watchGroupPhotoAlbums(String groupId);
+
+  /// Adds or updates an album where [PhotoAlbum.groupId] says. Pass the stored
+  /// version as [previous] so sharing it, or taking it back, moves it.
+  Future<void> savePhotoAlbum(PhotoAlbum album, {PhotoAlbum? previous});
+  Future<void> deletePhotoAlbum(PhotoAlbum album);
+
+  /// Makes [album] the primary one, in place of any of [siblings].
+  Future<void> setPrimaryPhotoAlbum(
+    PhotoAlbum album, {
+    required List<PhotoAlbum> siblings,
+  });
+
   // --- Group Trips ---
   /// Every group [userId] is a member of, sorted by start date then title.
   ///
   /// Includes dissolved groups so their trips can be cleaned up; filter them
   /// out before showing the list.
   Stream<List<TripGroup>> watchGroupsForUser(String userId);
+
+  /// Null when the group does not exist or the user is not in it: only members
+  /// can read a group. The same goes for [getTripGroup].
   Stream<TripGroup?> watchTripGroup(String groupId);
   Future<TripGroup?> getTripGroup(String groupId);
   Future<GroupInvitePreview?> getGroupInviteByCode(String inviteCode);
@@ -106,6 +127,8 @@ abstract class TripRepository {
     String groupId,
     String partyTripId,
   );
+
+  /// Photo albums the party shared go back to its own trip.
   Future<void> leaveTripGroup({
     required String groupId,
     required String tripId,

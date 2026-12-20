@@ -1,3 +1,4 @@
+import 'attachment_meta.dart';
 import 'flight.dart';
 
 enum StayType {
@@ -52,6 +53,7 @@ class Stay {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final Flight? overnightFlight;
   final List<String> linkedActivityIds;
   final bool isVisibleToGroup;
@@ -78,6 +80,7 @@ class Stay {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     this.overnightFlight,
     this.linkedActivityIds = const [],
     this.isVisibleToGroup = true,
@@ -138,6 +141,7 @@ class Stay {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     Flight? overnightFlight,
     List<String>? linkedActivityIds,
     bool? isVisibleToGroup,
@@ -166,6 +170,7 @@ class Stay {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       overnightFlight: overnightFlight ?? this.overnightFlight,
       linkedActivityIds: linkedActivityIds ?? this.linkedActivityIds,
       isVisibleToGroup: isVisibleToGroup ?? this.isVisibleToGroup,
@@ -200,6 +205,8 @@ class Stay {
       'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       'overnightFlight': overnightFlight?.toMap(),
       'linkedActivityIds': linkedActivityIds,
       'isVisibleToGroup': isVisibleToGroup,
@@ -235,6 +242,7 @@ class Stay {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       overnightFlight: map['overnightFlight'] != null
           ? Flight.fromMap(map['overnightFlight'] as Map<String, dynamic>)
           : null,

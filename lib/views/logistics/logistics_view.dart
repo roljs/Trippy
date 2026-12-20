@@ -18,6 +18,7 @@ import '../../core/utils/location_inference_helper.dart';
 
 import '../common/add_flight_sheet.dart';
 import '../common/add_stay_sheet.dart';
+import '../onboarding/no_trip_view.dart';
 
 class AppHorizontalScrollBehavior extends MaterialScrollBehavior {
   const AppHorizontalScrollBehavior();
@@ -199,9 +200,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
     final viewMode = ref.watch(itineraryViewModeProvider);
 
     if (trip == null) {
-      return const Center(
-        child: Text('No trip selected. Select or create a trip to start.'),
-      );
+      return const NoTripView();
     }
 
     final days = effectiveWindow?.daysList ?? trip.daysList;

@@ -17,6 +17,7 @@ import '../common/modification_source_badge.dart';
 import '../common/welcome_tour_dialog.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../common/activity_directions_dialog.dart';
+import '../onboarding/no_trip_view.dart';
 import 'widgets/day_route_directions_dialog.dart';
 
 class DayPlannerView extends ConsumerStatefulWidget {
@@ -679,9 +680,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     final repo = ref.watch(tripRepositoryProvider);
 
     if (trip == null) {
-      return const Center(
-        child: Text('No trip selected. Select or create a trip to start.'),
-      );
+      return const NoTripView();
     }
 
     final days = effectiveWindow?.daysList ?? trip.daysList;

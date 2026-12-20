@@ -39,6 +39,7 @@ class _GroupPartyDetailsSectionState
   final _notesCtrl = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  Map<String, AttachmentMeta> _attachmentMeta = {};
 
   @override
   void dispose() {
@@ -58,6 +59,7 @@ class _GroupPartyDetailsSectionState
       _notesCtrl.text = details.notes ?? '';
       _links = List<String>.from(details.links);
       _attachments = List<String>.from(details.attachments);
+      _attachmentMeta = details.attachmentMeta;
       if (details.hasAnyContent) {
         _expanded = true;
       }
@@ -82,6 +84,7 @@ class _GroupPartyDetailsSectionState
         notes: _notesCtrl.text.trim().isNotEmpty ? _notesCtrl.text.trim() : null,
         links: _links,
         attachments: _attachments,
+        attachmentMeta: _attachmentMeta.keepFor(_attachments),
         updatedAt: DateTime.now(),
       );
       await ref.read(tripRepositoryProvider).saveGroupPartyDetails(details);
@@ -369,6 +372,14 @@ class _GroupPartyDetailsSectionState
                   tripId: activeTrip.id,
                   onLinksChanged: (l) => setState(() => _links = l),
                   onAttachmentsChanged: (a) => setState(() => _attachments = a),
+                  attachmentMeta: _attachmentMeta,
+                  defaultCategory: switch (widget.itemType) {
+                    GroupItemType.flight => AttachmentCategory.boardingPass,
+                    GroupItemType.stay => AttachmentCategory.hotelConfirmation,
+                    GroupItemType.activity => AttachmentCategory.ticket,
+                  },
+                  onAttachmentMetaChanged: (m) =>
+                      setState(() => _attachmentMeta = m),
                 ),
                 const SizedBox(height: 8),
                 Align(

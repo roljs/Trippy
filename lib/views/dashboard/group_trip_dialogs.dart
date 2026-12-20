@@ -9,6 +9,7 @@ import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../state/dissolved_group_cleanup.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/onboarding_providers.dart';
 import '../../state/trip_providers.dart';
 
 class CreateGroupTripDialog extends ConsumerStatefulWidget {
@@ -1894,8 +1895,9 @@ class GroupInviteCodeRow extends StatelessWidget {
     final dates =
         DateFormatters.formatTripDateRange(group.startDate, group.endDate);
     final message =
-        'Join our group trip "${group.title}" (${group.destination}, $dates) on Trippy. '
-        'Choose Join Group Trip and enter code ${group.inviteCode}.';
+        'Join our group trip "${group.title}" (${group.destination}, $dates) on Trippy: '
+        '${groupInviteLink(group.inviteCode)}\n'
+        'Or choose Join Group Trip in the app and enter code ${group.inviteCode}.';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1914,6 +1916,17 @@ class GroupInviteCodeRow extends StatelessWidget {
               SelectableText(message),
               const SizedBox(height: 16),
               ElevatedButton.icon(
+                key: const ValueKey('share_group_copy_link'),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _copy(context, groupInviteLink(group.inviteCode),
+                      'Invite link copied');
+                },
+                icon: const Icon(Icons.link_rounded, size: 16),
+                label: const Text('Copy link'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
                 key: const ValueKey('share_group_copy_message'),
                 onPressed: () {
                   Navigator.pop(ctx);

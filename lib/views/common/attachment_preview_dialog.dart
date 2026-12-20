@@ -7,7 +7,7 @@ import '../../services/offline/attachment_cache_service.dart';
 import '../../services/offline/attachment_opener/attachment_opener_platform.dart';
 
 /// Interactive in-app attachment preview dialog with offline support.
-class AttachmentPreviewDialog extends StatefulWidget {
+class AttachmentPreviewDialog extends StatelessWidget {
   final String rawAttachment;
   final String? title;
 
@@ -32,11 +32,140 @@ class AttachmentPreviewDialog extends StatefulWidget {
     );
   }
 
+  /// Full-screen viewer to swipe through [attachments].
+  static Future<void> showAll(
+    BuildContext context, {
+    required List<String> attachments,
+    int initialIndex = 0,
+  }) =>
+      showDialog(
+        context: context,
+        builder: (_) => Dialog.fullscreen(
+          // Its own messenger, or messages would show behind the dialog.
+          child: ScaffoldMessenger(
+            child: Scaffold(
+              body: SafeArea(
+                child: _AttachmentCarousel(
+                  attachments: attachments,
+                  initialIndex: initialIndex,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   @override
-  State<AttachmentPreviewDialog> createState() => _AttachmentPreviewDialogState();
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Dialog(
+      backgroundColor: isDark ? const Color(0xFF1E222D) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 740),
+        child: _AttachmentPreview(rawAttachment: rawAttachment, title: title),
+      ),
+    );
+  }
 }
 
-class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
+class _AttachmentCarousel extends StatefulWidget {
+  final List<String> attachments;
+  final int initialIndex;
+
+  const _AttachmentCarousel({
+    required this.attachments,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_AttachmentCarousel> createState() => _AttachmentCarouselState();
+}
+
+class _AttachmentCarouselState extends State<_AttachmentCarousel> {
+  late final _controller = PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
+  bool _isZoomed = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int index) => _controller.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.attachments.length;
+    return Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            key: const ValueKey('attachment_carousel'),
+            controller: _controller,
+            // While zoomed in, dragging moves the picture instead.
+            physics: _isZoomed ? const NeverScrollableScrollPhysics() : null,
+            itemCount: count,
+            onPageChanged: (index) => setState(() {
+              _index = index;
+              _isZoomed = false;
+            }),
+            itemBuilder: (_, index) => _AttachmentPreview(
+              key: ValueKey('attachment_page_$index'),
+              rawAttachment: widget.attachments[index],
+              onZoomChanged: (zoomed) {
+                if (zoomed != _isZoomed) setState(() => _isZoomed = zoomed);
+              },
+            ),
+          ),
+        ),
+        if (count > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Previous document',
+                icon: const Icon(Icons.chevron_left_rounded),
+                onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
+              ),
+              Text('${_index + 1} of $count'),
+              IconButton(
+                tooltip: 'Next document',
+                icon: const Icon(Icons.chevron_right_rounded),
+                onPressed: _index < count - 1 ? () => _goTo(_index + 1) : null,
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// Header, content and actions for one attachment.
+class _AttachmentPreview extends StatefulWidget {
+  final String rawAttachment;
+  final String? title;
+  final ValueChanged<bool>? onZoomChanged;
+
+  const _AttachmentPreview({
+    super.key,
+    required this.rawAttachment,
+    this.title,
+    this.onZoomChanged,
+  });
+
+  @override
+  State<_AttachmentPreview> createState() => _AttachmentPreviewState();
+}
+
+class _AttachmentPreviewState extends State<_AttachmentPreview> {
+  final _zoom = TransformationController();
   final _cacheService = AttachmentCacheService();
   bool _isLoading = true;
   bool _isDownloading = false;
@@ -58,7 +187,16 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
   @override
   void initState() {
     super.initState();
+    _zoom.addListener(
+      () => widget.onZoomChanged?.call(_zoom.value.getMaxScaleOnAxis() > 1.01),
+    );
     _loadAttachment();
+  }
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAttachment() async {
@@ -166,16 +304,7 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Dialog(
-      backgroundColor: isDark ? const Color(0xFF1E222D) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 680,
-          maxHeight: 740,
-        ),
-        child: Column(
+    return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -282,7 +411,11 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
             // Footer Actions
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
+              // Stacks the buttons where they do not fit side by side.
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
                 children: [
                   if (!_isCached)
                     TextButton.icon(
@@ -296,13 +429,11 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
                           : const Icon(Icons.cloud_download_outlined, size: 16),
                       label: Text(_isDownloading ? 'Downloading...' : 'Download Offline'),
                     ),
-                  const Spacer(),
                   OutlinedButton.icon(
                     onPressed: _openExternal,
                     icon: const Icon(Icons.open_in_new_rounded, size: 15),
                     label: const Text('Open External'),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Close'),
@@ -311,8 +442,6 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
               ),
             ),
           ],
-        ),
-      ),
     );
   }
 
@@ -333,6 +462,7 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
     if (_cachedBytes != null && _isImage) {
       return Center(
         child: InteractiveViewer(
+          transformationController: _zoom,
           minScale: 0.5,
           maxScale: 4.0,
           child: Image.memory(
@@ -347,6 +477,7 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
     if (_cachedBytes == null && _isImage && AttachmentUploadHelper.isUrl(_cleanUrl)) {
       return Center(
         child: InteractiveViewer(
+          transformationController: _zoom,
           minScale: 0.5,
           maxScale: 4.0,
           child: Image.network(
@@ -394,7 +525,9 @@ class _AttachmentPreviewDialogState extends State<AttachmentPreviewDialog> {
                 Text(
                   _isCached
                       ? 'This file is stored in your local offline cache.'
-                      : 'File is hosted in Cloud Storage.',
+                      : AttachmentUploadHelper.isUrl(_cleanUrl)
+                          ? 'File is hosted in Cloud Storage.'
+                          : 'Only the file name was saved, so there is nothing to open.',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   textAlign: TextAlign.center,
                 ),

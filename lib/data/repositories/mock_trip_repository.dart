@@ -18,6 +18,11 @@ class MockTripRepository implements TripRepository {
   // Key: "$groupId|${itemType.collectionName}|$itemId" -> Map<partyTripId, GroupPartyDetails>
   final Map<String, Map<String, GroupPartyDetails>> _groupPartyDetails = {};
 
+  /// Every photo album, by id; [PhotoAlbum.groupId] says where it is stored.
+  final Map<String, PhotoAlbum> _photoAlbums = {};
+  final StreamController<void> _photoAlbumsChanged =
+      StreamController<void>.broadcast();
+
   final StreamController<List<Trip>> _tripsController =
       StreamController<List<Trip>>.broadcast();
   final Map<String, StreamController<List<Stay>>> _staysControllers = {};
@@ -741,6 +746,62 @@ class MockTripRepository implements TripRepository {
     _stays.remove(tripId);
     _activities.remove(tripId);
     _flights.remove(tripId);
+    _photoAlbums.removeWhere(
+      (_, a) => a.groupId == null && a.ownerTripId == tripId,
+    );
+  }
+
+  Stream<List<PhotoAlbum>> _watchPhotoAlbums(
+    bool Function(PhotoAlbum) test,
+  ) {
+    List<PhotoAlbum> current() =>
+        List.unmodifiable(_photoAlbums.values.where(test));
+    return Stream.multi((out) {
+      out.add(current());
+      final sub = _photoAlbumsChanged.stream.listen((_) => out.add(current()));
+      out.onCancel = sub.cancel;
+    });
+  }
+
+  @override
+  Stream<List<PhotoAlbum>> watchTripPhotoAlbums(String tripId) =>
+      _watchPhotoAlbums((a) => a.groupId == null && a.ownerTripId == tripId);
+
+  @override
+  Stream<List<PhotoAlbum>> watchGroupPhotoAlbums(String groupId) =>
+      _watchPhotoAlbums((a) => a.groupId == groupId);
+
+  @override
+  Future<void> savePhotoAlbum(PhotoAlbum album, {PhotoAlbum? previous}) async {
+    _photoAlbums[album.id] = album;
+    _photoAlbumsChanged.add(null);
+  }
+
+  @override
+  Future<void> deletePhotoAlbum(PhotoAlbum album) async {
+    _photoAlbums.remove(album.id);
+    _photoAlbumsChanged.add(null);
+  }
+
+  @override
+  Future<void> setPrimaryPhotoAlbum(
+    PhotoAlbum album, {
+    required List<PhotoAlbum> siblings,
+  }) async {
+    for (final other in siblings) {
+      if (other.groupId != album.groupId) continue;
+      _photoAlbums[other.id] = other.copyWith(isPrimary: other.id == album.id);
+    }
+    _photoAlbumsChanged.add(null);
+  }
+
+  void _takeBackPhotoAlbums(String groupId, String tripId) {
+    for (final album in [..._photoAlbums.values]) {
+      if (album.groupId != groupId || album.ownerTripId != tripId) continue;
+      _photoAlbums[album.id] =
+          album.copyWith(clearGroup: true, isPrimary: false);
+    }
+    _photoAlbumsChanged.add(null);
   }
 
   @override
@@ -1306,6 +1367,7 @@ class MockTripRepository implements TripRepository {
         if (entry.key.startsWith('$groupId|')) entry.value.remove(tripId);
       }
     }
+    _takeBackPhotoAlbums(groupId, tripId);
     _unlinkParty(groupId, tripId);
     return true;
   }
@@ -1401,6 +1463,7 @@ class MockTripRepository implements TripRepository {
         'Cannot leave group while owning ${owned.length} Group Item(s). Transfer or downgrade them first.',
       );
     }
+    _takeBackPhotoAlbums(groupId, tripId);
     _unlinkParty(groupId, tripId);
   }
 

@@ -656,6 +656,60 @@ void main() {
       expect(trips.first['id'], 'trip_sample_pnw');
     });
 
+    test('attachments accept a category and a pin, and keep them', () async {
+      const url = 'https://example.com/voucher.pdf';
+      Future<Map<String, AttachmentMeta>> call(
+        String tool,
+        Map<String, dynamic> args,
+      ) async {
+        final result = await service.executeTool(tool, {
+          'tripId': 'trip_sample_pnw',
+          ...args,
+        });
+        expect(result['isError'], isNot(true));
+        final details = await service.executeTool(
+            'trippy_get_trip_details', {'tripId': 'trip_sample_pnw'});
+        final stays = details['data']['stays'] as List<dynamic>;
+        final stay = stays.firstWhere((s) => s['id'] == 'stay_sample_01');
+        return AttachmentMeta.mapFrom((stay as Map)['attachmentMeta']);
+      }
+
+      var meta = await call('trippy_update_stay', {
+        'stayId': 'stay_sample_01',
+        'attachments': [
+          {'label': 'Voucher', 'url': url, 'category': 'insurance', 'isPinned': true},
+          'Plain|https://example.com/plain.pdf',
+        ],
+      });
+      expect(meta.length, 1);
+      expect(meta.of(url).category, AttachmentCategory.insurance);
+      expect(meta.of(url).isPinned, isTrue);
+
+      // An update that does not mention it, then one with an unknown category.
+      meta = await call(
+          'trippy_update_stay', {'stayId': 'stay_sample_01', 'notes': 'x'});
+      expect(meta.of(url).isPinned, isTrue);
+      meta = await call('trippy_update_stay', {
+        'stayId': 'stay_sample_01',
+        'addAttachments': [
+          {'url': url, 'category': 'nonsense', 'isPinned': false},
+        ],
+      });
+      expect(meta.of(url).category, AttachmentCategory.insurance);
+      expect(meta.of(url).isPinned, isFalse);
+
+      meta = await call('trippy_add_link', {
+        'targetType': 'stay',
+        'targetId': 'stay_sample_01',
+        'url': 'https://example.com/visa.pdf',
+        'label': 'Visa',
+        'isAttachment': true,
+        'category': 'visa',
+      });
+      expect(meta.of('https://example.com/visa.pdf').category,
+          AttachmentCategory.visa);
+    });
+
     test('trippy_update_stay supports links, addLinks, attachments, and addAttachments with flexible formats', () async {
       // 1. Update stay with links as objects [{"label": "...", "url": "..."}] and plain URLs
       final updateReq = JsonRpcRequest(

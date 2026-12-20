@@ -181,12 +181,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             // Google G Icon
                             _buildGoogleIcon(),
                             const SizedBox(width: 12),
-                            const Text(
-                              'Sign in with Google',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF1F2937),
+                            const Flexible(
+                              child: Text(
+                                'Sign in with Google',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1F2937),
+                                ),
                               ),
                             ),
                           ],

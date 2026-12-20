@@ -65,3 +65,11 @@ See `proposal.md` for motivation and scope. Trippy already includes `WelcomeTour
 
 - [Play Store install-referrer / deferred deep links can be unreliable on some browsers or sideloaded APKs] → Combine install-referrer with a 1-tap "Copy Invite Code" fallback + clear "Continue in Browser" option so no invited friend is ever stuck.
 - [Extra Firestore PATCH on every MCP call could add latency or write volume] → Execute `lastUsedAt` update fire-and-forget asynchronously (non-blocking) and throttle updates to at most once per 5 minutes (always writing immediately when `lastUsedAt` is null for first-time wizard verification).
+
+## Implementation Notes
+
+- **Install button.** Trippy has no public Play Store page yet, so the invite page offers the browser and how to add Trippy to the home screen. Building with `TRIPPY_ANDROID_STORE_URL` turns the install button on. It copies the invite code; an install referrer is not read.
+- **App Links** are confirmed for the local release key. If Google Play signs the app, its certificate has to be added to `assetlinks.json`.
+- **First use is awaited.** The server waits for the first `lastUsedAt` write, as Cloud Run can pause work left over after a response. Later writes run in the background, at most every five minutes.
+- **Gemini** connects through Gemini CLI, as its website and phone app do not take custom MCP servers.
+- **New users without an invite** see a start screen with the tour on it, rather than the tour opening by itself.

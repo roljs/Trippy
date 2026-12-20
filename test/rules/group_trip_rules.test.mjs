@@ -1,7 +1,7 @@
 // Runs firestore.rules in the local emulator against the requests that
 // FirestoreTripRepository makes for Group Trips, plus attacks on them.
 //
-//   firebase emulators:exec --only firestore --project demo-trippy "node --test test/rules/"
+//   firebase emulators:exec --only firestore --project demo-trippy "node --test test/rules/group_trip_rules.test.mjs"
 //
 // The `demo-` project id keeps the emulator away from any real project.
 import { test, beforeEach } from 'node:test';
@@ -192,6 +192,21 @@ function linkWrites(g, t) {
     merge(`trips/${t.id}`, { ...t, ...linkFields('g', members), lastModifiedAt: now, lastModifiedSource: 'ui' }),
   ];
 }
+/**
+ * A newcomer joins with trip `t`, as joinTripGroup does: without reading the
+ * group. Updating the invite, whose id is the code, proves they have the code.
+ */
+const later = '2026-12-19T12:05:00.000';
+function joinWrites(t, { partyCount = 1, change = {}, extra = [] } = {}) {
+  return [
+    { ...update(G, [[['partyTrips', t.id], { ...party(t), ...change }], [['updatedAt'], later], ...extra]),
+      updateTransforms: [{ fieldPath: 'memberUserIds',
+        appendMissingElements: { values: t.memberIds.map(enc) } }] },
+    patch(I, { partyCount: partyCount + 1, updatedAt: later,
+      ...(partyCount === 0 && { hostPartyName: 'Party' }) }),
+    merge(`trips/${t.id}`, { ...t, ...linkFields('g', t.memberIds), lastModifiedAt: later, lastModifiedSource: 'ui' }),
+  ];
+}
 async function unlinkWrites(tripId) {
   const g = await read(G);
   const t = await read(`trips/${tripId}`);
@@ -259,14 +274,16 @@ test('flow: create a standalone group, and one with a trip', async () => {
     merge('trips/a', { ...A, ...linkFields('g', withTrip.memberUserIds) })));
 });
 
-test('flow: list my groups, and look one up by code', async () => {
+test('flow: list my groups, and look an invite up by code', async () => {
   await seed();
   for (const uid of ['alex', 'maya', 'vic']) {
     const rows = await ok(query(uid, 'trip_groups', where.mine(uid)));
     assert.equal(rows.filter((r) => r.document).length, 1);
   }
-  await ok(query('newcomer', 'trip_groups', ['inviteCode', 'EQUAL', 'GRP-G001'], 1));
+  await ok(get('maya', G));
   await ok(get(null, I));
+  // A deleted group reads as missing, which is how clients notice it is gone.
+  assert.equal((await get('maya', 'trip_groups/deleted')).status, 404);
   await denied(query('newcomer', 'trip_groups', where.mine('maya')));
   await denied(query('newcomer', 'trip_groups'));
 });
@@ -274,9 +291,32 @@ test('flow: list my groups, and look one up by code', async () => {
 test('flow: join with an existing trip, or one created in the same commit', async () => {
   const g = groupDoc('alex', [A]);
   await admin(set(G, g), set(I, invite(g)), linked(A, g), set('trips/m', M));
-  await ok(commit('maya', ...linkWrites(g, M)));
-  await ok(commit('leo', ...linkWrites(groupDoc('alex', [A, M]), L)));
+  await ok(commit('maya', ...joinWrites(M)));
+  await ok(commit('leo', ...joinWrites(L, { partyCount: 2 })));
   assert.deepEqual(Object.keys((await read(G)).partyTrips).sort(), ['a', 'l', 'm']);
+});
+
+test('flow: join an empty group, and one from before owner and status', async () => {
+  const { ownerUserId, status, ...g } = groupDoc('alex');
+  const { status: _, ...oldInvite } = invite(g);
+  await admin(set(G, g), set(I, oldInvite), set('trips/m', M));
+  await ok(commit('maya', ...joinWrites(M, { partyCount: 0 })));
+  await ok(get('max', G));
+});
+
+test('flow: a member links a second trip without touching the invite', async () => {
+  await seed();
+  const second = trip('m2', 'maya');
+  await admin(set('trips/m2', second));
+  await ok(commit('maya', joinWrites(second)[0]));
+});
+
+test('flow: a traveller in two parties stays in the group when one leaves', async () => {
+  const both = trip('m', 'maya', { leo: 'editor' });
+  const g = groupDoc('alex', [A, both, L]);
+  await admin(set(G, g), set(I, invite(g)), linked(A, g), linked(both, g), linked(L, g));
+  await ok(unlink('maya', 'm'));
+  assert.deepEqual((await read(G)).memberUserIds.sort(), ['alex', 'eve', 'leo', 'vic']);
 });
 
 test('flow: the owner links a trip to their empty group', async () => {
@@ -407,6 +447,12 @@ test('flow: 50 parties: the last-listed one can change, leave and clean up', asy
   const next = structuredClone(g);
   next.partyTrips.t49.displayName = 'Last';
   await ok(commit('u49', merge(G, next), merge(I, invite(next))));
+  next.partyTrips.t49.memberIds = ['u49', 'guest'];
+  next.memberUserIds = [...next.memberUserIds, 'guest'];
+  await ok(commit('u49', merge(G, next), merge(I, invite(next))));
+  next.partyTrips.t49.memberIds = ['u49'];
+  next.memberUserIds = next.memberUserIds.filter((u) => u !== 'guest');
+  await ok(commit('u49', merge(G, next), merge(I, invite(next))));
   await ok(commit('u0', del(I), patch(G, { status: 'dissolved', updatedAt: now })));
   await ok(cleanup('u49', 't49'));
 });
@@ -473,6 +519,247 @@ test('flow: 50 parties: join the last-listed trip of a legacy group', async () =
   const { ownerUserId, status, ...g } = groupDoc('u0', trips);
   await admin(set(G, g), set(I, invite({ ...g })), ...trips.map((t) => linked(t, g)));
   await ok(commit('mia', ...joinTripWrites('mia', trips[49], { g })));
+});
+
+// --- Attachment metadata, next to `attachments` ---
+
+const attachmentMeta = (count) => Object.fromEntries(Array.from({ length: count }, (_, i) =>
+  [i.toString(16).padStart(64, '0'), { category: 'ticket', isPinned: true, mimeType: 'application/pdf' }]));
+const metaTargets = [
+  ['trip', 'trips/m', { ...M, ...linkFields('g', FULL.memberUserIds) }],
+  ...Object.keys(items).flatMap((kind) => [
+    [`trip ${kind}`, `trips/m/${kind}/i1`, items[kind]('i1', 'm')],
+    [`group ${kind}`, `${G}/${kind}/i1`, items[kind]('i1', 'm', asGroupItem('m'))],
+    [`${kind} party_details`, `${G}/${kind}/i1/party_details/m`, details(kind, 'i1', 'm')],
+  ]),
+];
+
+for (const [label, path, doc] of metaTargets) {
+  test(`attachmentMeta: ${label}: optional, bounded, and only for its editors`, async () => {
+    await seed();
+    const [, kind] = path.match(/^trip_groups\/g\/(\w+)\/i1\/party_details/) ?? [];
+    if (kind) await admin(set(`${G}/${kind}/i1`, items[kind]('i1', 'm', asGroupItem('m'))));
+    if (label === 'trip') await admin(del(path));
+    const withMeta = (value) => ({ ...doc, attachmentMeta: value });
+    await ok(commit('maya', set(path, withMeta(attachmentMeta(2)))));
+    await ok(commit('max', merge(path, withMeta(attachmentMeta(500)))));
+    await denied(commit('maya', set(path, withMeta(attachmentMeta(501)))));
+    for (const wrong of ['x', ['x'], 1, true]) {
+      await denied(commit('maya', patch(path, { attachmentMeta: wrong })));
+    }
+    // Another party, a viewer of another party's trip, and an outsider.
+    for (const uid of ['leo', 'vic', 'mallory']) {
+      await denied(commit(uid, patch(path, { attachmentMeta: attachmentMeta(1) })));
+    }
+    await admin(patch('trips/m', { members: { ...M.members, val: 'viewer' }, memberIds: [...M.memberIds, 'val'] }));
+    await denied(commit('val', patch(path, { attachmentMeta: attachmentMeta(1) })));
+    await ok(commit('maya', set(path, { ...doc, ...(label === 'trip' && {
+      members: { ...M.members, val: 'viewer' }, memberIds: [...M.memberIds, 'val'] }) })));
+  });
+}
+
+/** Every optional field at once: rules may evaluate only 1000 expressions. */
+test('flow: items with every field filled in can be added, moved and edited in a group', async () => {
+  await seed();
+  const common = { ownerPartyName: 'Party', participantTripIds: ['m'], excludedTripIds: ['l'], promotedAt: now,
+    lastModifiedAt: now, lastModifiedSource: 'mcp', notes: 'n', attachmentMeta: attachmentMeta(500) };
+  const full = {
+    activities: { ...common, endTime: '11:00', location: 'x', locations: ['x'], confirmationRef: 'x', ticketUrl: 'x',
+      cost: 3, stayId: 'x', flightId: 'x', mealType: 'x', fromLocation: 'x', toLocation: 'x', fromStayId: 'x',
+      toStayId: 'x', transportDirection: 'from_airport' },
+    flights: { ...common, terminal: '1', gate: '1', seat: '1', bookingRef: '1' },
+    stays: { ...common, address: 'x', checkInTime: '1', checkOutTime: '1', confirmationCode: 'x', overnightFlight: { a: 1 } },
+  };
+  for (const kind of Object.keys(items)) {
+    const own = items[kind]('i1', 'm', full[kind]);
+    const shared = { ...own, ...asGroupItem('m') };
+    const path = `${G}/${kind}/i1`;
+    await ok(commit('max', set(`trips/m/${kind}/i1`, own)));
+    await ok(commit('max', set(`trips/m/${kind}/i1`, { ...own, notes: 'edited' })));
+    await ok(commit('max', set(path, shared), del(`trips/m/${kind}/i1`)));
+    await ok(commit('leo', set(path, { ...shared, excludedTripIds: [] })));
+    await ok(commit('max', set(path, { ...shared, tripId: 'a', ownerTripId: 'a' })));
+  }
+});
+
+test('flow: link a trip with 100 members and every field filled in', async () => {
+  const crowd = Object.fromEntries(Array.from({ length: 98 }, (_, i) => [`p${i}`, 'viewer']));
+  const big = { ...trip('x', 'xena', { xed: 'editor', ...crowd }), coverImageUrl: 'https://x.y', startLocation: 'x',
+    endLocation: 'x', notes: 'x', attachmentMeta: attachmentMeta(500) };
+  for (const uid of ['xena', 'xed']) {
+    await seed();
+    await admin(set('trips/x', big));
+    await ok(commit(uid, ...joinWrites(big, { partyCount: 3 })));
+  }
+});
+
+test('attachmentMeta: joining a trip keeps it, and cannot change it', async () => {
+  await seed();
+  const withMeta = { ...M, attachmentMeta: attachmentMeta(2) };
+  await admin(linked(withMeta));
+  const changed = { ...M, attachmentMeta: attachmentMeta(3) };
+  await denied(commit('mia', ...joinTripWrites('mia', changed, { role: 'editor' })));
+  await ok(commit('mia', ...joinTripWrites('mia', withMeta, { role: 'editor' })));
+});
+
+test('attachmentMeta: private party_details stay private', async () => {
+  await seed();
+  const path = `${G}/stays/i1/party_details/m`;
+  const meta = { attachmentMeta: attachmentMeta(1) };
+  await admin(set(`${G}/stays/i1`, stay('i1', 'm', { ...asGroupItem('m'), ...meta })),
+    set(path, { ...details('stays', 'i1', 'm'), ...meta }));
+  await ok(get('leo', `${G}/stays/i1`));
+  await denied(get('mallory', `${G}/stays/i1`));
+  await ok(get('max', path));
+  await denied(get('leo', path));
+});
+
+// --- Photo albums: private on a trip, or shared on the group ---
+
+const album = (tripId, uid, extra = {}) => ({
+  id: 'p1', title: 'Lisbon photos', provider: 'google_photos', webUrl: 'https://photos.example/a',
+  ownerTripId: tripId, ownerUserId: uid, isPrimary: false, isSharedWithGroup: false,
+  createdAt: now, updatedAt: now, ...extra,
+});
+const sharedAlbum = (tripId, uid, extra = {}) => album(tripId, uid, { isSharedWithGroup: true, ...extra });
+const TP = 'trips/m/photo_albums/p1';
+const GP = `${G}/photo_albums/p1`;
+
+test('albums: a trip album is private to its trip', async () => {
+  await seed();
+  const val = { ...M, members: { ...M.members, val: 'viewer' }, memberIds: [...M.memberIds, 'val'] };
+  await admin(linked(val));
+  const mine = album('m', 'max', { externalAlbumId: 'x', ownerPartyName: 'Party', provider: 'lightroom' });
+  // leo and alex are peers in the group, val is a viewer, mallory a stranger.
+  for (const uid of ['leo', 'alex', 'val', 'mallory', null]) await denied(commit(uid, set(TP, album('m', uid ?? 'x'))));
+  await ok(commit('max', set(TP, mine)));
+  for (const uid of ['maya', 'max', 'val']) {
+    await ok(get(uid, TP));
+    await ok(query(uid, 'trips/m/photo_albums'));
+  }
+  for (const uid of ['leo', 'alex', 'mallory', null]) {
+    await denied(get(uid, TP));
+    await denied(query(uid, 'trips/m/photo_albums'));
+  }
+  for (const uid of ['leo', 'alex', 'val', 'mallory']) {
+    await denied(commit(uid, patch(TP, { title: 'Pwned' })));
+    await denied(commit(uid, del(TP)));
+  }
+  await ok(commit('maya', patch(TP, { title: 'Ours', isPrimary: true, updatedAt: later })));
+  await denied(commit('maya', patch(TP, { ownerUserId: 'maya' })));
+  await denied(commit('maya', patch(TP, { ownerTripId: 'a' })));
+  await denied(commit('maya', patch(TP, { isSharedWithGroup: true })));
+  await ok(commit('maya', del(TP)));
+});
+
+for (const [label, path, doc] of [['trip', TP, album('m', 'maya')], ['group', GP, sharedAlbum('m', 'maya')]]) {
+  test(`albums: ${label}: only valid documents`, async () => {
+    await seed();
+    const bad = [
+      { webUrl: 'javascript:alert(1)' }, { webUrl: 'http://photos.example/a' }, { webUrl: 'https://' },
+      { webUrl: ' https://x.y' }, { webUrl: 'javascript:alert(1)//\nhttps://x.y' }, { webUrl: 'https://x.y\njavascript:x' },
+      { webUrl: `https://${'x'.repeat(2000)}` }, { webUrl: null }, { webUrl: ['https://x.y'] },
+      { evil: 1 }, { capabilities: 'link_only' }, { id: 'p2' }, { title: '' }, { title: 'x'.repeat(201) },
+      { provider: 'flickr' }, { externalAlbumId: 'x'.repeat(501) }, { externalAlbumId: 5 },
+      { ownerPartyName: 'x'.repeat(201) }, { ownerUserId: '' }, { isPrimary: 'yes' },
+      { isSharedWithGroup: !doc.isSharedWithGroup }, { createdAt: 5 }, { updatedAt: null },
+    ];
+    for (const change of bad) await denied(commit('maya', set(path, { ...doc, ...change })));
+    for (const key of Object.keys(doc)) {
+      const { [key]: _, ...rest } = doc;
+      await denied(commit('maya', set(path, rest)));
+    }
+    for (const provider of ['lightroom', 'onedrive', 'google_drive', 'google_photos', 'amazon_photos', 'icloud', 'other']) {
+      await ok(commit('maya', set(path, { ...doc, provider, externalAlbumId: null })));
+    }
+    for (const change of bad) await denied(commit('maya', merge(path, { ...doc, ...change })));
+  });
+}
+
+test('albums: a group album is edited by its party, and made primary by the group owner', async () => {
+  await seed();
+  await admin(linked({ ...M, members: { ...M.members, val: 'viewer' }, memberIds: [...M.memberIds, 'val'] }));
+  for (const uid of ['leo', 'alex', 'vic', 'val', 'mallory', null]) {
+    await denied(commit(uid, set(GP, sharedAlbum('m', uid ?? 'x'))));
+  }
+  // Not for a trip outside the group, nor in the name of another party's traveller.
+  const out = trip('out', 'maya');
+  await admin(set('trips/out', out));
+  await denied(commit('maya', set(GP, sharedAlbum('out', 'maya'))));
+  await denied(commit('maya', set(GP, sharedAlbum('m', 'leo'))));
+  await ok(commit('max', set(GP, sharedAlbum('m', 'max'))));
+  for (const uid of ['leo', 'vic', 'alex']) {
+    await ok(get(uid, GP));
+    await ok(query(uid, `${G}/photo_albums`));
+  }
+  for (const uid of ['mallory', null]) {
+    await denied(get(uid, GP));
+    await denied(query(uid, `${G}/photo_albums`));
+  }
+  for (const uid of ['leo', 'val', 'mallory']) {
+    await denied(commit(uid, patch(GP, { isPrimary: true, updatedAt: later })));
+    await denied(commit(uid, patch(GP, { title: 'Pwned' })));
+    await denied(commit(uid, del(GP)));
+  }
+  await ok(commit('alex', patch(GP, { isPrimary: true, updatedAt: later })));
+  await denied(commit('alex', patch(GP, { title: 'Pwned' })));
+  await denied(commit('alex', patch(GP, { isPrimary: false, webUrl: 'https://evil.example' })));
+  await ok(commit('maya', patch(GP, { title: 'Ours', webUrl: 'https://x.y/b', isPrimary: false })));
+  await denied(commit('maya', patch(GP, { ownerTripId: 'l' })));
+  await denied(commit('maya', patch(GP, { ownerUserId: 'maya' })));
+  await ok(commit('maya', del(GP)));
+});
+
+test('albums: sharing a private album and taking it back are single commits', async () => {
+  await seed();
+  await admin(set(TP, album('m', 'max')));
+  // maya moves what max linked, and it stays his.
+  await denied(commit('leo', set(GP, sharedAlbum('m', 'max')), del(TP)));
+  await ok(commit('maya', set(GP, sharedAlbum('m', 'max')), del(TP)));
+  assert.equal(await read(TP), null);
+  await denied(commit('leo', set(TP, album('m', 'max')), del(GP)));
+  await ok(commit('maya', set(TP, album('m', 'max')), del(GP)));
+  assert.equal(await read(GP), null);
+  // Also when max has left the trip since.
+  await admin(set(GP, sharedAlbum('m', 'gone')), del(TP));
+  await ok(commit('maya', set(TP, album('m', 'gone')), del(GP)));
+});
+
+test('albums: a dissolved group takes no new albums, but they can be moved out', async () => {
+  await seed();
+  await admin(set(GP, sharedAlbum('m', 'max')),
+    set(`${G}/photo_albums/p2`, sharedAlbum('l', 'leo', { id: 'p2' })));
+  await ok(dissolve());
+  await denied(commit('maya', set(`${G}/photo_albums/p3`, sharedAlbum('m', 'maya', { id: 'p3' }))));
+  await ok(commit('maya', set(TP, album('m', 'max')), del(GP)));
+  await ok(unlink('maya', 'm'));
+  // Leo's trip is gone, so only the group owner can clean up after it.
+  await admin(del('trips/l'));
+  await denied(commit('leo', del(`${G}/photo_albums/p2`)));
+  await ok(commit('alex', del(`${G}/photo_albums/p2`)));
+});
+
+// --- MCP access tokens ---
+
+test('mcp keys: the owner creates one without lastUsedAt and reads it; nobody else can', async () => {
+  const path = 'mcp_api_keys/hash1';
+  const key = { userId: 'maya', userEmail: 'maya@example.com', name: 'Wizard', tokenPrefix: 'trp_ab',
+    createdAt: now, enabled: true };
+  await denied(commit('leo', set(path, key)));
+  await ok(commit('maya', set(path, key)));
+  await ok(get('maya', path));
+  await ok(query('maya', 'mcp_api_keys', ['userId', 'EQUAL', 'maya']));
+  // The server records the first use with admin rights; a listener re-reads it.
+  await admin(patch(path, { lastUsedAt: later }));
+  assert.equal(decFields((await ok(get('maya', path))).fields).lastUsedAt, later);
+  for (const uid of ['leo', null]) {
+    await denied(get(uid, path));
+    await denied(query(uid, 'mcp_api_keys', ['userId', 'EQUAL', 'maya']));
+    await denied(commit(uid, patch(path, { enabled: false })));
+    await denied(commit(uid, del(path)));
+  }
+  await denied(commit('maya', patch(path, { userId: 'leo' })));
+  await ok(commit('maya', del(path)));
 });
 
 // --- Attacks that must fail ---
@@ -547,11 +834,69 @@ test('attack: an outsider cannot join without a trip, or with someone else\'s', 
 test('attack: a joiner cannot also change the group or another party', async () => {
   const g = groupDoc('alex', [A, L]);
   await admin(set(G, g), set(I, invite(g)), linked(A, g), linked(L, g), set('trips/m', M));
-  const join = [[['partyTrips', 'm'], party(M)], [['memberUserIds'], [...g.memberUserIds, ...M.memberIds]]];
-  await denied(commit('maya', update(G, [...join, [['title'], 'Hijacked']])));
-  await denied(commit('maya', update(G, [...join, [['ownerUserId'], 'maya']])));
-  await denied(commit('maya', update(G, [...join, [['partyTrips', 'l'], undefined]])));
-  await ok(commit('maya', update(G, join)));
+  const join = (extra = []) => commit('maya', ...joinWrites(M, { partyCount: 2, extra }));
+  await denied(join([[['title'], 'Hijacked']]));
+  await denied(join([[['ownerUserId'], 'maya']]));
+  await denied(join([[['partyTrips', 'l'], undefined]]));
+  await ok(join());
+});
+
+test('attack: nobody joins by group ID without the invite code', async () => {
+  const g = groupDoc('alex', [A, L]);
+  const other = { ...groupDoc('maya'), id: 'other', inviteCode: 'GRP-MINE' };
+  await admin(set(G, g), set(I, invite(g)), linked(A, g), linked(L, g), set('trips/m', M),
+    set('trip_groups/other', other), set('group_invites/GRP-MINE', invite(other)));
+  const [joinGroup, useInvite, linkTrip] = joinWrites(M, { partyCount: 2 });
+  await denied(commit('maya', joinGroup));
+  await denied(commit('maya', joinGroup, linkTrip));
+  // Another group's code proves nothing about this one.
+  await denied(commit('maya', joinGroup, linkTrip,
+    patch('group_invites/GRP-MINE', { partyCount: 1, updatedAt: later })));
+  await denied(commit('maya', joinGroup, linkTrip,
+    set('group_invites/GRP-FAKE', { ...invite(g), inviteCode: 'GRP-FAKE' })));
+  // The invite alone must not be writable by outsiders either.
+  await denied(commit('maya', useInvite));
+  // A group whose invite is missing cannot be joined.
+  await admin(del(I));
+  await denied(commit('maya', joinGroup, linkTrip));
+  await admin(set(I, invite(g)));
+  await ok(commit('maya', joinGroup, useInvite, linkTrip));
+});
+
+test('attack: only members can read a group, by ID or by query', async () => {
+  await seed();
+  await denied(get('mallory', G));
+  await denied(query('mallory', 'trip_groups', ['inviteCode', 'EQUAL', 'GRP-G001'], 1));
+  await denied(query('mallory', 'trip_groups', null, 1));
+  await denied(query('mallory', 'trip_groups', ['title', 'EQUAL', FULL.title], 1));
+  // Max is in Maya's party, so leaving takes both of them out.
+  await ok(unlink('maya', 'm'));
+  await denied(get('maya', G));
+  await denied(get('max', G));
+  await denied(query('maya', `${G}/stays`));
+  await ok(get('leo', G));
+});
+
+test('attack: a member cannot remove another party\'s user in two steps', async () => {
+  await seed();
+  const { memberIds } = FULL.partyTrips.m;
+  const without = (uid) => FULL.memberUserIds.filter((u) => u !== uid);
+  const claim = (uid) => update(G, [[['partyTrips', 'm', 'memberIds'], [...memberIds, uid]]]);
+  const drop = (uid) => update(G, [[['partyTrips', 'm', 'memberIds'], memberIds],
+    [['memberUserIds'], without(uid)]]);
+  for (const uid of ['leo', 'eve', 'alex']) {
+    // Claiming may be allowed: a traveller can really be in two parties.
+    await commit('maya', claim(uid));
+    await denied(commit('maya', drop(uid)));
+    await denied(commit('maya', patch(G, { memberUserIds: without(uid) })));
+    // Nor by leaving with them.
+    await denied(commit('maya', update(G, [[['partyTrips', 'm'], undefined],
+      [['memberUserIds'], without(uid).filter((u) => !memberIds.includes(u))]])));
+    await admin(set(G, FULL));
+  }
+  // Their own travellers can still be removed.
+  await ok(commit('maya', update(G, [[['partyTrips', 'm', 'memberIds'], ['maya']],
+    [['memberUserIds'], without('max')]])));
 });
 
 test('attack: nobody joins, revives or adds items to a dissolved group', async () => {
@@ -593,20 +938,4 @@ test('attack: outsiders cannot read or delete group items and overlays', async (
   await denied(commit('mallory', del(`${path}/party_details/l`)));
   await denied(commit('alex', del(`${path}/party_details/l`)));
   await denied(get(null, G));
-});
-
-// --- Known gaps: the behaviour we want, not yet what happens ---
-
-test('gap: a party that left can no longer read the group', { todo: true }, async () => {
-  await seed();
-  await ok(unlink('maya', 'm'));
-  await denied(get('maya', G));
-});
-
-test('gap: a member cannot remove another user in two steps', { todo: true }, async () => {
-  await seed();
-  const { memberIds } = FULL.partyTrips.m;
-  await commit('maya', update(G, [[['partyTrips', 'm', 'memberIds'], [...memberIds, 'leo']]]));
-  await denied(commit('maya', update(G, [[['partyTrips', 'm', 'memberIds'], memberIds],
-    [['memberUserIds'], FULL.memberUserIds.filter((u) => u !== 'leo')]])));
 });

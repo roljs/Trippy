@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.roljs.trippy",
+      "sha256_cert_fingerprints": [
+        "E9:2E:BF:9C:59:A4:80:2F:57:7D:B1:01:FA:13:BC:01:A0:C0:AA:C1:AB:60:F3:97:7A:DA:49:BC:85:0F:EB:C2"
+      ]
+    }
+  }
+]

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<title>Trippy: account connected</title>
+<p>You can close this window and go back to Trippy.</p>
+<!-- Where photo services send the user after signing in. -->
+<script>
+  const message = { 'flutter-web-auth-2': window.location.href };
+  if (window.opener) {
+    window.opener.postMessage(message, window.location.origin);
+  } else {
+    localStorage.setItem('flutter-web-auth-2', window.location.href);
+  }
+  window.close();
+</script>

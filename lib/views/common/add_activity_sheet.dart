@@ -13,6 +13,7 @@ import 'add_stay_sheet.dart';
 import 'group_item_controls_section.dart';
 import 'group_party_details_section.dart';
 import 'location_selection_dialog.dart';
+import 'details_docs_tabs.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
 
@@ -55,6 +56,8 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
   final _notesController = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  Map<String, AttachmentMeta> _attachmentMeta = {};
+  bool _showDocs = false;
   bool _isVisibleToGroup = true;
   bool _isSaving = false;
 
@@ -70,7 +73,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
   String? _fromStayId;
   String? _toStayId;
   bool _isFlightTransfer = false;
-  final Set<int> _expandedSections = {1, 2, 3, 4, 5, 6};
+  final Set<int> _expandedSections = {1, 2, 3, 4, 5};
   bool _isNotesFullScreen = false;
 
   void _toggleSection(int sectionId) {
@@ -135,13 +138,6 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
     return notes.length > 30 ? '${notes.substring(0, 30)}...' : notes;
   }
 
-  String _getLinksAttachmentsSummary() {
-    final l = _links.length;
-    final a = _attachments.length;
-    if (l == 0 && a == 0) return 'None';
-    return '$l link${l == 1 ? '' : 's'}, $a file${a == 1 ? '' : 's'}';
-  }
-
   @override
   void dispose() {
     _titleController.dispose();
@@ -172,6 +168,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       _notesController.text = edit.notes ?? '';
       _links = edit.links.toList();
       _attachments = edit.attachments.toList();
+      _attachmentMeta = edit.attachmentMeta;
       _category = edit.category;
       _bookingStatus = edit.bookingStatus;
       _selectedDate = edit.date;
@@ -574,8 +571,21 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            DetailsDocsTabs(
+              showDocs: _showDocs,
+              docsCount: _links.length + _attachments.length,
+              onChanged: (docs) => setState(() => _showDocs = docs),
+            ),
             const SizedBox(height: 14),
 
+            // Kept alive behind the other tab, so nothing typed gets lost.
+            Visibility(
+              visible: !_showDocs,
+              maintainState: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             // Title
             TextField(
               controller: _titleController,
@@ -1399,26 +1409,6 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
               ),
             ),
 
-            // Section 3.6: Links and Attachments
-            _ActivitySheetCollapsibleSection(
-              headerKey: const ValueKey('section_header_links_attachments'),
-              icon: Icons.link_rounded,
-              iconColor: AppColors.primary,
-              title: 'Links and Attachments',
-              summary: _getLinksAttachmentsSummary(),
-              isExpanded: _expandedSections.contains(6),
-              onToggle: () => _toggleSection(6),
-              child: NotesAndAttachmentsSection(
-                notesController: _notesController,
-                showNotes: false,
-                links: _links,
-                attachments: _attachments,
-                tripId: activeTrip.id,
-                onLinksChanged: (updated) => setState(() => _links = updated),
-                onAttachmentsChanged: (updated) =>
-                    setState(() => _attachments = updated),
-              ),
-            ),
             const SizedBox(height: 12),
 
             // Pay-as-you-go Group Sharing & Shareable Personal Details
@@ -1508,6 +1498,29 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
               ),
               const SizedBox(height: 12),
             ],
+
+                ],
+              ),
+            ),
+            if (_showDocs)
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 260),
+                child: NotesAndAttachmentsSection(
+                  notesController: _notesController,
+                  showNotes: false,
+                  links: _links,
+                  attachments: _attachments,
+                  attachmentMeta: _attachmentMeta,
+                  defaultCategory: AttachmentCategory.ticket,
+                  tripId: activeTrip.id,
+                  onLinksChanged: (updated) => setState(() => _links = updated),
+                  onAttachmentsChanged: (updated) =>
+                      setState(() => _attachments = updated),
+                  onAttachmentMetaChanged: (updated) =>
+                      setState(() => _attachmentMeta = updated),
+                ),
+              ),
+            const SizedBox(height: 12),
 
             // Action Buttons (hidden when viewing a read-only peer or non-owned Group Item)
             if (!isEditing ||
@@ -1660,6 +1673,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                             : _notesController.text.trim(),
                         links: _links,
                         attachments: _attachments,
+                        attachmentMeta: _attachmentMeta.keepFor(_attachments),
                         stayId: _category == ActivityCategory.stay
                             ? _selectedStayId
                             : null,

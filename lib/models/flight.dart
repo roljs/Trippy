@@ -1,3 +1,4 @@
+import 'attachment_meta.dart';
 import '../core/utils/airport_timezone_helper.dart';
 
 class Flight {
@@ -20,6 +21,7 @@ class Flight {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final List<String> linkedActivityIds;
   final bool isVisibleToGroup;
   final String? groupId;
@@ -51,6 +53,7 @@ class Flight {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     this.linkedActivityIds = const [],
     this.isVisibleToGroup = true,
     this.groupId,
@@ -112,6 +115,7 @@ class Flight {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     List<String>? linkedActivityIds,
     bool? isVisibleToGroup,
     String? groupId,
@@ -150,6 +154,7 @@ class Flight {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       linkedActivityIds: linkedActivityIds ?? this.linkedActivityIds,
       isVisibleToGroup: isVisibleToGroup ?? this.isVisibleToGroup,
       groupId: clearGroupItemFields ? null : (groupId ?? this.groupId),
@@ -189,6 +194,8 @@ class Flight {
       'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       'linkedActivityIds': linkedActivityIds,
       'isVisibleToGroup': isVisibleToGroup,
       if (groupId != null) 'groupId': groupId,
@@ -229,6 +236,7 @@ class Flight {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       linkedActivityIds: (map['linkedActivityIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??

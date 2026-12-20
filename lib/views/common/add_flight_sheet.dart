@@ -9,6 +9,7 @@ import '../../state/trip_providers.dart';
 import 'add_activity_sheet.dart';
 import 'group_item_controls_section.dart';
 import 'group_party_details_section.dart';
+import 'details_docs_tabs.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
 
@@ -33,6 +34,8 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
   final _notesController = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  Map<String, AttachmentMeta> _attachmentMeta = {};
+  bool _showDocs = false;
   bool _isSaving = false;
 
   late DateTime _depDateTime;
@@ -59,6 +62,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
       _notesController.text = edit.notes ?? '';
       _links = edit.links.toList();
       _attachments = edit.attachments.toList();
+      _attachmentMeta = edit.attachmentMeta;
       _depDateTime = edit.departureTime;
       _arrDateTime = edit.arrivalTime;
       _isVisibleToGroup = edit.isVisibleToGroup;
@@ -143,7 +147,8 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -164,6 +169,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                       ),
                     ],
                   ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
@@ -171,8 +177,21 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            DetailsDocsTabs(
+              showDocs: _showDocs,
+              docsCount: _links.length + _attachments.length,
+              onChanged: (docs) => setState(() => _showDocs = docs),
+            ),
             const SizedBox(height: 14),
 
+            // Kept alive behind the other tab, so nothing typed gets lost.
+            Visibility(
+              visible: !_showDocs,
+              maintainState: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             Row(
               children: [
                 Expanded(
@@ -762,14 +781,17 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
             ],
 
             const SizedBox(height: 14),
-            NotesAndAttachmentsSection(
-              notesController: _notesController,
-              links: _links,
-              onLinksChanged: (updated) => setState(() => _links = updated),
-              attachments: _attachments,
-              tripId: currentTripId,
-              onAttachmentsChanged: (updated) =>
-                  setState(() => _attachments = updated),
+            TextField(
+              controller: _notesController,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Notes',
+                hintText:
+                    'Enter notes, tips, confirmation details, or instructions...',
+                prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
+                alignLabelWithHint: true,
+              ),
             ),
             const SizedBox(height: 14),
 
@@ -879,6 +901,29 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
               ),
               const SizedBox(height: 12),
             ],
+
+                ],
+              ),
+            ),
+            if (_showDocs)
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 260),
+                child: NotesAndAttachmentsSection(
+                  notesController: _notesController,
+                  showNotes: false,
+                  links: _links,
+                  attachments: _attachments,
+                  attachmentMeta: _attachmentMeta,
+                  defaultCategory: AttachmentCategory.boardingPass,
+                  tripId: currentTripId,
+                  onLinksChanged: (updated) => setState(() => _links = updated),
+                  onAttachmentsChanged: (updated) =>
+                      setState(() => _attachments = updated),
+                  onAttachmentMetaChanged: (updated) =>
+                      setState(() => _attachmentMeta = updated),
+                ),
+              ),
+            const SizedBox(height: 12),
 
             if (!isEditing ||
                 activeTrip == null ||
@@ -1061,6 +1106,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                               : _notesController.text.trim(),
                           links: _links,
                           attachments: _attachments,
+                          attachmentMeta: _attachmentMeta.keepFor(_attachments),
                           linkedActivityIds: finalLinkedIds,
                           isVisibleToGroup: _isVisibleToGroup,
                           groupId: widget.flightToEdit?.groupId,

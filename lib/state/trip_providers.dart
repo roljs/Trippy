@@ -285,8 +285,16 @@ class WelcomeTourCompletedNotifier extends Notifier<bool> {
 
   @override
   bool build() {
-    _loadFromStorage();
+    _loaded = _loadFromStorage();
     return true; // Default to true synchronously so UI doesn't flash before storage responds
+  }
+
+  late Future<void> _loaded;
+
+  /// The stored answer, unlike the state while storage has not responded yet.
+  Future<bool> isCompleted() async {
+    await _loaded;
+    return state;
   }
 
   Future<void> _loadFromStorage() async {
