@@ -26,6 +26,20 @@ enum GroupVisibilityDefault {
   }
 }
 
+/// Lifecycle of a Group Trip. A dissolved group was deleted by its owner while
+/// parties were still linked; it is hidden everywhere until they are cleaned up.
+enum TripGroupStatus {
+  active,
+  dissolved;
+
+  String toJson() => name;
+
+  static TripGroupStatus fromString(String? value) =>
+      value?.toLowerCase() == 'dissolved'
+          ? TripGroupStatus.dissolved
+          : TripGroupStatus.active;
+}
+
 enum GroupItemType {
   activity,
   stay,
@@ -158,6 +172,7 @@ class GroupInvitePreview {
   final String hostPartyName;
   final int partyCount;
   final DateTime updatedAt;
+  final TripGroupStatus status;
 
   const GroupInvitePreview({
     required this.inviteCode,
@@ -169,7 +184,10 @@ class GroupInvitePreview {
     required this.hostPartyName,
     required this.partyCount,
     required this.updatedAt,
+    this.status = TripGroupStatus.active,
   });
+
+  bool get isDissolved => status == TripGroupStatus.dissolved;
 
   Map<String, dynamic> toMap() {
     return {
@@ -182,6 +200,7 @@ class GroupInvitePreview {
       'hostPartyName': hostPartyName,
       'partyCount': partyCount,
       'updatedAt': updatedAt.toIso8601String(),
+      'status': status.toJson(),
     };
   }
 
@@ -203,6 +222,7 @@ class GroupInvitePreview {
       updatedAt: map['updatedAt'] != null
           ? (DateTime.tryParse(map['updatedAt'].toString()) ?? now)
           : now,
+      status: TripGroupStatus.fromString(map['status'] as String?),
     );
   }
 }
@@ -215,6 +235,11 @@ class TripGroup {
   final DateTime endDate;
   final String inviteCode;
   final String createdByUserId;
+
+  /// Who manages the group. Null on groups created before ownership could be
+  /// transferred; use [effectiveOwnerUserId] to read it.
+  final String? ownerUserId;
+  final TripGroupStatus status;
   final List<String> memberUserIds;
   final Map<String, GroupPartySummary> partyTrips;
   final DateTime createdAt;
@@ -228,14 +253,46 @@ class TripGroup {
     required this.endDate,
     required this.inviteCode,
     required this.createdByUserId,
+    this.ownerUserId,
+    this.status = TripGroupStatus.active,
     required this.memberUserIds,
     required this.partyTrips,
     required this.createdAt,
     required this.updatedAt,
   });
 
+  String get effectiveOwnerUserId {
+    final owner = ownerUserId;
+    return (owner == null || owner.isEmpty) ? createdByUserId : owner;
+  }
+
+  bool get isDissolved => status == TripGroupStatus.dissolved;
+
+  bool isOwnedBy(String userId) =>
+      userId.isNotEmpty && userId == effectiveOwnerUserId;
+
   bool hasMember(String userId) =>
-      userId == createdByUserId || memberUserIds.contains(userId);
+      isOwnedBy(userId) || memberUserIds.contains(userId);
+
+  /// The only users who belong in a group: its owner (always, even with no
+  /// linked trip) plus everyone in a linked party.
+  static List<String> computeMemberUserIds({
+    required String ownerUserId,
+    required Iterable<GroupPartySummary> parties,
+  }) =>
+      <String>{
+        ownerUserId,
+        for (final party in parties) ...party.memberIds,
+      }.where((id) => id.isNotEmpty).toList();
+
+  /// Copy with new parties and [memberUserIds] recomputed to match.
+  TripGroup withParties(Map<String, GroupPartySummary> parties) => copyWith(
+        partyTrips: parties,
+        memberUserIds: computeMemberUserIds(
+          ownerUserId: effectiveOwnerUserId,
+          parties: parties.values,
+        ),
+      );
 
   GroupPartySummary? partyForTrip(String tripId) => partyTrips[tripId];
 
@@ -258,6 +315,7 @@ class TripGroup {
       hostPartyName: hostName,
       partyCount: partyTrips.length,
       updatedAt: updatedAt,
+      status: status,
     );
   }
 
@@ -269,6 +327,8 @@ class TripGroup {
     DateTime? endDate,
     String? inviteCode,
     String? createdByUserId,
+    String? ownerUserId,
+    TripGroupStatus? status,
     List<String>? memberUserIds,
     Map<String, GroupPartySummary>? partyTrips,
     DateTime? createdAt,
@@ -282,6 +342,8 @@ class TripGroup {
       endDate: endDate ?? this.endDate,
       inviteCode: inviteCode ?? this.inviteCode,
       createdByUserId: createdByUserId ?? this.createdByUserId,
+      ownerUserId: ownerUserId ?? this.ownerUserId,
+      status: status ?? this.status,
       memberUserIds: memberUserIds ?? this.memberUserIds,
       partyTrips: partyTrips ?? this.partyTrips,
       createdAt: createdAt ?? this.createdAt,
@@ -290,7 +352,7 @@ class TripGroup {
   }
 
   Map<String, dynamic> toMap() {
-    final allUserIds = <String>{createdByUserId, ...memberUserIds};
+    final allUserIds = <String>{effectiveOwnerUserId, ...memberUserIds};
     for (final party in partyTrips.values) {
       allUserIds.addAll(party.memberIds);
     }
@@ -302,6 +364,8 @@ class TripGroup {
       'endDate': endDate.toIso8601String(),
       'inviteCode': inviteCode,
       'createdByUserId': createdByUserId,
+      'ownerUserId': effectiveOwnerUserId,
+      'status': status.toJson(),
       'memberUserIds': allUserIds.where((id) => id.isNotEmpty).toList(),
       'partyTrips': partyTrips.map((k, v) => MapEntry(k, v.toMap())),
       'createdAt': createdAt.toIso8601String(),
@@ -335,6 +399,8 @@ class TripGroup {
           : now,
       inviteCode: map['inviteCode'] as String? ?? '',
       createdByUserId: map['createdByUserId'] as String? ?? '',
+      ownerUserId: map['ownerUserId'] as String?,
+      status: TripGroupStatus.fromString(map['status'] as String?),
       memberUserIds: (map['memberUserIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??

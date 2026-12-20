@@ -1219,5 +1219,78 @@ void main() {
       expect(updatedAct['isGroupItem'], isTrue);
       expect(updatedAct['canEdit'], isTrue);
     });
+
+    test('Group Trip: a dissolved group is treated as not in a group', () async {
+      final now = DateTime(2026, 6, 1);
+      service.setAuth(userId: 'user_alice', email: 'alice@example.com');
+      service.importBundle(TripBundle(
+        version: 1,
+        trip: Trip(
+          id: 'trip_party_alice',
+          title: 'Kyoto',
+          destination: 'Kyoto',
+          startDate: now,
+          endDate: now,
+          ownerId: service.currentUserId,
+          inviteCode: 'KYO-1',
+          members: {service.currentUserId: MemberRole.owner},
+          groupId: 'grp_gone',
+          groupPartyName: 'Alice',
+          createdAt: now,
+          updatedAt: now,
+        ),
+        stays: const [],
+        activities: [
+          Activity(
+            id: 'act_personal',
+            tripId: 'trip_party_alice',
+            date: now,
+            startTime: '09:00',
+            title: 'Walk',
+          ),
+        ],
+        flights: const [],
+      ));
+      service.seedGroupItems(
+        groupId: 'grp_gone',
+        status: TripGroupStatus.dissolved,
+        activities: [
+          Activity(
+            id: 'act_stale',
+            tripId: 'trip_party_bob',
+            date: now,
+            startTime: '12:00',
+            title: 'Stale lunch',
+            groupId: 'grp_gone',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob',
+          ),
+        ],
+      );
+
+      final details = await service.executeTool('trippy_get_trip_details', {
+        'tripId': 'trip_party_alice',
+      });
+      final data = details['data'] as Map<String, dynamic>;
+      expect(data['trip']['isInGroup'], isFalse);
+      expect(data['trip'].containsKey('groupId'), isFalse);
+      expect(data['activities'].map((a) => a['id']), ['act_personal']);
+
+      final personal = await service.executeTool('trippy_update_activity', {
+        'tripId': 'trip_party_alice',
+        'activityId': 'act_personal',
+        'title': 'Long walk',
+      });
+      expect(personal['isError'], isNot(true));
+
+      // Not found, rather than refused as another party's item.
+      final stale = await service.executeTool('trippy_update_activity', {
+        'tripId': 'trip_party_alice',
+        'activityId': 'act_stale',
+        'title': 'Hijack',
+      });
+      expect(stale['isError'], isTrue);
+      expect(stale['content'][0]['text'], isNot(contains('owned by')));
+    });
   });
 }

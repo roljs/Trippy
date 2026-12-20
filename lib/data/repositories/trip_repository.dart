@@ -33,14 +33,19 @@ abstract class TripRepository {
   Future<void> deleteFlight(String tripId, String flightId);
 
   // --- Group Trips ---
+  /// Every group [userId] is a member of, sorted by start date then title.
+  ///
+  /// Includes dissolved groups so their trips can be cleaned up; filter them
+  /// out before showing the list.
+  Stream<List<TripGroup>> watchGroupsForUser(String userId);
   Stream<TripGroup?> watchTripGroup(String groupId);
   Future<TripGroup?> getTripGroup(String groupId);
   Future<GroupInvitePreview?> getGroupInviteByCode(String inviteCode);
   Future<TripGroup> createTripGroup({
     required TripGroup group,
-    required Trip initialPartyTrip,
-    required String partyDisplayName,
-    required String partyColorHex,
+    Trip? initialPartyTrip,
+    String? partyDisplayName,
+    String? partyColorHex,
     GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
   });
   Future<TripGroup?> joinTripGroup({
@@ -50,6 +55,46 @@ abstract class TripRepository {
     required String partyColorHex,
     GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
   });
+
+  /// Links [trip] to a group the caller already belongs to. Creates the trip if
+  /// it does not exist yet. Throws a [StateError] when the trip is already in a
+  /// group or the group was deleted.
+  Future<TripGroup> linkTripToGroup({
+    required String groupId,
+    required Trip trip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  });
+
+  /// Group owner only.
+  Future<void> updateTripGroupDetails(
+    String groupId, {
+    required String title,
+    required String destination,
+    required DateTime startDate,
+    required DateTime endDate,
+  });
+
+  /// Group owner only. [newOwnerUserId] must belong to a linked party.
+  Future<void> transferGroupOwnership(String groupId, String newOwnerUserId);
+
+  /// Group owner only. Deletes an empty group outright. A group with linked
+  /// parties is dissolved: hidden and unjoinable at once, with the owner's own
+  /// trips unlinked now and every other trip by
+  /// [cleanupDissolvedGroupForTrip] on that party's device. Safe to call again
+  /// on a dissolved group, which is deleted once no party is left.
+  Future<void> deleteOrDissolveTripGroup(String groupId);
+
+  /// Unlinks [tripId] from a dissolved or missing group, turning the Group
+  /// Items it owns back into personal items. Does nothing while the group is
+  /// active. Safe to repeat after a partial failure. Returns whether the trip
+  /// was unlinked.
+  Future<bool> cleanupDissolvedGroupForTrip({
+    required String groupId,
+    required String tripId,
+  });
+
   Future<void> updatePartyGroupSettings({
     required String groupId,
     required String tripId,

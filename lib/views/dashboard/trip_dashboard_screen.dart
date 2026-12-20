@@ -13,15 +13,40 @@ import '../../data/repositories/firestore_trip_repository.dart';
 import '../common/notes_and_attachments_section.dart';
 import '../common/offline_sync_dialog.dart';
 import '../common/user_account_button.dart';
+import 'group_trip_detail_screen.dart';
 import 'group_trip_dialogs.dart';
+import 'group_trips_tab.dart';
 import '../../state/group_trip_providers.dart';
 import '../logistics/widgets/transport_header_bridge_widget.dart';
 import '../../services/offline/offline_sync_service.dart';
 
-class TripDashboardScreen extends ConsumerWidget {
+class TripDashboardScreen extends ConsumerStatefulWidget {
   final VoidCallback? onTripSelected;
 
   const TripDashboardScreen({super.key, this.onTripSelected});
+
+  @override
+  ConsumerState<TripDashboardScreen> createState() =>
+      _TripDashboardScreenState();
+}
+
+class _TripDashboardScreenState extends ConsumerState<TripDashboardScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this)
+    ..addListener(_onTabChanged);
+  int _tabIndex = 0;
+
+  VoidCallback? get onTripSelected => widget.onTripSelected;
+
+  void _onTabChanged() {
+    if (_tabs.index != _tabIndex) setState(() => _tabIndex = _tabs.index);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   void _showCreateTripDialog(BuildContext context, WidgetRef ref) {
     showDialog(
@@ -194,13 +219,15 @@ class TripDashboardScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tripsAsync = ref.watch(userTripsProvider);
     final activeTrip = ref.watch(activeTripProvider);
     final currentUserId = ref.watch(currentUserIdProvider);
 
     return Scaffold(
-      floatingActionButton: MediaQuery.sizeOf(context).width < 600
+      floatingActionButton: _tabIndex == 1
+          ? null
+          : MediaQuery.sizeOf(context).width < 600
           ? FloatingActionButton(
               key: const ValueKey('create_trip_fab'),
               heroTag: 'create_trip_fab',
@@ -227,7 +254,14 @@ class TripDashboardScreen extends ConsumerWidget {
               ),
             ),
       appBar: AppBar(
-        title: const Text('My Trips'),
+        title: const Text('Trips'),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(key: ValueKey('my_trips_tab'), text: 'My Trips'),
+            Tab(key: ValueKey('group_trips_tab'), text: 'Group Trips'),
+          ],
+        ),
         actions: [
           PopupMenuButton<String>(
             key: const ValueKey('dashboard_more_menu'),
@@ -235,7 +269,7 @@ class TripDashboardScreen extends ConsumerWidget {
             icon: const Icon(Icons.more_vert_rounded),
             onSelected: (value) {
               if (value == 'create_group') {
-                CreateGroupTripDialog.show(context);
+                GroupTripDetailScreen.createAndOpen(context);
               } else if (value == 'join_group') {
                 JoinGroupTripDialog.show(context);
               } else if (value == 'join') {
@@ -318,7 +352,10 @@ class TripDashboardScreen extends ConsumerWidget {
           const SizedBox(width: 8),
         ],
       ),
-      body: tripsAsync.when(
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          tripsAsync.when(
         data: (trips) {
           if (trips.isEmpty) {
             return Center(
@@ -674,7 +711,7 @@ class TripDashboardScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            if (trip.isInGroup) ...[
+                            if (ref.watch(tripShowsGroupProvider(trip.groupId))) ...[
                               const SizedBox(width: 8),
                               InkWell(
                                 key: ValueKey('trip_group_badge_${trip.id}'),
@@ -726,7 +763,7 @@ class TripDashboardScreen extends ConsumerWidget {
                           key: ValueKey('trip_card_actions_${trip.id}'),
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            if (trip.isInGroup) ...[
+                            if (ref.watch(tripShowsGroupProvider(trip.groupId))) ...[
                               IconButton(
                                 key: ValueKey('trip_group_settings_btn_${trip.id}'),
                                 visualDensity: VisualDensity.compact,
@@ -870,6 +907,9 @@ class TripDashboardScreen extends ConsumerWidget {
             ),
           );
         },
+          ),
+          const GroupTripsTab(),
+        ],
       ),
     );
   }

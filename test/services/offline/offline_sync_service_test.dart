@@ -304,5 +304,66 @@ void main() {
       expect(await fakeCache.isCached('https://example.com/group_teamlab.pdf'), isFalse);
       expect(await fakeCache.isCached('https://example.com/bob_shared_qr.pdf'), isFalse);
     });
+
+    test('a dissolved group is treated as solo: only personal attachments', () async {
+      final repo = MockTripRepository();
+      final now = DateTime(2026, 9, 1);
+      final trip = Trip(
+        id: 'trip_left_behind',
+        title: 'Rome',
+        destination: 'Rome',
+        startDate: now,
+        endDate: now,
+        ownerId: 'user_current',
+        inviteCode: 'ROM-1',
+        members: const {'user_current': MemberRole.owner},
+        attachments: const ['mine.pdf'],
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repo.createTripGroup(
+        group: TripGroup(
+          id: 'grp_gone',
+          title: 'Rome crew',
+          destination: 'Rome',
+          startDate: now,
+          endDate: now,
+          inviteCode: 'GRP-GONE',
+          createdByUserId: 'uid_other',
+          memberUserIds: const ['uid_other'],
+          partyTrips: const {},
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await repo.linkTripToGroup(
+        groupId: 'grp_gone',
+        trip: trip,
+        partyDisplayName: 'Us',
+        partyColorHex: '#0D9488',
+      );
+      final activity = Activity(
+        id: 'act_group',
+        tripId: trip.id,
+        date: now,
+        startTime: '10:00',
+        title: 'Forum',
+        attachments: const ['group.pdf'],
+      );
+      await repo.addActivity(activity);
+      await repo.upgradeActivityToGroup(
+        groupId: 'grp_gone',
+        activity: activity,
+        ownerPartyName: 'Us',
+      );
+      final service = OfflineSyncService(repo: repo);
+      expect((await service.checkTripStatus(trip.id)).groupItemsCount, 1);
+
+      await repo.deleteOrDissolveTripGroup('grp_gone');
+      expect((await repo.getTripById(trip.id))!.isInGroup, isTrue);
+      final status = await OfflineSyncService(repo: repo).checkTripStatus(trip.id);
+      expect(status.groupItemsCount, 0);
+      expect(status.totalAttachments, 1);
+    });
   });
 }

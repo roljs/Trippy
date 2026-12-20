@@ -240,10 +240,12 @@ class OfflineSyncService {
     final accessibleDetails = <GroupPartyDetails>[];
     int groupItemsCount = 0;
 
-    if (trip.isInGroup) {
-      final groupId = trip.groupId!;
+    // A trip can stay linked to a deleted group for a while; treat it as solo.
+    final group =
+        trip.isInGroup ? await repo.getTripGroup(trip.groupId!) : null;
+    if (group != null && !group.isDissolved) {
+      final groupId = group.id;
       onProgress?.call('Caching shared group plans and attachments...', 0.68);
-      await repo.getTripGroup(groupId);
 
       final groupStays = (await repo.getGroupStays(groupId))
           .where((s) => s.appliesToParty(trip.id))

@@ -190,14 +190,48 @@ class EffectiveDateWindow {
   bool get hasExpandedDates => expandedGroupDateKeys.isNotEmpty;
 }
 
-// Active Trip's Group stream (null if solo/couple trip not in a Group)
+// Every group the user is a member of, including dissolved ones that still need
+// cleanup. Use userGroupTripsProvider for display.
+final allUserGroupsProvider = StreamProvider<List<TripGroup>>((ref) {
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId.isEmpty) return Stream.value(const <TripGroup>[]);
+  return ref.watch(tripRepositoryProvider).watchGroupsForUser(userId);
+});
+
+// The user's active groups, sorted by start date then title
+final userGroupTripsProvider = Provider<AsyncValue<List<TripGroup>>>((ref) {
+  return ref.watch(allUserGroupsProvider).whenData(
+        (groups) => groups.where((g) => !g.isDissolved).toList(),
+      );
+});
+
+// Trips the user could link to a group: editable and not in a group yet
+final linkableTripsProvider = Provider<List<Trip>>((ref) {
+  final userId = ref.watch(currentUserIdProvider);
+  return (ref.watch(userTripsProvider).value ?? const <Trip>[])
+      .where((t) => !t.isInGroup && (t.getRole(userId)?.canEdit ?? false))
+      .toList();
+});
+
+// Whether a trip should show group UI. A trip stays linked to a dissolved group
+// until it is cleaned up, which a Viewer cannot do.
+final tripShowsGroupProvider = Provider.family<bool, String?>((ref, groupId) {
+  if (groupId == null || groupId.isEmpty) return false;
+  final groups = ref.watch(allUserGroupsProvider).value ?? const <TripGroup>[];
+  return !groups.any((g) => g.id == groupId && g.isDissolved);
+});
+
+// Active Trip's Group stream (null if solo/couple trip not in a Group, or if the
+// group was dissolved)
 final activeGroupProvider = StreamProvider<TripGroup?>((ref) {
   final trip = ref.watch(activeTripProvider);
   if (trip == null || !trip.isInGroup) {
     return Stream.value(null);
   }
   final repo = ref.watch(tripRepositoryProvider);
-  return repo.watchTripGroup(trip.groupId!);
+  return repo
+      .watchTripGroup(trip.groupId!)
+      .map((group) => group == null || group.isDissolved ? null : group);
 });
 
 // Group Item streams keyed by groupId
@@ -248,18 +282,21 @@ final peerTripProvider = FutureProvider.family<Trip?, String>((ref, tripId) {
 final activeGroupActivitiesProvider = Provider<List<Activity>>((ref) {
   final trip = ref.watch(activeTripProvider);
   if (trip == null || !trip.isInGroup) return const [];
+  if (ref.watch(activeGroupProvider).value == null) return const [];
   return ref.watch(groupActivitiesProvider(trip.groupId!)).value ?? const [];
 });
 
 final activeGroupStaysProvider = Provider<List<Stay>>((ref) {
   final trip = ref.watch(activeTripProvider);
   if (trip == null || !trip.isInGroup) return const [];
+  if (ref.watch(activeGroupProvider).value == null) return const [];
   return ref.watch(groupStaysProvider(trip.groupId!)).value ?? const [];
 });
 
 final activeGroupFlightsProvider = Provider<List<Flight>>((ref) {
   final trip = ref.watch(activeTripProvider);
   if (trip == null || !trip.isInGroup) return const [];
+  if (ref.watch(activeGroupProvider).value == null) return const [];
   return ref.watch(groupFlightsProvider(trip.groupId!)).value ?? const [];
 });
 

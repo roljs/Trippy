@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/models.dart';
+import '../../state/dissolved_group_cleanup.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import '../attractions/attractions_view.dart';
 import '../dashboard/group_trip_dialogs.dart';
@@ -155,7 +157,14 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(dissolvedGroupCleanupProvider, (previous, next) {
+      for (final message in next.skip(previous?.length ?? 0)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    });
     final activeTrip = ref.watch(activeTripProvider);
+    final showsGroup = ref.watch(tripShowsGroupProvider(activeTrip?.groupId));
     final role = ref.watch(activeTripRoleProvider);
     final canEdit = ref.watch(canEditActiveTripProvider);
     final currentIndex = ref.watch(navTabIndexProvider);
@@ -283,7 +292,7 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                           ],
                         ),
                       ),
-                      if (activeTrip.isInGroup)
+                      if (showsGroup)
                         const PopupMenuItem(
                           value: 'group_settings',
                           child: Row(
