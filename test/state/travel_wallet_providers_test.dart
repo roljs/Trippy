@@ -107,6 +107,20 @@ void main() {
     );
   });
 
+  test('a document marked Other leaves the section of its item', () async {
+    await repo.createTrip(buildTrip('mine', me));
+    final pass = flight(DateTime(2027, 5, 2, 9));
+    await repo.addFlight(pass.copyWith(
+      attachmentMeta: pass.attachmentMeta.withMeta(pass.attachments.first,
+          const AttachmentMeta(category: AttachmentCategory.other)),
+    ));
+    final container = await start(DateTime(2027, 5, 1, 12));
+    expect(
+      container.read(activeTripWalletDocumentsProvider).single.section,
+      WalletSection.tripDocs,
+    );
+  });
+
   test('the stage follows the trip dates', () async {
     await repo.createTrip(buildTrip('mine', me));
     for (final (day, stage) in [

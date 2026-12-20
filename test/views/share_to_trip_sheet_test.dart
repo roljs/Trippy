@@ -258,7 +258,7 @@ void main() {
           find.descendant(of: key('photo_hub_button'), matching: find.text('1')),
           findsOneWidget,
         );
-        expect(key('travel_wallet_button'), findsNothing);
+        expect(key('travel_wallet_button'), findsOneWidget);
         await tester.tap(key('trip_header_more_menu'));
         await tester.pumpAndSettle();
         expect(key('photo_hub_menu_item'), findsNothing);

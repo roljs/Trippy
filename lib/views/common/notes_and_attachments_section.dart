@@ -5,6 +5,13 @@ import '../../core/utils/attachment_upload_helper.dart';
 import '../../models/models.dart';
 import 'attachment_card.dart';
 
+/// Saves one added or changed attachment; [replaces] is its previous entry.
+typedef SaveAttachment = Future<void> Function(
+  String attachment, {
+  String? replaces,
+  AttachmentMeta? meta,
+});
+
 class NotesAndAttachmentsSection extends StatefulWidget {
   final TextEditingController notesController;
   final List<String> links;
@@ -18,6 +25,10 @@ class NotesAndAttachmentsSection extends StatefulWidget {
 
   /// Whether the user may add files to the trip, which its viewers may not.
   final bool canUpload;
+
+  /// Saves uploads, names, types and pins right away. Null as long as the item
+  /// itself is not saved: they are then saved together with it.
+  final SaveAttachment? onSaveAttachment;
 
   /// Set to show attachments as cards with a type and a pin, instead of chips.
   final ValueChanged<Map<String, AttachmentMeta>>? onAttachmentMetaChanged;
@@ -36,6 +47,7 @@ class NotesAndAttachmentsSection extends StatefulWidget {
     this.tripId,
     this.showNotes = true,
     this.canUpload = true,
+    this.onSaveAttachment,
     this.onAttachmentMetaChanged,
     this.attachmentMeta = const {},
     this.defaultCategory = AttachmentCategory.other,
@@ -64,7 +76,9 @@ class _NotesAndAttachmentsSectionState
             const Icon(Icons.label_outline_rounded,
                 color: AppColors.stay, size: 20),
             const SizedBox(width: 8),
-            Text(title, style: const TextStyle(fontSize: 16)),
+            Expanded(
+              child: Text(title, style: const TextStyle(fontSize: 16)),
+            ),
           ],
         ),
         content: TextField(
@@ -341,14 +355,15 @@ class _NotesAndAttachmentsSectionState
                 final updated = List<String>.from(widget.attachments);
                 updated[index] = entry;
                 widget.onAttachmentsChanged(updated);
+                AttachmentMeta? meta;
                 // A new URL is a new key: take the type and pin along.
                 if (widget.attachmentMeta
                     .containsKey(AttachmentMeta.keyFor(current))) {
-                  widget.onAttachmentMetaChanged?.call(
-                    widget.attachmentMeta
-                        .withMeta(entry, widget.attachmentMeta.of(current)),
-                  );
+                  meta = widget.attachmentMeta.of(current);
+                  widget.onAttachmentMetaChanged
+                      ?.call(widget.attachmentMeta.withMeta(entry, meta));
                 }
+                _saveChange(entry, replaces: current, meta: meta);
               }
               Navigator.pop(ctx);
             },
@@ -359,104 +374,122 @@ class _NotesAndAttachmentsSectionState
     );
   }
 
-  Future<void> _pickAndUploadFile() async {
-    setState(() {
-      _isUploading = true;
-      _uploadStatusMessage = 'Selecting and uploading file...';
-    });
+  /// Null when there is nothing to save to yet, false when it failed.
+  Future<bool?> _save(
+    String attachment, {
+    String? replaces,
+    AttachmentMeta? meta,
+  }) async {
+    final save = widget.onSaveAttachment;
+    if (save == null) return null;
     try {
-      final downloadUrl = await AttachmentUploadHelper.pickAndUploadFile(
-        tripId: widget.tripId,
-      );
-      if (downloadUrl != null && downloadUrl.isNotEmpty && mounted) {
-        final defaultName =
-            AttachmentUploadHelper.formatAttachmentLabel(downloadUrl);
-        final friendlyName = await _promptFriendlyName(
-          title: 'Name Uploaded File',
-          defaultName: defaultName,
-        );
-        final entry = AttachmentUploadHelper.encodeNamedEntry(
-          urlOrPath: downloadUrl,
-          friendlyName: friendlyName ?? defaultName,
-        );
-        final updated = List<String>.from(widget.attachments)..add(entry);
-        widget.onAttachmentsChanged(updated);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('File attached successfully!'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-      }
+      await save(attachment, replaces: replaces, meta: meta)
+          .timeout(const Duration(seconds: 15));
+      return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'),
-            backgroundColor: Colors.red.shade700,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isUploading = false;
-          _uploadStatusMessage = '';
-        });
+      debugPrint('Could not save an attachment: $e');
+      return false;
+    }
+  }
+
+  Future<void> _saveChange(
+    String attachment, {
+    String? replaces,
+    AttachmentMeta? meta,
+  }) async {
+    if (await _save(attachment, replaces: replaces, meta: meta) == false) {
+      _showMessage('This change is not saved yet. Use the save button to try '
+          'again.', isError: true);
+    }
+  }
+
+  void _onMetaChanged(Map<String, AttachmentMeta> updated) {
+    final before = widget.attachmentMeta;
+    widget.onAttachmentMetaChanged!(updated);
+    for (final attachment in widget.attachments) {
+      if (updated.of(attachment) != before.of(attachment)) {
+        _saveChange(attachment, meta: updated.of(attachment));
       }
     }
   }
 
-  Future<void> _pasteAndUploadImage() async {
+  void _showMessage(String text, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: isError ? Colors.red.shade700 : null,
+        duration: Duration(seconds: isError ? 4 : 2),
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadFile() => _attach(
+        AttachmentUploadHelper.pickAndUploadFile,
+        status: 'Selecting and uploading file...',
+        nameTitle: 'Name Uploaded File',
+      );
+
+  Future<void> _pasteAndUploadImage() => _attach(
+        AttachmentUploadHelper.pasteAndUploadImage,
+        status: 'Reading clipboard and uploading image...',
+        nameTitle: 'Name Pasted Image',
+        ifNothing: 'No image found on clipboard. Please copy an image first.',
+      );
+
+  Future<void> _attach(
+    Future<String?> Function({String? tripId}) upload, {
+    required String status,
+    required String nameTitle,
+    String? ifNothing,
+  }) async {
     setState(() {
       _isUploading = true;
-      _uploadStatusMessage = 'Reading clipboard and uploading image...';
+      _uploadStatusMessage = status;
     });
     try {
-      final downloadUrl = await AttachmentUploadHelper.pasteAndUploadImage(
-        tripId: widget.tripId,
+      final url = await upload(tripId: widget.tripId);
+      if (!mounted) return;
+      setState(() => _isUploading = false);
+      if (url == null || url.isEmpty) {
+        if (ifNothing != null) _showMessage(ifNothing);
+        return;
+      }
+      final defaultName = AttachmentUploadHelper.formatAttachmentLabel(url);
+      final entry = AttachmentUploadHelper.encodeNamedEntry(
+        urlOrPath: url,
+        friendlyName: defaultName,
       );
-      if (downloadUrl != null && downloadUrl.isNotEmpty && mounted) {
-        final defaultName =
-            AttachmentUploadHelper.formatAttachmentLabel(downloadUrl);
-        final friendlyName = await _promptFriendlyName(
-          title: 'Name Pasted Image',
-          defaultName: defaultName,
+      widget.onAttachmentsChanged([...widget.attachments, entry]);
+      // Saved before asking for a name, so that the file is safe by then.
+      final saving = _save(entry);
+      final name = await _promptFriendlyName(
+        title: nameTitle,
+        defaultName: defaultName,
+      );
+      var isSaved = await saving;
+      if (!mounted) return;
+      if (name != null && name.isNotEmpty && name != defaultName) {
+        final named = AttachmentUploadHelper.encodeNamedEntry(
+          urlOrPath: url,
+          friendlyName: name,
         );
-        final entry = AttachmentUploadHelper.encodeNamedEntry(
-          urlOrPath: downloadUrl,
-          friendlyName: friendlyName ?? defaultName,
-        );
-        final updated = List<String>.from(widget.attachments)..add(entry);
-        widget.onAttachmentsChanged(updated);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Image pasted and attached successfully!'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-                'No image found on clipboard. Please copy an image first.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        widget.onAttachmentsChanged(
+            [for (final a in widget.attachments) a == entry ? named : a]);
+        isSaved = await _save(named, replaces: entry);
       }
+      _showMessage(
+        switch (isSaved) {
+          true => 'File attached and saved',
+          false =>
+            'File attached, but not saved yet. Use the save button to try '
+                'again.',
+          null => 'File attached. It will be saved together with the rest.',
+        },
+        isError: isSaved == false,
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'),
-            backgroundColor: Colors.red.shade700,
-          ),
-        );
-      }
+      _showMessage('$e', isError: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -742,7 +775,7 @@ class _NotesAndAttachmentsSectionState
             attachments: widget.attachments,
             attachmentMeta: widget.attachmentMeta,
             defaultCategory: widget.defaultCategory,
-            onMetaChanged: widget.onAttachmentMetaChanged!,
+            onMetaChanged: _onMetaChanged,
             onRename: _showEditAttachmentDialog,
             onRemove: (i) => widget.onAttachmentsChanged(
               List<String>.from(widget.attachments)..removeAt(i),

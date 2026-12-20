@@ -256,7 +256,6 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
     final currentIndex = ref.watch(navTabIndexProvider);
     final isMobile = MediaQuery.sizeOf(context).width < 600;
     final stage = ref.watch(activeTripStageProvider);
-    final isInTrip = stage == TripStage.inTrip;
     final isPostTrip = stage == TripStage.postTrip;
     ref.listen(incomingPhotosProvider, (_, photos) => _openShared(photos));
     ref.listen(pendingGroupInviteCodeProvider, (_, _) => _openInvite());
@@ -292,78 +291,88 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
           ? null
           : AppBar(
               titleSpacing: 16,
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              title: Row(
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          activeTrip?.title ?? 'Trippy',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (!isMobile) ...[
-                        const SizedBox(width: 8),
-                        rolePill,
-                      ],
-                      // Iteration 26: Trip sharing button next to trip title (only on web, hidden on mobile)
-                      if (activeTrip != null && !isMobile) ...[
-                        const SizedBox(width: 8),
-                        ActionChip(
-                          avatar: const Icon(Icons.share_rounded, size: 14),
-                          label: Text(
-                            activeTrip.inviteCode,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
-                          onPressed: () {
-                            ref.read(navTabIndexProvider.notifier).setTab(5); // Switch to trips tab
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (activeTrip != null)
-                    Row(
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Flexible(
-                          child: Text(
-                            activeTrip.destination,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textSecondary,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                activeTrip?.title ?? 'Trippy',
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            if (!isMobile) ...[
+                              const SizedBox(width: 8),
+                              rolePill,
+                            ],
+                          ],
                         ),
-                        // Leaves the first line to the title on a phone.
-                        if (isMobile) ...[const SizedBox(width: 8), rolePill],
+                        if (activeTrip != null)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  activeTrip.destination,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              // Leaves the first line to the title on a phone.
+                              if (isMobile) ...[const SizedBox(width: 8), rolePill],
+                            ],
+                          ),
                       ],
                     ),
-                ],
-              ),
-              actions: [
-                if (activeTrip != null) ...[
-                  if (isInTrip)
+                  ),
+                  if (activeTrip != null) ...[
                     IconButton(
                       key: const ValueKey('travel_wallet_button'),
                       icon: const Icon(Icons.wallet_rounded,
                           color: AppColors.primary),
                       tooltip: 'Travel Wallet',
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => TravelWalletScreen.open(context, ref),
                     ),
+                    // Hidden on mobile, where the code is on the Trips tab.
+                    if (!isMobile) ...[
+                      const SizedBox(width: 8),
+                      ActionChip(
+                        avatar: const Icon(Icons.share_rounded, size: 14),
+                        label: Text(
+                          activeTrip.inviteCode,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
+                        ),
+                        onPressed: () {
+                          ref.read(navTabIndexProvider.notifier).setTab(5); // Switch to trips tab
+                        },
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+              actions: [
+                if (activeTrip != null) ...[
                   if (isPostTrip) const _PhotoHubButton(),
                   PopupMenuButton<String>(
                     key: const ValueKey('trip_header_more_menu'),
@@ -381,8 +390,6 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                         EditTripDialog.show(context, ref, activeTrip);
                       } else if (val == 'offline') {
                         OfflineSyncDialog.show(context, trip: activeTrip);
-                      } else if (val == 'wallet') {
-                        TravelWalletScreen.open(context, ref);
                       } else if (val == 'photos') {
                         PhotoHubScreen.open(context);
                       } else if (val == 'group_settings') {
@@ -409,12 +416,6 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                           ],
                         ),
                       ),
-                      if (!isInTrip)
-                        const PopupMenuItem(
-                          key: ValueKey('travel_wallet_menu_item'),
-                          value: 'wallet',
-                          child: _WalletMenuLabel(),
-                        ),
                       if (!isPostTrip)
                         const PopupMenuItem(
                           key: ValueKey('photo_hub_menu_item'),
@@ -558,24 +559,6 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
 }
 
 /// Counts the documents only while the menu is open.
-class _WalletMenuLabel extends ConsumerWidget {
-  const _WalletMenuLabel();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(activeTripWalletDocumentsProvider).length;
-    return Row(
-      children: [
-        const Icon(Icons.wallet_rounded, size: 20, color: AppColors.primary),
-        const SizedBox(width: 10),
-        const Expanded(child: Text('Travel Wallet (Docs)')),
-        if (count > 0)
-          Badge(label: Text('$count'), backgroundColor: AppColors.primary),
-      ],
-    );
-  }
-}
-
 class _PhotoHubButton extends ConsumerWidget {
   const _PhotoHubButton();
 

@@ -7,6 +7,7 @@ import '../../core/utils/location_inference_helper.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'add_flight_sheet.dart';
 import 'add_stay_sheet.dart';
@@ -325,6 +326,21 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       _notesController.text = 'Ground transfer from airport to hotel after flight ${flight.airline} ${flight.flightNumber}';
       _bookingStatus = BookingStatus.planned;
     });
+  }
+
+  /// Null for an item that is not saved yet.
+  SaveAttachment? _attachmentSaver() {
+    final id = widget.activityToEdit?.id;
+    if (id == null) return null;
+    final item = editableItemProvider((type: GroupItemType.activity, id: id));
+    if (ref.watch(item) == null) return null;
+    return (attachment, {replaces, meta}) => saveAttachment(
+          ref.read(tripRepositoryProvider),
+          ref.read(item)!,
+          attachment,
+          replaces: replaces,
+          meta: meta,
+        );
   }
 
   @override
@@ -1512,7 +1528,11 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.ticket,
-                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
+                  tripId: activeTrip.id,
+                  canUpload: ref.watch(canEditActiveTripProvider) &&
+                      (widget.activityToEdit?.isGroupItem != true ||
+                          widget.activityToEdit!.ownerTripId == activeTrip.id),
+                  onSaveAttachment: _attachmentSaver(),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),

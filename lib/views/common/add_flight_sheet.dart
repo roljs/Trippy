@@ -5,6 +5,7 @@ import '../../core/utils/airport_timezone_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'add_activity_sheet.dart';
 import 'group_item_controls_section.dart';
@@ -74,6 +75,21 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
       _depDateTime = DateTime(start.year, start.month, start.day, 10, 0);
       _arrDateTime = DateTime(start.year, start.month, start.day, 14, 0);
     }
+  }
+
+  /// Null for an item that is not saved yet.
+  SaveAttachment? _attachmentSaver() {
+    final id = widget.flightToEdit?.id;
+    if (id == null) return null;
+    final item = editableItemProvider((type: GroupItemType.flight, id: id));
+    if (ref.watch(item) == null) return null;
+    return (attachment, {replaces, meta}) => saveAttachment(
+          ref.read(tripRepositoryProvider),
+          ref.read(item)!,
+          attachment,
+          replaces: replaces,
+          meta: meta,
+        );
   }
 
   @override
@@ -915,7 +931,11 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.boardingPass,
-                  tripId: currentTripId, canUpload: ref.watch(canEditActiveTripProvider),
+                  tripId: currentTripId,
+                  canUpload: ref.watch(canEditActiveTripProvider) &&
+                      (widget.flightToEdit?.isGroupItem != true ||
+                          widget.flightToEdit!.ownerTripId == currentTripId),
+                  onSaveAttachment: _attachmentSaver(),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),
