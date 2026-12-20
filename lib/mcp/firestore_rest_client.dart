@@ -448,6 +448,34 @@ class FirestoreRestClient {
   // Group Trip Items (/trip_groups/{groupId}/{activities|stays|flights})
   // ---------------------------------------------------------------------------
 
+  /// Fetch a Group Trip. `found` is false when Firestore says it does not exist;
+  /// the result is null when that could not be determined (offline, denied).
+  Future<({bool found, TripGroup? group})?> getTripGroup(String groupId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId');
+      final req = await _client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode == HttpStatus.notFound) {
+        return (found: false, group: null);
+      }
+      if (resp.statusCode != HttpStatus.ok) return null;
+
+      final fields = (jsonDecode(body) as Map<String, dynamic>)['fields'];
+      if (fields is! Map<String, dynamic>) return null;
+      final decoded = decodeFields(fields);
+      decoded['id'] ??= groupId;
+      return (found: true, group: TripGroup.fromMap(decoded));
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error fetching group $groupId: $e');
+      return null;
+    }
+  }
+
   /// Fetch shared Group Activities for a Group Trip
   Future<List<Activity>?> getGroupActivities(String groupId) async {
     final token = await _resolveToken();

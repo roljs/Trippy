@@ -195,5 +195,56 @@ void main() {
       expect(window.startDate, DateTime(2026, 10, 2));
       expect(window.endDate, DateTime(2026, 10, 10));
     });
+
+    test('lists empty owned groups, and a dissolved group hides the lens', () async {
+      final now = DateTime(2026, 10, 1);
+      final base = (await repo.getTripGroup('grp_jp'))!;
+      await repo.createTripGroup(
+        group: TripGroup(
+          id: 'grp_empty',
+          title: 'Empty',
+          destination: 'Rome',
+          startDate: DateTime(2026, 9, 1),
+          endDate: DateTime(2026, 9, 2),
+          inviteCode: 'GRP-EMPT',
+          createdByUserId: 'user_current',
+          memberUserIds: const ['user_current'],
+          partyTrips: const {},
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      // Owned by someone else, so the dissolved group outlives the deletion.
+      await repo.transferGroupOwnership(base.id, 'uid_maya');
+
+      final container = ProviderContainer(
+        overrides: [
+          tripRepositoryProvider.overrideWithValue(repo),
+          currentUserIdProvider.overrideWithValue('user_current'),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(activeTripIdProvider.notifier).selectTrip('trip_a');
+      container.listen(userGroupTripsProvider, (_, _) {});
+      container.listen(lensScopedActivitiesProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      List<String> listed() => container
+          .read(userGroupTripsProvider)
+          .value!
+          .map((g) => g.id)
+          .toList();
+      expect(listed(), ['grp_empty', 'grp_jp']);
+      expect(container.read(activeGroupProvider).value?.id, 'grp_jp');
+      expect(container.read(tripShowsGroupProvider('grp_jp')), isTrue);
+
+      await repo.deleteOrDissolveTripGroup('grp_jp');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((await repo.getTripById('trip_a'))!.isInGroup, isTrue);
+      expect(listed(), ['grp_empty']);
+      expect(container.read(activeGroupProvider).value, isNull);
+      expect(container.read(activeGroupStaysProvider), isEmpty);
+      expect(container.read(tripShowsGroupProvider('grp_jp')), isFalse);
+    });
   });
 }

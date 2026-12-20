@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../models/models.dart';
+import 'trip_group_link.dart';
 import 'trip_repository.dart';
 
 class MockTripRepository implements TripRepository {
@@ -23,6 +24,8 @@ class MockTripRepository implements TripRepository {
   final Map<String, StreamController<List<Activity>>> _activitiesControllers = {};
   final Map<String, StreamController<List<Flight>>> _flightsControllers = {};
   final Map<String, StreamController<TripGroup?>> _groupControllers = {};
+  final StreamController<void> _groupsChanged =
+      StreamController<void>.broadcast();
   final Map<String, StreamController<List<Activity>>> _groupActivitiesControllers = {};
   final Map<String, StreamController<List<Stay>>> _groupStaysControllers = {};
   final Map<String, StreamController<List<Flight>>> _groupFlightsControllers = {};
@@ -684,26 +687,51 @@ class MockTripRepository implements TripRepository {
     final groupId = trip.groupId;
     if (groupId == null) return;
     final group = _groups[groupId];
-    if (group == null) return;
+    if (group == null || group.isDissolved) return;
     final existingParty = group.partyTrips[trip.id];
     if (existingParty == null) return;
     final newMembers = <String>{trip.ownerId, ...trip.members.keys}.toList();
     final updatedParty = existingParty.copyWith(memberIds: newMembers);
     final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
       ..[trip.id] = updatedParty;
-    final allMemberIds = <String>{group.createdByUserId};
-    for (final p in updatedParties.values) {
-      allMemberIds.addAll(p.memberIds);
-    }
-    final updatedGroup = group.copyWith(
-      partyTrips: updatedParties,
-      memberUserIds: allMemberIds.toList(),
-      updatedAt: DateTime.now(),
+    _storeGroup(
+      group.withParties(updatedParties).copyWith(updatedAt: DateTime.now()),
     );
-    _groups[groupId] = updatedGroup;
-    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
-        updatedGroup.toInvitePreview();
-    _getGroupController(groupId).add(updatedGroup);
+  }
+
+  void _storeGroup(TripGroup group) {
+    _groups[group.id] = group;
+    final code = group.inviteCode.toUpperCase();
+    if (group.isDissolved) {
+      _groupInvites.remove(code);
+    } else {
+      _groupInvites[code] = group.toInvitePreview();
+    }
+    _getGroupController(group.id).add(group);
+    _groupsChanged.add(null);
+  }
+
+  void _deleteGroup(TripGroup group) {
+    _groups.remove(group.id);
+    _groupInvites.remove(group.inviteCode.toUpperCase());
+    _getGroupController(group.id).add(null);
+    _groupsChanged.add(null);
+  }
+
+  /// Drops the party entry and the trip's group fields together.
+  void _unlinkParty(String groupId, String tripId) {
+    final now = DateTime.now();
+    final group = _groups[groupId];
+    if (group != null && group.partyTrips.containsKey(tripId)) {
+      _storeGroup(group
+          .withParties({...group.partyTrips}..remove(tripId))
+          .copyWith(updatedAt: now));
+    }
+    final idx = _trips.indexWhere((t) => t.id == tripId);
+    if (idx != -1 && _trips[idx].groupId == groupId) {
+      _trips[idx] = _trips[idx].copyWith(clearGroup: true, updatedAt: now);
+      _tripsController.add(List.unmodifiable(_trips));
+    }
   }
 
   @override
@@ -719,6 +747,7 @@ class MockTripRepository implements TripRepository {
   Future<bool> joinTripWithCode(String inviteCode, String userId) async {
     final trip = await getTripByInviteCode(inviteCode);
     if (trip == null) return false;
+    if (trip.members.containsKey(userId)) return true;
 
     final updatedMembers = Map<String, MemberRole>.from(trip.members);
     updatedMembers[userId] = trip.defaultInviteRole;
@@ -1054,6 +1083,16 @@ class MockTripRepository implements TripRepository {
   }
 
   @override
+  Stream<List<TripGroup>> watchGroupsForUser(String userId) {
+    Future.microtask(() => _groupsChanged.add(null));
+    return _groupsChanged.stream.map(
+      (_) => sortGroupTrips(
+        _groups.values.where((g) => g.memberUserIds.contains(userId)),
+      ),
+    );
+  }
+
+  @override
   Stream<TripGroup?> watchTripGroup(String groupId) {
     final ctrl = _getGroupController(groupId);
     Future.microtask(() => ctrl.add(_groups[groupId]));
@@ -1073,46 +1112,36 @@ class MockTripRepository implements TripRepository {
   @override
   Future<TripGroup> createTripGroup({
     required TripGroup group,
-    required Trip initialPartyTrip,
-    required String partyDisplayName,
-    required String partyColorHex,
+    Trip? initialPartyTrip,
+    String? partyDisplayName,
+    String? partyColorHex,
     GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
   }) async {
+    ensureValidGroupDates(group.startDate, group.endDate);
     final now = DateTime.now();
-    final partyMembers = <String>{
-      initialPartyTrip.ownerId,
-      ...initialPartyTrip.members.keys,
-    }.toList();
-    final summary = GroupPartySummary(
-      tripId: initialPartyTrip.id,
-      displayName: partyDisplayName.trim().isEmpty ? 'Host' : partyDisplayName.trim(),
-      colorHex: partyColorHex,
-      memberIds: partyMembers,
+    final emptyGroup = group
+        .copyWith(
+          inviteCode: group.inviteCode.trim().toUpperCase(),
+          ownerUserId: group.effectiveOwnerUserId,
+          updatedAt: now,
+        )
+        .withParties(const {});
+    if (initialPartyTrip == null) {
+      _storeGroup(emptyGroup);
+      return emptyGroup;
+    }
+    final link = TripGroupLink.build(
+      group: emptyGroup,
+      trip: initialPartyTrip,
+      partyDisplayName: partyDisplayName,
+      partyColorHex: partyColorHex,
       defaultVisibility: defaultVisibility,
-      joinedAt: now,
+      now: now,
+      fallbackPartyName: 'Host',
     );
-    final updatedGroup = group.copyWith(
-      inviteCode: group.inviteCode.trim().toUpperCase(),
-      memberUserIds: <String>{group.createdByUserId, ...partyMembers}.toList(),
-      partyTrips: {initialPartyTrip.id: summary},
-      updatedAt: now,
-    );
-
-    _groups[updatedGroup.id] = updatedGroup;
-    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
-        updatedGroup.toInvitePreview();
-
-    final linkedTrip = initialPartyTrip.copyWith(
-      groupId: updatedGroup.id,
-      groupPartyName: summary.displayName,
-      groupPartyColor: summary.colorHex,
-      groupDefaultVisibility: defaultVisibility,
-      groupMemberUserIds: updatedGroup.memberUserIds,
-      updatedAt: now,
-    );
-    await createTrip(linkedTrip);
-    _getGroupController(updatedGroup.id).add(updatedGroup);
-    return updatedGroup;
+    _storeGroup(link.group);
+    await createTrip(link.trip);
+    return link.group;
   }
 
   @override
@@ -1132,58 +1161,153 @@ class MockTripRepository implements TripRepository {
         );
     if (existing == null) return null;
 
-    final now = DateTime.now();
-    final partyMembers = <String>{
-      partyTrip.ownerId,
-      ...partyTrip.members.keys,
-    }.toList();
-    final summary = GroupPartySummary(
-      tripId: partyTrip.id,
-      displayName:
-          partyDisplayName.trim().isEmpty ? 'Traveler' : partyDisplayName.trim(),
-      colorHex: partyColorHex,
-      memberIds: partyMembers,
+    return linkTripToGroup(
+      groupId: existing.id,
+      trip: partyTrip,
+      partyDisplayName: partyDisplayName,
+      partyColorHex: partyColorHex,
       defaultVisibility: defaultVisibility,
-      joinedAt: now,
     );
+  }
 
-    final updatedParties = Map<String, GroupPartySummary>.from(existing.partyTrips)
-      ..[partyTrip.id] = summary;
-    final allUserIds = <String>{
-      existing.createdByUserId,
-      ...existing.memberUserIds,
-      ...partyMembers,
-    }.toList();
-
-    final updatedGroup = existing.copyWith(
-      partyTrips: updatedParties,
-      memberUserIds: allUserIds,
-      updatedAt: now,
+  @override
+  Future<TripGroup> linkTripToGroup({
+    required String groupId,
+    required Trip trip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  }) async {
+    final group = _groups[groupId];
+    ensureGroupIsActive(group);
+    final link = TripGroupLink.build(
+      group: group!,
+      trip: await getTripById(trip.id) ?? trip,
+      partyDisplayName: partyDisplayName,
+      partyColorHex: partyColorHex,
+      defaultVisibility: defaultVisibility,
+      now: DateTime.now(),
     );
+    _storeGroup(link.group);
+    await createTrip(link.trip);
 
-    _groups[updatedGroup.id] = updatedGroup;
-    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
-        updatedGroup.toInvitePreview();
-
-    // Update joining trip and sync groupMemberUserIds across linked trips
-    final linkedTrip = partyTrip.copyWith(
-      groupId: updatedGroup.id,
-      groupPartyName: summary.displayName,
-      groupPartyColor: summary.colorHex,
-      groupDefaultVisibility: defaultVisibility,
-      groupMemberUserIds: allUserIds,
-      updatedAt: now,
-    );
-    await createTrip(linkedTrip);
-
+    // Sync groupMemberUserIds across linked trips
     for (int i = 0; i < _trips.length; i++) {
-      if (_trips[i].groupId == updatedGroup.id) {
-        _trips[i] = _trips[i].copyWith(groupMemberUserIds: allUserIds);
+      if (_trips[i].groupId == groupId) {
+        _trips[i] =
+            _trips[i].copyWith(groupMemberUserIds: link.group.memberUserIds);
       }
     }
     _tripsController.add(List.unmodifiable(_trips));
-    _getGroupController(updatedGroup.id).add(updatedGroup);
-    return updatedGroup;
+    return link.group;
+  }
+
+  @override
+  Future<void> updateTripGroupDetails(
+    String groupId, {
+    required String title,
+    required String destination,
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    ensureValidGroupDates(startDate, endDate);
+    final group = _groups[groupId];
+    ensureGroupIsActive(group);
+    _storeGroup(group!.copyWith(
+      title: title.trim(),
+      destination: destination.trim(),
+      startDate: startDate,
+      endDate: endDate,
+      updatedAt: DateTime.now(),
+    ));
+  }
+
+  @override
+  Future<void> transferGroupOwnership(
+    String groupId,
+    String newOwnerUserId,
+  ) async {
+    final group = _groups[groupId];
+    ensureGroupIsActive(group);
+    ensureCanTransferGroup(group!, newOwnerUserId);
+    _storeGroup(group
+        .copyWith(ownerUserId: newOwnerUserId, updatedAt: DateTime.now())
+        .withParties(group.partyTrips));
+  }
+
+  bool _hasGroupItems(String groupId) =>
+      (_groupActivities[groupId]?.isNotEmpty ?? false) ||
+      (_groupStays[groupId]?.isNotEmpty ?? false) ||
+      (_groupFlights[groupId]?.isNotEmpty ?? false);
+
+  @override
+  Future<void> deleteOrDissolveTripGroup(String groupId) async {
+    final group = _groups[groupId];
+    if (group == null) return;
+    if (!group.isDissolved) {
+      if (group.partyTrips.isEmpty && !_hasGroupItems(groupId)) {
+        _deleteGroup(group);
+        return;
+      }
+      _storeGroup(group.copyWith(
+        status: TripGroupStatus.dissolved,
+        updatedAt: DateTime.now(),
+      ));
+    }
+
+    for (final tripId in group.partyTrips.keys) {
+      final trip = await getTripById(tripId);
+      if (trip == null) {
+        _unlinkParty(groupId, tripId);
+      } else if (trip.getRole(group.effectiveOwnerUserId)?.canEdit ?? false) {
+        await cleanupDissolvedGroupForTrip(groupId: groupId, tripId: tripId);
+      }
+    }
+    final latest = _groups[groupId];
+    if (latest != null && latest.partyTrips.isEmpty) _deleteGroup(latest);
+  }
+
+  @override
+  Future<bool> cleanupDissolvedGroupForTrip({
+    required String groupId,
+    required String tripId,
+  }) async {
+    final group = _groups[groupId];
+    if (group != null && !group.isDissolved) return false;
+    if (group != null) {
+      for (final a in [...?_groupActivities[groupId]]) {
+        if (a.ownerTripId != tripId) continue;
+        _activities[tripId]?.removeWhere((p) => p.id == a.id);
+        await downgradeGroupActivity(
+          groupId: groupId,
+          groupActivity: a,
+          targetTripId: tripId,
+        );
+      }
+      for (final s in [...?_groupStays[groupId]]) {
+        if (s.ownerTripId != tripId) continue;
+        _stays[tripId]?.removeWhere((p) => p.id == s.id);
+        await downgradeGroupStay(
+          groupId: groupId,
+          groupStay: s,
+          targetTripId: tripId,
+        );
+      }
+      for (final f in [...?_groupFlights[groupId]]) {
+        if (f.ownerTripId != tripId) continue;
+        _flights[tripId]?.removeWhere((p) => p.id == f.id);
+        await downgradeGroupFlight(
+          groupId: groupId,
+          groupFlight: f,
+          targetTripId: tripId,
+        );
+      }
+      for (final entry in _groupPartyDetails.entries) {
+        if (entry.key.startsWith('$groupId|')) entry.value.remove(tripId);
+      }
+    }
+    _unlinkParty(groupId, tripId);
+    return true;
   }
 
   @override
@@ -1195,7 +1319,7 @@ class MockTripRepository implements TripRepository {
     GroupVisibilityDefault? defaultVisibility,
   }) async {
     final group = _groups[groupId];
-    if (group == null) return;
+    if (group == null || group.isDissolved) return;
     final party = group.partyTrips[tripId];
     if (party == null) return;
 
@@ -1211,10 +1335,7 @@ class MockTripRepository implements TripRepository {
       partyTrips: updatedParties,
       updatedAt: now,
     );
-    _groups[groupId] = updatedGroup;
-    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
-        updatedGroup.toInvitePreview();
-    _getGroupController(groupId).add(updatedGroup);
+    _storeGroup(updatedGroup);
 
     final idx = _trips.indexWhere((t) => t.id == tripId);
     if (idx != -1) {
@@ -1269,37 +1390,18 @@ class MockTripRepository implements TripRepository {
     required String groupId,
     required String tripId,
   }) async {
+    final group = _groups[groupId];
+    if (group == null || group.isDissolved) {
+      await cleanupDissolvedGroupForTrip(groupId: groupId, tripId: tripId);
+      return;
+    }
     final owned = await getOwnedGroupItems(groupId, tripId);
     if (owned.isNotEmpty) {
       throw StateError(
         'Cannot leave group while owning ${owned.length} Group Item(s). Transfer or downgrade them first.',
       );
     }
-
-    final group = _groups[groupId];
-    if (group != null) {
-      final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
-        ..remove(tripId);
-      final remainingUserIds = <String>{group.createdByUserId};
-      for (final p in updatedParties.values) {
-        remainingUserIds.addAll(p.memberIds);
-      }
-      final updatedGroup = group.copyWith(
-        partyTrips: updatedParties,
-        memberUserIds: remainingUserIds.toList(),
-        updatedAt: DateTime.now(),
-      );
-      _groups[groupId] = updatedGroup;
-      _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
-          updatedGroup.toInvitePreview();
-      _getGroupController(groupId).add(updatedGroup);
-    }
-
-    final idx = _trips.indexWhere((t) => t.id == tripId);
-    if (idx != -1) {
-      _trips[idx] = _trips[idx].copyWith(clearGroup: true, updatedAt: DateTime.now());
-      _tripsController.add(List.unmodifiable(_trips));
-    }
+    _unlinkParty(groupId, tripId);
   }
 
   @override

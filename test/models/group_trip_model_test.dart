@@ -183,5 +183,55 @@ void main() {
       expect(decodedFlight.isGroupItem, isTrue);
       expect(decodedFlight.appliesToParty('t2'), isTrue);
     });
+
+    test('legacy group without owner or status reads as creator-owned and active', () {
+      final legacy = <String, dynamic>{
+        'id': 'g',
+        'title': 'Old group',
+        'destination': 'Rome',
+        'startDate': '2026-10-01T00:00:00.000',
+        'endDate': '2026-10-05T00:00:00.000',
+        'inviteCode': 'GRP-OLD1',
+        'createdByUserId': 'uid_alex',
+        'memberUserIds': ['uid_alex'],
+        'partyTrips': <String, dynamic>{},
+      };
+      final group = TripGroup.fromMap(legacy);
+      expect(group.effectiveOwnerUserId, 'uid_alex');
+      expect(group.isDissolved, isFalse);
+      expect(GroupInvitePreview.fromMap(legacy).isDissolved, isFalse);
+
+      final saved = group.toMap();
+      expect(saved['ownerUserId'], 'uid_alex');
+      expect(saved['status'], 'active');
+    });
+
+    test('owner and status round-trip, and the creator is not kept as a member', () {
+      final now = DateTime(2026, 10, 1);
+      final group = TripGroup(
+        id: 'g',
+        title: 'G',
+        destination: 'Rome',
+        startDate: now,
+        endDate: now,
+        inviteCode: 'GRP-1111',
+        createdByUserId: 'uid_alex',
+        ownerUserId: 'uid_maya',
+        status: TripGroupStatus.dissolved,
+        memberUserIds: const ['uid_maya'],
+        partyTrips: const {},
+        createdAt: now,
+        updatedAt: now,
+      );
+      final decoded = TripGroup.fromMap(group.toMap());
+      expect(decoded.effectiveOwnerUserId, 'uid_maya');
+      expect(decoded.isDissolved, isTrue);
+      expect(decoded.memberUserIds, ['uid_maya']);
+      expect(decoded.hasMember('uid_alex'), isFalse);
+      expect(
+        GroupInvitePreview.fromMap(group.toInvitePreview().toMap()).isDissolved,
+        isTrue,
+      );
+    });
   });
 }

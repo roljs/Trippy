@@ -130,6 +130,10 @@ class TrippyMcpService {
   final Map<String, List<Activity>> _groupActivities = {};
   final Map<String, List<Flight>> _groupFlights = {};
 
+  /// Groups known to be deleted. Trips can stay linked to one until the party
+  /// opens the app, and must be treated as not in a group meanwhile.
+  final Set<String> _goneGroupIds = {};
+
   TripBundle? _pristineSampleBundle;
   String _sampleTripId = 'trip_sample_pnw';
 
@@ -259,6 +263,7 @@ class TrippyMcpService {
     _groupStays.clear();
     _groupActivities.clear();
     _groupFlights.clear();
+    _goneGroupIds.clear();
 
     if (_pristineSampleBundle != null) {
       _importBundle(_pristineSampleBundle!);
@@ -311,6 +316,7 @@ class TrippyMcpService {
       _groupStays.clear();
       _groupActivities.clear();
       _groupFlights.clear();
+      _goneGroupIds.clear();
     } else {
       // Revert to sample unauthenticated mode
       _isAuthenticated = false;
@@ -361,16 +367,34 @@ class TrippyMcpService {
     List<Activity> activities = const [],
     List<Stay> stays = const [],
     List<Flight> flights = const [],
+    TripGroupStatus status = TripGroupStatus.active,
   }) {
+    if (status == TripGroupStatus.dissolved) {
+      _goneGroupIds.add(groupId);
+    } else {
+      _goneGroupIds.remove(groupId);
+    }
     _groupActivities[groupId] = List.from(activities);
     _groupStays[groupId] = List.from(stays);
     _groupFlights[groupId] = List.from(flights);
   }
 
+  bool _isInLiveGroup(Trip trip) =>
+      trip.isInGroup && !_goneGroupIds.contains(trip.groupId);
+
   Future<void> _syncGroupItemsIfNeeded(Trip trip, {bool force = false}) async {
     if (!trip.isInGroup || !_isAuthenticated) return;
     final groupId = trip.groupId!;
     try {
+      final remoteGroup = await _firestore.getTripGroup(groupId);
+      if (remoteGroup != null) {
+        if (remoteGroup.group?.isDissolved ?? true) {
+          _goneGroupIds.add(groupId);
+        } else {
+          _goneGroupIds.remove(groupId);
+        }
+      }
+      if (!_isInLiveGroup(trip)) return;
       if (force || !_groupActivities.containsKey(groupId)) {
         final remote = await _firestore.getGroupActivities(groupId);
         if (remote != null) _groupActivities[groupId] = remote;
@@ -854,6 +878,7 @@ class TrippyMcpService {
     }
 
     await _syncGroupItemsIfNeeded(trip, force: true);
+    final inGroup = _isInLiveGroup(trip);
 
     final dateFilter = args['date'] as String?;
     DateTime? filterDate;
@@ -862,7 +887,7 @@ class TrippyMcpService {
     }
 
     final personalActs = _activities[tripId] ?? const <Activity>[];
-    final groupActs = trip.isInGroup
+    final groupActs = inGroup
         ? (_groupActivities[trip.groupId!] ?? const <Activity>[])
             .where((a) => a.appliesToParty(trip.id))
             .toList()
@@ -879,7 +904,7 @@ class TrippyMcpService {
     acts.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
 
     final personalStays = _stays[tripId] ?? const <Stay>[];
-    final groupStays = trip.isInGroup
+    final groupStays = inGroup
         ? (_groupStays[trip.groupId!] ?? const <Stay>[])
             .where((s) => s.appliesToParty(trip.id))
             .toList()
@@ -887,7 +912,7 @@ class TrippyMcpService {
     final staysList = <Stay>[...personalStays, ...groupStays];
 
     final personalFlights = _flights[tripId] ?? const <Flight>[];
-    final groupFlights = trip.isInGroup
+    final groupFlights = inGroup
         ? (_groupFlights[trip.groupId!] ?? const <Flight>[])
             .where((f) => f.appliesToParty(trip.id))
             .toList()
@@ -903,9 +928,9 @@ class TrippyMcpService {
         'endDate': trip.endDate.toIso8601String().split('T').first,
         'dayLocations': trip.dayLocations,
         'ownerId': trip.ownerId,
-        'isInGroup': trip.isInGroup,
-        'groupId': ?trip.groupId,
-        'groupPartyName': ?trip.groupPartyName,
+        'isInGroup': inGroup,
+        if (inGroup) 'groupId': ?trip.groupId,
+        if (inGroup) 'groupPartyName': ?trip.groupPartyName,
         'lastModifiedSource': trip.lastModifiedSource,
         'lastModifiedAt': trip.lastModifiedAt?.toIso8601String(),
       },
@@ -1190,7 +1215,7 @@ class TrippyMcpService {
     int groupIdx = -1;
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      groupList = _groupActivities[trip.groupId!];
+      groupList = _isInLiveGroup(trip) ? _groupActivities[trip.groupId!] : null;
       groupIdx = groupList?.indexWhere((a) => a.id == activityId) ?? -1;
       if (groupIdx != -1) {
         isGroupTarget = true;
@@ -1328,7 +1353,8 @@ class TrippyMcpService {
 
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      final groupList = _groupActivities[trip.groupId!];
+      final groupList =
+          _isInLiveGroup(trip) ? _groupActivities[trip.groupId!] : null;
       final groupIdx = groupList?.indexWhere((a) => a.id == activityId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
@@ -1451,7 +1477,7 @@ class TrippyMcpService {
     int groupIdx = -1;
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      groupList = _groupStays[trip.groupId!];
+      groupList = _isInLiveGroup(trip) ? _groupStays[trip.groupId!] : null;
       groupIdx = groupList?.indexWhere((s) => s.id == stayId) ?? -1;
       if (groupIdx != -1) {
         isGroupTarget = true;
@@ -1556,7 +1582,8 @@ class TrippyMcpService {
 
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      final groupList = _groupStays[trip.groupId!];
+      final groupList =
+          _isInLiveGroup(trip) ? _groupStays[trip.groupId!] : null;
       final groupIdx = groupList?.indexWhere((s) => s.id == stayId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
@@ -1677,7 +1704,7 @@ class TrippyMcpService {
     int groupIdx = -1;
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      groupList = _groupFlights[trip.groupId!];
+      groupList = _isInLiveGroup(trip) ? _groupFlights[trip.groupId!] : null;
       groupIdx = groupList?.indexWhere((f) => f.id == flightId) ?? -1;
       if (groupIdx != -1) {
         isGroupTarget = true;
@@ -1785,7 +1812,8 @@ class TrippyMcpService {
 
     if (personalIdx == -1 && trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
-      final groupList = _groupFlights[trip.groupId!];
+      final groupList =
+          _isInLiveGroup(trip) ? _groupFlights[trip.groupId!] : null;
       final groupIdx = groupList?.indexWhere((f) => f.id == flightId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
@@ -2474,7 +2502,7 @@ class TrippyMcpService {
         idx = 0;
       }
 
-      if (idx == -1 && trip != null && trip.isInGroup) {
+      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
         final groupList = _groupStays[trip.groupId!] ?? <Stay>[];
         int gIdx = -1;
         if (targetId != null && targetId.isNotEmpty) {
@@ -2579,7 +2607,7 @@ class TrippyMcpService {
         idx = 0;
       }
 
-      if (idx == -1 && trip != null && trip.isInGroup) {
+      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
         final groupList = _groupActivities[trip.groupId!] ?? <Activity>[];
         int gIdx = -1;
         if (targetId != null && targetId.isNotEmpty) {
@@ -2685,7 +2713,7 @@ class TrippyMcpService {
         idx = 0;
       }
 
-      if (idx == -1 && trip != null && trip.isInGroup) {
+      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
         final groupList = _groupFlights[trip.groupId!] ?? <Flight>[];
         int gIdx = -1;
         if (targetId != null && targetId.isNotEmpty) {

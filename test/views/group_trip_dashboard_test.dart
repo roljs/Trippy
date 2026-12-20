@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
+import 'package:trippy/views/dashboard/group_trip_dialogs.dart';
 import 'package:trippy/views/dashboard/trip_dashboard_screen.dart';
+
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Group Trip Dashboard Dialogs (Task 2.2)', () {
@@ -34,11 +37,19 @@ void main() {
       await tester.tap(find.text('Create Group Trip'));
       await tester.pumpAndSettle();
 
+      // Linking is optional; choosing a trip fills in the group's details
+      await tapKey(tester, 'create_group_trip_dropdown');
+      await tester.tap(find.text('Japan Odyssey: Tokyo & Kyoto').last);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('create_group_party_name_field')),
         'Alex & Sam',
       );
-      await tester.tap(find.byKey(const ValueKey('create_group_submit_button')));
+      await tapKey(tester, 'create_group_submit_button');
+
+      // Lands on the new group's page
+      expect(find.text('Alex & Sam (You)'), findsOneWidget);
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       // Linked trip card should now display the Group badge
@@ -107,6 +118,72 @@ void main() {
       await tester.tap(find.text('Downgrade'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('leave_group_blocking_panel')), findsNothing);
+    });
+
+    Future<void> pickDate(WidgetTester tester, String key, String day) async {
+      await tapKey(tester, key);
+      await tester.tap(find.text(day).last);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (name, size) in [('mobile', mobile), ('desktop', desktop)]) {
+      testWidgets('creates a standalone group after validating dates on $name',
+          (tester) async {
+        final repo = UserScopedTripRepository();
+        await pumpGroupApp(
+          tester,
+          repo: repo,
+          home: const TripDashboardScreen(),
+          size: size,
+        );
+        await tapKey(tester, 'group_trips_tab');
+        await tapKey(tester, 'group_tab_create_button');
+
+        await tapKey(tester, 'create_group_submit_button');
+        expect(find.text('Enter a group name'), findsOneWidget);
+        expect(find.text('Choose start and end dates'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('create_group_title_field')),
+          'Lisbon 2027',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('create_group_dest_field')),
+          'Lisbon',
+        );
+        await pickDate(tester, 'group_start_date_field', '15');
+        await pickDate(tester, 'group_end_date_field', '10');
+        await tapKey(tester, 'create_group_submit_button');
+        expect(
+          find.text('The end date must be on or after the start date'),
+          findsOneWidget,
+        );
+
+        await pickDate(tester, 'group_end_date_field', '20');
+        await tapKey(tester, 'create_group_submit_button');
+        expect(find.text('No trips are linked yet.'), findsOneWidget);
+        final created = (await repo.watchGroupsForUser(me).first).single;
+        expect(created.title, 'Lisbon 2027');
+        expect(created.startDate.day, 15);
+        expect(created.endDate.day, 20);
+        expect(created.partyTrips, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('joining with the code of a deleted group says so', (tester) async {
+      final repo = UserScopedTripRepository();
+      await repo.createTripGroup(group: buildGroup('g', ownerId: maya));
+      await repo.deleteOrDissolveTripGroup('g');
+      await pumpGroupApp(
+        tester,
+        repo: repo,
+        home: const Scaffold(
+          body: JoinGroupTripDialog(initialInviteCode: 'GRP-G'),
+        ),
+      );
+      expect(find.textContaining('may have been deleted'), findsOneWidget);
     });
   });
 }
