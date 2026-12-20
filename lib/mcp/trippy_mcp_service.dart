@@ -919,6 +919,15 @@ class TrippyMcpService {
         : const <Flight>[];
     final flightsList = <Flight>[...personalFlights, ...groupFlights];
 
+    final albums = !_isAuthenticated
+        ? const <PhotoAlbum>[]
+        : (await Future.wait([
+            _firestore.getPhotoAlbums(tripId: trip.id),
+            if (inGroup) _firestore.getPhotoAlbums(groupId: trip.groupId),
+          ]))
+            .expand((list) => list ?? const <PhotoAlbum>[])
+            .sortedForHub;
+
     final result = {
       'trip': {
         'id': trip.id,
@@ -958,6 +967,16 @@ class TrippyMcpService {
                 canEdit: !f.isGroupItem || f.ownerTripId == trip.id,
               ))
           .toList(),
+      'photoAlbums': [
+        for (final album in albums)
+          {
+            'title': album.title,
+            'provider': album.provider.label,
+            'webUrl': album.webUrl,
+            'isPrimary': album.isPrimary,
+            'ownerPartyName': ?album.ownerPartyName,
+          },
+      ],
     };
 
     return _json(result);
@@ -988,6 +1007,8 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: links,
       attachments: attachments,
+      attachmentMeta:
+          _withAttachmentMeta(const {}, [args['attachments']]),
       createdAt: now,
       updatedAt: now,
       lastModifiedAt: now,
@@ -1056,6 +1077,10 @@ class TrippyMcpService {
       notes: args.containsKey('notes') ? (args['notes'] as String?) : existing.notes,
       links: updatedLinks,
       attachments: updatedAttachments,
+      attachmentMeta: _withAttachmentMeta(
+        existing.attachmentMeta,
+        [args['attachments'], args['addAttachments']],
+      ),
       updatedAt: DateTime.now(),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
@@ -1168,6 +1193,8 @@ class TrippyMcpService {
       ticketUrl: args['ticketUrl'] as String?,
       links: links,
       attachments: attachments,
+      attachmentMeta:
+          _withAttachmentMeta(const {}, [args['attachments']]),
       mealType: args['mealType'] as String?,
       stayId: args['stayId'] as String?,
       flightId: args['flightId'] as String?,
@@ -1300,6 +1327,10 @@ class TrippyMcpService {
       ticketUrl: ticketUrl,
       links: updatedLinks,
       attachments: updatedAttachments,
+      attachmentMeta: _withAttachmentMeta(
+        existing.attachmentMeta,
+        [args['attachments'], args['addAttachments']],
+      ),
       mealType: args['mealType'] as String?,
       isCompleted: args['isCompleted'] as bool?,
       lastModifiedAt: DateTime.now(),
@@ -1433,6 +1464,8 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: links,
       attachments: attachments,
+      attachmentMeta:
+          _withAttachmentMeta(const {}, [args['attachments']]),
       isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
           (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
       lastModifiedAt: DateTime.now(),
@@ -1531,6 +1564,10 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: updatedLinks,
       attachments: updatedAttachments,
+      attachmentMeta: _withAttachmentMeta(
+        existing.attachmentMeta,
+        [args['attachments'], args['addAttachments']],
+      ),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
@@ -1658,6 +1695,8 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: links,
       attachments: attachments,
+      attachmentMeta:
+          _withAttachmentMeta(const {}, [args['attachments']]),
       isOvernight: args['isOvernight'] as bool? ?? false,
       isNightStay: args['isNightStay'] as bool? ?? false,
       isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
@@ -1761,6 +1800,10 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: updatedLinks,
       attachments: updatedAttachments,
+      attachmentMeta: _withAttachmentMeta(
+        existing.attachmentMeta,
+        [args['attachments'], args['addAttachments']],
+      ),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
@@ -1989,6 +2032,10 @@ class TrippyMcpService {
           ticketUrl: (ticketUrl != null && ticketUrl.isNotEmpty) ? ticketUrl : existing.ticketUrl,
           links: mergedLinks,
           attachments: mergedAttachments,
+          attachmentMeta: _withAttachmentMeta(
+            existing.attachmentMeta,
+            [item['attachments']],
+          ),
           mealType: (item['mealType'] != null && mealType != null) ? mealType : existing.mealType,
           lastModifiedAt: now,
           lastModifiedSource: 'mcp',
@@ -2023,6 +2070,8 @@ class TrippyMcpService {
           ticketUrl: ticketUrl,
           links: links,
           attachments: attachments,
+          attachmentMeta:
+              _withAttachmentMeta(const {}, [item['attachments']]),
           mealType: mealType,
           lastModifiedAt: now,
           lastModifiedSource: 'mcp',
@@ -2097,6 +2146,10 @@ class TrippyMcpService {
             notes: item['notes'] as String? ?? existing.notes,
             links: mergedLinks,
             attachments: mergedAttachments,
+            attachmentMeta: _withAttachmentMeta(
+              existing.attachmentMeta,
+              [item['attachments']],
+            ),
             lastModifiedAt: now,
             lastModifiedSource: 'mcp',
           );
@@ -2122,6 +2175,8 @@ class TrippyMcpService {
             notes: item['notes'] as String?,
             links: stayLinks,
             attachments: stayAttachments,
+            attachmentMeta:
+                _withAttachmentMeta(const {}, [item['attachments']]),
             lastModifiedAt: now,
             lastModifiedSource: 'mcp',
           );
@@ -2167,6 +2222,10 @@ class TrippyMcpService {
             notes: item['notes'] as String? ?? existing.notes,
             links: mergedLinks,
             attachments: mergedAttachments,
+            attachmentMeta: _withAttachmentMeta(
+              existing.attachmentMeta,
+              [item['attachments']],
+            ),
             lastModifiedAt: now,
             lastModifiedSource: 'mcp',
           );
@@ -2194,6 +2253,8 @@ class TrippyMcpService {
             notes: item['notes'] as String?,
             links: flightLinks,
             attachments: flightAttachments,
+            attachmentMeta:
+                _withAttachmentMeta(const {}, [item['attachments']]),
             lastModifiedAt: now,
             lastModifiedSource: 'mcp',
           );
@@ -2446,6 +2507,32 @@ class TrippyMcpService {
     return [];
   }
 
+  /// [existing] plus the optional `category` and `isPinned` given with any
+  /// structured attachment object in [rawLists].
+  Map<String, AttachmentMeta> _withAttachmentMeta(
+    Map<String, AttachmentMeta> existing,
+    List<dynamic> rawLists,
+  ) {
+    var result = existing;
+    for (final item in rawLists.whereType<List>().expand((list) => list)) {
+      if (item is! Map) continue;
+      final category = AttachmentCategory.tryParse(item['category']);
+      final isPinned = item['isPinned'];
+      if (category == null && isPinned is! bool) continue;
+      // The entry exactly as it is stored, so both lead to the same key.
+      final stored = _parseStringList([item]);
+      if (stored.isEmpty) continue;
+      result = result.withMeta(
+        stored.first,
+        result.of(stored.first).copyWith(
+              category: category,
+              isPinned: isPinned is bool ? isPinned : null,
+            ),
+      );
+    }
+    return result;
+  }
+
   Map<String, dynamic> _text(String message) => {
         'content': [
           {'type': 'text', 'text': message}
@@ -2478,6 +2565,15 @@ class TrippyMcpService {
     }
 
     final formattedLink = (label != null && label.isNotEmpty) ? '$label|$rawUrl' : rawUrl;
+    final linkMeta = [
+      [
+        {
+          'url': rawUrl,
+          'category': args['category'],
+          'isPinned': args['isPinned'],
+        },
+      ],
+    ];
 
     if (trip != null && trip.isInGroup) {
       await _syncGroupItemsIfNeeded(trip);
@@ -2527,6 +2623,9 @@ class TrippyMcpService {
           final updated = existing.copyWith(
             links: isAttachment ? null : updatedList,
             attachments: isAttachment ? updatedList : null,
+            attachmentMeta: isAttachment
+                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+                : null,
             lastModifiedAt: DateTime.now(),
             lastModifiedSource: 'mcp',
           );
@@ -2567,6 +2666,9 @@ class TrippyMcpService {
       final updated = existing.copyWith(
         links: isAttachment ? null : updatedList,
         attachments: isAttachment ? updatedList : null,
+        attachmentMeta: isAttachment
+            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+            : null,
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );
@@ -2632,6 +2734,9 @@ class TrippyMcpService {
           final updated = existing.copyWith(
             links: isAttachment ? null : updatedList,
             attachments: isAttachment ? updatedList : null,
+            attachmentMeta: isAttachment
+                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+                : null,
             lastModifiedAt: DateTime.now(),
             lastModifiedSource: 'mcp',
           );
@@ -2671,6 +2776,9 @@ class TrippyMcpService {
       final updated = existing.copyWith(
         links: isAttachment ? null : updatedList,
         attachments: isAttachment ? updatedList : null,
+        attachmentMeta: isAttachment
+            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+            : null,
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );
@@ -2740,6 +2848,9 @@ class TrippyMcpService {
           final updated = existing.copyWith(
             links: isAttachment ? null : updatedList,
             attachments: isAttachment ? updatedList : null,
+            attachmentMeta: isAttachment
+                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+                : null,
             lastModifiedAt: DateTime.now(),
             lastModifiedSource: 'mcp',
           );
@@ -2779,6 +2890,9 @@ class TrippyMcpService {
       final updated = existing.copyWith(
         links: isAttachment ? null : updatedList,
         attachments: isAttachment ? updatedList : null,
+        attachmentMeta: isAttachment
+            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
+            : null,
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );

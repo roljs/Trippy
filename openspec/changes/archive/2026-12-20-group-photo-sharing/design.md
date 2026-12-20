@@ -80,3 +80,11 @@ abstract class PhotoProviderAdapter {
 
 - [Adobe Lightroom shared album write permissions require contributors to have Adobe accounts with album contribution access] → Surface a clear "Connect Adobe Account" prompt when a user selects a Lightroom album as their upload target, and allow each participant to upload to their own connected album if they don't share one Adobe catalog.
 - [OAuth app review / redirect URIs across Web and Android for Adobe, Microsoft, and Google Drive] → Implement `PhotoProviderAdapter` behind clean DI + mock adapters so the UI, Share Sheet, and consolidation logic can be developed and tested independently of live OAuth credentials, enabling providers incrementally (starting with Lightroom + OneDrive + Google Drive).
+
+## Implementation Notes
+
+- **Shared albums live on the group.** A shared album is stored only under `/trip_groups/{id}/photo_albums`, and a private one only under its trip. Other parties never read a trip's own albums. Leaving or dissolving a group moves a party's albums back to its trip.
+- **No stored `capabilities`.** What a service can do comes from its adapter in the app, so a stored value could only become wrong.
+- **Own Android share receiver.** `MainActivity` takes shared images directly instead of using `receive_sharing_intent`. An iOS Share Extension is not built, as there is no iOS build yet.
+- **Adapters need app registrations.** Lightroom, OneDrive and Google Drive act as plain links until a build has their client IDs (see `docs/photo-providers.md`). They are tested against recorded answers, not live accounts.
+- **Google Drive** uses `drive.file`, so it only sees photos Trippy added itself.

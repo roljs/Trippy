@@ -285,6 +285,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('sheet_tab_docs')));
+        await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('attachment_upload_button')), findsOneWidget);
         expect(find.byKey(const ValueKey('attachment_paste_button')), findsOneWidget);
@@ -295,6 +297,8 @@ void main() {
             child: const AddStaySheet(),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('sheet_tab_docs')));
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('attachment_upload_button')), findsOneWidget);

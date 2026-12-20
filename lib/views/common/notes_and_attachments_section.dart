@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/attachment_upload_helper.dart';
+import '../../models/models.dart';
+import 'attachment_card.dart';
 
 class NotesAndAttachmentsSection extends StatefulWidget {
   final TextEditingController notesController;
@@ -14,6 +16,11 @@ class NotesAndAttachmentsSection extends StatefulWidget {
   final String? tripId;
   final bool showNotes;
 
+  /// Set to show attachments as cards with a type and a pin, instead of chips.
+  final ValueChanged<Map<String, AttachmentMeta>>? onAttachmentMetaChanged;
+  final Map<String, AttachmentMeta> attachmentMeta;
+  final AttachmentCategory defaultCategory;
+
   const NotesAndAttachmentsSection({
     super.key,
     required this.notesController,
@@ -25,6 +32,9 @@ class NotesAndAttachmentsSection extends StatefulWidget {
     this.notesHint,
     this.tripId,
     this.showNotes = true,
+    this.onAttachmentMetaChanged,
+    this.attachmentMeta = const {},
+    this.defaultCategory = AttachmentCategory.other,
   });
 
   @override
@@ -327,6 +337,14 @@ class _NotesAndAttachmentsSectionState
                 final updated = List<String>.from(widget.attachments);
                 updated[index] = entry;
                 widget.onAttachmentsChanged(updated);
+                // A new URL is a new key: take the type and pin along.
+                if (widget.attachmentMeta
+                    .containsKey(AttachmentMeta.keyFor(current))) {
+                  widget.onAttachmentMetaChanged?.call(
+                    widget.attachmentMeta
+                        .withMeta(entry, widget.attachmentMeta.of(current)),
+                  );
+                }
               }
               Navigator.pop(ctx);
             },
@@ -712,7 +730,21 @@ class _NotesAndAttachmentsSectionState
         ],
 
         // Attachments List
-        if (widget.attachments.isNotEmpty) ...[
+        if (widget.attachments.isNotEmpty &&
+            widget.onAttachmentMetaChanged != null) ...[
+          const SizedBox(height: 4),
+          AttachmentCardGrid(
+            attachments: widget.attachments,
+            attachmentMeta: widget.attachmentMeta,
+            defaultCategory: widget.defaultCategory,
+            onMetaChanged: widget.onAttachmentMetaChanged!,
+            onRename: _showEditAttachmentDialog,
+            onRemove: (i) => widget.onAttachmentsChanged(
+              List<String>.from(widget.attachments)..removeAt(i),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ] else if (widget.attachments.isNotEmpty) ...[
           const SizedBox(height: 4),
           Wrap(
             spacing: 8,

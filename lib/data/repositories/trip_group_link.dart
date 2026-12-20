@@ -48,6 +48,38 @@ class TripGroupLink {
     );
     return TripGroupLink._(linkedGroup, linkedTrip, party);
   }
+
+  /// For someone who is not in the group yet and can only see its [invite].
+  /// [group] then holds just the new party, not the ones already there.
+  factory TripGroupLink.fromInvite({
+    required GroupInvitePreview invite,
+    required Trip trip,
+    required String? partyDisplayName,
+    required String? partyColorHex,
+    required GroupVisibilityDefault defaultVisibility,
+    required DateTime now,
+  }) =>
+      TripGroupLink.build(
+        group: TripGroup(
+          id: invite.groupId,
+          title: invite.title,
+          destination: invite.destination,
+          startDate: invite.startDate,
+          endDate: invite.endDate,
+          inviteCode: invite.inviteCode,
+          createdByUserId: '',
+          status: invite.status,
+          memberUserIds: const [],
+          partyTrips: const {},
+          createdAt: now,
+          updatedAt: now,
+        ),
+        trip: trip,
+        partyDisplayName: partyDisplayName,
+        partyColorHex: partyColorHex,
+        defaultVisibility: defaultVisibility,
+        now: now,
+      );
 }
 
 void ensureGroupIsActive(TripGroup? group) {

@@ -159,6 +159,8 @@ class OfflineSyncService {
       onProgress: onProgress,
     );
 
+    await _loadPhotoAlbumLinks(trip);
+
     final allAttachments = _collectAttachments(bundle);
     int cachedCount = 0;
 
@@ -202,6 +204,19 @@ class OfflineSyncService {
     _statusCache[tripId] = status;
     _statusController.add(Map.unmodifiable(_statusCache));
     return status;
+  }
+
+  /// Reads the links of photo albums so they are there offline. The photos stay
+  /// online: they would crowd out the travel documents.
+  Future<void> _loadPhotoAlbumLinks(Trip trip) async {
+    try {
+      await Future.wait([
+        repo.watchTripPhotoAlbums(trip.id).first,
+        if (trip.isInGroup) repo.watchGroupPhotoAlbums(trip.groupId!).first,
+      ]);
+    } catch (e) {
+      debugPrint('Photo album links were not saved for offline: $e');
+    }
   }
 
   /// Remove cached attachments for a trip from local disk.

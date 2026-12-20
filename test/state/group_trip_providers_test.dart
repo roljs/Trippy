@@ -1,9 +1,24 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/group_trip_providers.dart';
 import 'package:trippy/state/trip_providers.dart';
+
+/// Like the security rules: a group can only be read by its members.
+class _MembersOnlyRepository extends MockTripRepository {
+  final memberships = StreamController<List<TripGroup>>.broadcast();
+  bool isMember = false;
+
+  @override
+  Stream<List<TripGroup>> watchGroupsForUser(String userId) =>
+      memberships.stream;
+
+  @override
+  Stream<TripGroup?> watchTripGroup(String groupId) =>
+      isMember ? super.watchTripGroup(groupId) : Stream.value(null);
+}
 
 void main() {
   group('Group Trip Riverpod Providers & Participant Lens', () {
@@ -245,6 +260,34 @@ void main() {
       expect(container.read(activeGroupProvider).value, isNull);
       expect(container.read(activeGroupStaysProvider), isEmpty);
       expect(container.read(tripShowsGroupProvider('grp_jp')), isFalse);
+    });
+
+    test('shows the active group as soon as the user becomes a member', () async {
+      final limited = _MembersOnlyRepository();
+      addTearDown(limited.memberships.close);
+      await limited.createTrip(tripA);
+      final group = await limited.createTripGroup(
+        group: (await repo.getTripGroup('grp_jp'))!,
+        initialPartyTrip: tripA,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          tripRepositoryProvider.overrideWithValue(limited),
+          currentUserIdProvider.overrideWithValue('user_current'),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(activeTripIdProvider.notifier).selectTrip(tripA.id);
+      container.listen(activeGroupProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      limited.memberships.add(const []);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(activeGroupProvider).value, isNull);
+
+      limited.isMember = true;
+      limited.memberships.add([group]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(activeGroupProvider).value?.id, group.id);
     });
   });
 }

@@ -63,3 +63,17 @@ The system SHALL provide realistic pre-seeded sample itineraries in local/mock a
 #### Scenario: Explore sample itineraries in mock or sandbox mode
 - **WHEN** the application or MCP server runs without live user trips in sandbox/mock mode
 - **THEN** the system seeds sample multi-day trips containing stays, flights, and categorized activities
+
+### Requirement: Stage-aware active trip header affordances
+The system SHALL adapt the active trip's top AppBar actions automatically to the trip's current stage (`Planning`, `In-Trip`, `Post-Trip`), surfacing the most contextually relevant shortcut on mobile without exceeding AppBar space constraints.
+
+#### Scenario: Active trip header adapts cleanly on narrow mobile viewports
+- **WHEN** an active trip transitions into `In-Trip` on a mobile screen (< 600dp)
+- **THEN** the AppBar displays the 1-tap Doc Wallet button alongside the 3-dots menu and user account avatar without truncating the trip title or causing horizontal overflow
+
+### Requirement: Post-Trip automatic Photo Hub AppBar prominence
+The system SHALL automatically surface a 1-tap Photo Hub icon in the active trip's top AppBar when the trip enters the `Post-Trip` stage (after `endDate`), while keeping Photo Hub accessible inside the top-right 3-dots menu during `Planning` and `In-Trip` stages so it never crowds the `In-Trip` Doc Wallet.
+
+#### Scenario: Open a completed trip after its end date
+- **WHEN** a user opens a trip whose `endDate` is in the past (`Post-Trip` stage) on mobile (< 600dp) or desktop
+- **THEN** the top AppBar replaces the `In-Trip` Doc Wallet slot with the 1-tap Photo Hub button showing the count of linked albums without horizontal overflow

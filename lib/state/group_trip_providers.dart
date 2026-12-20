@@ -228,9 +228,14 @@ final activeGroupProvider = StreamProvider<TripGroup?>((ref) {
   if (trip == null || !trip.isInGroup) {
     return Stream.value(null);
   }
+  final groupId = trip.groupId!;
+  // Only members can read a group, so look again once the user becomes one.
+  ref.watch(allUserGroupsProvider.select(
+    (groups) => groups.value?.any((g) => g.id == groupId) ?? false,
+  ));
   final repo = ref.watch(tripRepositoryProvider);
   return repo
-      .watchTripGroup(trip.groupId!)
+      .watchTripGroup(groupId)
       .map((group) => group == null || group.isDissolved ? null : group);
 });
 

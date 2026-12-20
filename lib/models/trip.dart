@@ -1,3 +1,4 @@
+import 'attachment_meta.dart';
 import 'group_trip.dart';
 import 'member_role.dart';
 
@@ -18,6 +19,7 @@ class Trip {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final String? groupId;
   final String? groupPartyName;
   final String? groupPartyColor;
@@ -45,6 +47,7 @@ class Trip {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     this.groupId,
     this.groupPartyName,
     this.groupPartyColor,
@@ -120,6 +123,7 @@ class Trip {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     String? groupId,
     String? groupPartyName,
     String? groupPartyColor,
@@ -148,6 +152,7 @@ class Trip {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       groupId: clearGroup ? null : (groupId ?? this.groupId),
       groupPartyName: clearGroup ? null : (groupPartyName ?? this.groupPartyName),
       groupPartyColor: clearGroup ? null : (groupPartyColor ?? this.groupPartyColor),
@@ -183,6 +188,8 @@ class Trip {
       if (notes != null) 'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       if (groupId != null) 'groupId': groupId,
       if (groupPartyName != null) 'groupPartyName': groupPartyName,
       if (groupPartyColor != null) 'groupPartyColor': groupPartyColor,
@@ -229,6 +236,7 @@ class Trip {
       notes: map['notes'] as String?,
       links: (map['links'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
       attachments: (map['attachments'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       groupId: map['groupId'] as String?,
       groupPartyName: map['groupPartyName'] as String?,
       groupPartyColor: map['groupPartyColor'] as String?,

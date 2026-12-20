@@ -177,6 +177,27 @@ class FirestoreTripRepository implements TripRepository {
     return Activity.fromMap(map);
   }
 
+  CollectionReference<Map<String, dynamic>> _tripPhotoAlbums(String tripId) =>
+      _tripDoc(tripId).collection('photo_albums');
+
+  CollectionReference<Map<String, dynamic>> _groupPhotoAlbums(String groupId) =>
+      _groupDoc(groupId).collection('photo_albums');
+
+  DocumentReference<Map<String, dynamic>> _photoAlbumDoc(PhotoAlbum album) =>
+      (album.groupId == null
+              ? _tripPhotoAlbums(album.ownerTripId)
+              : _groupPhotoAlbums(album.groupId!))
+          .doc(album.id);
+
+  List<PhotoAlbum> _photoAlbumsFrom(
+    QuerySnapshot<Map<String, dynamic>> snapshot, {
+    String? groupId,
+  }) =>
+      [
+        for (final doc in snapshot.docs)
+          PhotoAlbum.fromMap({...doc.data(), 'id': doc.id}, groupId: groupId),
+      ];
+
   Map<String, dynamic> _cleanMap(Map<String, dynamic> map) {
     final clean = <String, dynamic>{};
     for (final entry in map.entries) {
@@ -456,7 +477,74 @@ class FirestoreTripRepository implements TripRepository {
     await _deleteSubcollection(_staysCollection(tripId));
     await _deleteSubcollection(_flightsCollection(tripId));
     await _deleteSubcollection(_activitiesCollection(tripId));
+    await _deleteSubcollection(_tripPhotoAlbums(tripId));
     await _tripDoc(tripId).delete();
+  }
+
+  @override
+  Stream<List<PhotoAlbum>> watchTripPhotoAlbums(String tripId) =>
+      _tripPhotoAlbums(tripId).snapshots().map(_photoAlbumsFrom);
+
+  @override
+  Stream<List<PhotoAlbum>> watchGroupPhotoAlbums(String groupId) =>
+      _groupPhotoAlbums(groupId)
+          .snapshots()
+          .map((s) => _photoAlbumsFrom(s, groupId: groupId));
+
+  @override
+  Future<void> savePhotoAlbum(PhotoAlbum album, {PhotoAlbum? previous}) async {
+    final batch = _firestore.batch();
+    batch.set(_photoAlbumDoc(album), album.toMap());
+    if (previous != null && previous.groupId != album.groupId) {
+      batch.delete(_photoAlbumDoc(previous));
+    }
+    await batch.commit();
+  }
+
+  @override
+  Future<void> deletePhotoAlbum(PhotoAlbum album) =>
+      _photoAlbumDoc(album).delete();
+
+  @override
+  Future<void> setPrimaryPhotoAlbum(
+    PhotoAlbum album, {
+    required List<PhotoAlbum> siblings,
+  }) async {
+    final now = DateTime.now().toIso8601String();
+    final batch = _firestore.batch();
+    for (final other in siblings) {
+      if (other.id == album.id ||
+          !other.isPrimary ||
+          other.groupId != album.groupId) {
+        continue;
+      }
+      batch.update(
+        _photoAlbumDoc(other),
+        {'isPrimary': false, 'updatedAt': now},
+      );
+    }
+    batch.update(
+      _photoAlbumDoc(album),
+      {'isPrimary': true, 'updatedAt': now},
+    );
+    await batch.commit();
+  }
+
+  /// Moves the albums [tripId] shared back to the trip, in one atomic batch.
+  Future<void> _takeBackPhotoAlbums(String groupId, String tripId) async {
+    final owned = await _groupPhotoAlbums(groupId)
+        .where('ownerTripId', isEqualTo: tripId)
+        .get();
+    if (owned.docs.isEmpty) return;
+    final now = DateTime.now();
+    final batch = _firestore.batch();
+    for (final album in _photoAlbumsFrom(owned, groupId: groupId)) {
+      final own =
+          album.copyWith(clearGroup: true, isPrimary: false, updatedAt: now);
+      batch.set(_photoAlbumDoc(own), own.toMap());
+      batch.delete(_photoAlbumDoc(album));
+    }
+    await batch.commit();
   }
 
   @override
@@ -474,34 +562,47 @@ class FirestoreTripRepository implements TripRepository {
       lastModifiedAt: now,
       lastModifiedSource: trip.lastModifiedSource ?? 'ui',
     );
-    final groupId = trip.groupId;
-    final group = groupId == null ? null : await getTripGroup(groupId);
-
-    // One batch, so nobody ends up in the trip but not in its group. Only the
-    // joining user is added: they are not a group member yet, and security
-    // rules let them change nothing else.
-    final batch = _firestore.batch();
     // Someone already in the trip keeps their role; using the code again only
     // adds them to the group if they are missing from it.
-    if (!trip.members.containsKey(userId)) {
-      batch.set(
-        _tripDoc(trip.id),
-        _tripToFirestore(updatedTrip),
-        SetOptions(merge: true),
-      );
+    final joinsTrip = !trip.members.containsKey(userId);
+    // A group can only be read by its members, so null means not in it yet.
+    final groupId = trip.groupId ?? '';
+    final joinsGroup =
+        groupId.isNotEmpty && await getTripGroup(groupId) == null;
+
+    Future<void> commit({required bool withGroup}) {
+      final batch = _firestore.batch();
+      if (joinsTrip) {
+        batch.set(
+          _tripDoc(trip.id),
+          _tripToFirestore(updatedTrip),
+          SetOptions(merge: true),
+        );
+      }
+      if (withGroup) {
+        // Only the joining user is added: security rules let them change
+        // nothing else.
+        batch.update(_groupDoc(groupId), {
+          FieldPath(['partyTrips', trip.id, 'memberIds']):
+              FieldValue.arrayUnion([userId]),
+          'memberUserIds': FieldValue.arrayUnion([userId]),
+          'updatedAt': now.toIso8601String(),
+        });
+      }
+      return batch.commit();
     }
-    if (group != null &&
-        !group.isDissolved &&
-        group.partyTrips.containsKey(trip.id) &&
-        !group.hasMember(userId)) {
-      batch.update(_groupDoc(group.id), {
-        FieldPath(['partyTrips', trip.id, 'memberIds']):
-            FieldValue.arrayUnion([userId]),
-        'memberUserIds': FieldValue.arrayUnion([userId]),
-        'updatedAt': now.toIso8601String(),
-      });
+
+    if (joinsGroup) {
+      try {
+        // One batch, so nobody ends up in the trip but not in its group.
+        await commit(withGroup: true);
+        return true;
+      } on FirebaseException catch (e) {
+        // The group was deleted or no longer has this trip: join the trip alone.
+        if (!_isRefused(e) && e.code != 'not-found') rethrow;
+      }
     }
-    await batch.commit();
+    if (joinsTrip) await commit(withGroup: false);
     return true;
   }
 
@@ -823,15 +924,27 @@ class FirestoreTripRepository implements TripRepository {
   @override
   Stream<TripGroup?> watchTripGroup(String groupId) {
     if (groupId.isEmpty) return Stream.value(null);
-    return _groupDoc(groupId).snapshots().map(_groupFromSnapshot);
+    return _groupDoc(groupId).snapshots().map(_groupFromSnapshot).transform(
+      StreamTransformer.fromHandlers(
+        handleError: (error, stackTrace, sink) => _isRefused(error)
+            ? sink.add(null)
+            : sink.addError(error, stackTrace),
+      ),
+    );
   }
+
+  bool _isRefused(Object error) =>
+      error is FirebaseException && error.code == 'permission-denied';
 
   @override
   Future<TripGroup?> getTripGroup(String groupId) async {
     if (groupId.isEmpty) return null;
-    final doc = await _groupDoc(groupId).get();
-    if (!doc.exists) return null;
-    return _groupFromSnapshot(doc);
+    try {
+      return _groupFromSnapshot(await _groupDoc(groupId).get());
+    } on FirebaseException catch (e) {
+      if (_isRefused(e)) return null;
+      rethrow;
+    }
   }
 
   @override
@@ -901,29 +1014,43 @@ class FirestoreTripRepository implements TripRepository {
     final clean = inviteCode.trim().toUpperCase();
     if (clean.isEmpty) return null;
 
-    TripGroup? existing;
-    final preview = await getGroupInviteByCode(clean);
-    if (preview != null) {
-      existing = await getTripGroup(preview.groupId);
-    }
-    if (existing == null) {
-      final q = await _groupsCollection
-          .where('inviteCode', isEqualTo: clean)
-          .limit(1)
-          .get();
-      if (q.docs.isNotEmpty) {
-        existing = _groupFromSnapshot(q.docs.first);
-      }
-    }
-    if (existing == null) return null;
-
-    return linkTripToGroup(
-      groupId: existing.id,
-      trip: partyTrip,
-      partyDisplayName: partyDisplayName,
-      partyColorHex: partyColorHex,
-      defaultVisibility: defaultVisibility,
-    );
+    final now = DateTime.now();
+    final inviteDoc = _groupInvitesCollection.doc(clean);
+    // Only members can read a group, so this works from its invite. Security
+    // rules let a newcomer in because the same commit updates that invite: its
+    // id is the code, which proves they have it.
+    final groupId = await _firestore.runTransaction<String?>((tx) async {
+      final preview = _invitePreviewFromSnapshot(await tx.get(inviteDoc));
+      if (preview == null) return null;
+      final savedTrip = _tripFromSnapshot(await tx.get(_tripDoc(partyTrip.id)));
+      final link = TripGroupLink.fromInvite(
+        invite: preview,
+        trip: savedTrip ?? partyTrip,
+        partyDisplayName: partyDisplayName,
+        partyColorHex: partyColorHex,
+        defaultVisibility: defaultVisibility,
+        now: now,
+      );
+      tx.update(_groupDoc(preview.groupId), {
+        FieldPath(['partyTrips', partyTrip.id]): link.party.toMap(),
+        'memberUserIds': FieldValue.arrayUnion(link.party.memberIds),
+        'updatedAt': now.toIso8601String(),
+      });
+      tx.update(inviteDoc, {
+        // Always a change, even if someone else joins in the same millisecond:
+        // otherwise security rules refuse it instead of retrying.
+        'partyCount': FieldValue.increment(1),
+        if (preview.partyCount == 0) 'hostPartyName': link.party.displayName,
+        'updatedAt': now.toIso8601String(),
+      });
+      tx.set(
+        _tripDoc(partyTrip.id),
+        _tripToFirestore(link.trip),
+        SetOptions(merge: true),
+      );
+      return preview.groupId;
+    });
+    return groupId == null ? null : getTripGroup(groupId);
   }
 
   @override
@@ -1059,6 +1186,7 @@ class FirestoreTripRepository implements TripRepository {
           _groupSubcollection(groupId, type).limit(1).get(),
       ]);
       final hasItems = itemSnaps.any((snap) => snap.docs.isNotEmpty);
+      final albums = await _groupPhotoAlbums(groupId).get();
 
       final deleted = await _firestore.runTransaction((tx) async {
         // Re-read so a party that joined meanwhile is dissolved, not orphaned.
@@ -1066,6 +1194,10 @@ class FirestoreTripRepository implements TripRepository {
         if (latest == null) return true;
         if (invite.exists) tx.delete(invite.reference);
         if (latest.partyTrips.isEmpty && !hasItems) {
+          // No party is left to own these.
+          for (final album in albums.docs) {
+            tx.delete(album.reference);
+          }
           tx.delete(_groupDoc(groupId));
           return true;
         }
@@ -1091,9 +1223,14 @@ class FirestoreTripRepository implements TripRepository {
       }
     }
 
+    // What is left belongs to parties whose trips were deleted.
+    final albums = await _groupPhotoAlbums(groupId).get();
     await _firestore.runTransaction((tx) async {
       final latest = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
       if (latest != null && latest.partyTrips.isEmpty) {
+        for (final album in albums.docs) {
+          tx.delete(album.reference);
+        }
         tx.delete(_groupDoc(groupId));
       }
     });
@@ -1104,12 +1241,22 @@ class FirestoreTripRepository implements TripRepository {
     required String groupId,
     required String tripId,
   }) async {
-    final group = await getTripGroup(groupId);
+    final TripGroup? group;
+    try {
+      group = _groupFromSnapshot(await _groupDoc(groupId).get());
+    } on FirebaseException catch (e) {
+      if (!_isRefused(e)) rethrow;
+      // The group still exists, but this user is not in it: either this trip
+      // was already cleaned up, or there is nothing they may do.
+      final trip = await getTripById(tripId);
+      return trip != null && trip.groupId != groupId;
+    }
     if (group != null && !group.isDissolved) return false;
     // The party entry goes last, so without it the items are already done, and
     // a party that left can no longer read them.
     if (group != null && group.partyTrips.containsKey(tripId)) {
       await _restoreOwnedGroupItems(group, tripId);
+      await _takeBackPhotoAlbums(groupId, tripId);
       await _deleteOwnPartyDetails(groupId, tripId);
     }
     await _unlinkParty(groupId, tripId);
@@ -1334,6 +1481,7 @@ class FirestoreTripRepository implements TripRepository {
         'Cannot leave group while owning ${owned.length} Group Item(s). Transfer or downgrade them first.',
       );
     }
+    await _takeBackPhotoAlbums(groupId, tripId);
     await _unlinkParty(groupId, tripId);
   }
 

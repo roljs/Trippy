@@ -1,3 +1,5 @@
+import 'attachment_meta.dart';
+
 enum GroupVisibilityDefault {
   shared,
   private;
@@ -428,6 +430,7 @@ class GroupPartyDetails {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final DateTime updatedAt;
 
   const GroupPartyDetails({
@@ -442,6 +445,7 @@ class GroupPartyDetails {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     required this.updatedAt,
   });
 
@@ -489,6 +493,7 @@ class GroupPartyDetails {
     bool clearNotes = false,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     DateTime? updatedAt,
   }) {
     return GroupPartyDetails(
@@ -504,6 +509,7 @@ class GroupPartyDetails {
       notes: clearNotes ? null : (notes ?? this.notes),
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -522,6 +528,8 @@ class GroupPartyDetails {
       if (notes != null && notes!.isNotEmpty) 'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       'updatedAt': updatedAt.toIso8601String(),
     };
   }
@@ -546,6 +554,7 @@ class GroupPartyDetails {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       updatedAt: map['updatedAt'] != null
           ? (DateTime.tryParse(map['updatedAt'].toString()) ?? now)
           : now,

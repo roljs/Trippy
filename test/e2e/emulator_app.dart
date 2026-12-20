@@ -4,6 +4,8 @@
 //   flutter run -d web-server --web-port 5055 -t test/e2e/emulator_app.dart
 //
 //   http://localhost:5055/?user=alex   the app, signed in as a test user
+//   http://localhost:5055/?user=kim&seed=wallet   with a trip in progress
+//   http://localhost:5055/join/DEMO-TRIP?user=none&seed=invite   a new invitee
 //   http://localhost:5055/?run=flows   every Group Trip flow, with many users
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -23,7 +25,10 @@ const _options = FirebaseOptions(
 
 typedef Session = ({String uid, FirestoreTripRepository repo});
 
-Future<Session> signIn(String name, {FirebaseApp? app}) async {
+Future<({FirebaseAuth auth, FirebaseFirestore db})> _connect(
+  String name, {
+  FirebaseApp? app,
+}) async {
   final target =
       app ?? await Firebase.initializeApp(name: name, options: _options);
   final auth = FirebaseAuth.instanceFor(app: target);
@@ -37,6 +42,11 @@ Future<Session> signIn(String name, {FirebaseApp? app}) async {
   // A browser allows six connections per host, and each user holds two open, so
   // every user gets their own name for this machine.
   db.useFirestoreEmulator('$name.localhost', 8080);
+  return (auth: auth, db: db);
+}
+
+Future<Session> signIn(String name, {FirebaseApp? app}) async {
+  final (:auth, :db) = await _connect(name, app: app);
 
   final email = '$name@example.test';
   const password = 'emulator-only';
@@ -63,8 +73,57 @@ Future<void> main() async {
     return;
   }
   final app = await Firebase.initializeApp(options: _options);
-  await signIn(query['user'] ?? 'alex', app: app);
+  if (query['seed'] == 'invite') await _seedInvite();
+  if (query['user'] == 'none') {
+    await _connect('none', app: app);
+  } else {
+    final session = await signIn(query['user'] ?? 'alex', app: app);
+    if (query['seed'] == 'wallet') await _seedWallet(session);
+  }
   runApp(const ProviderScope(child: TrippyApp()));
+}
+
+/// A group by somebody else that the code DEMO-TRIP leads to.
+Future<void> _seedInvite() async {
+  final host = await _as('host');
+  if (await host.repo.getGroupInviteByCode('DEMO-TRIP') != null) return;
+  await _newGroup(host, trip: await _newTrip(host), code: 'DEMO-TRIP');
+}
+
+/// A trip that is under way, with a document on every kind of item.
+Future<void> _seedWallet(Session user) async {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final trip = await _newTrip(user);
+  await user.repo.updateTrip(trip.copyWith(
+    title: 'Lisbon with friends',
+    startDate: today,
+    endDate: DateTime(today.year, today.month, today.day + 6),
+    attachments: const ['Portugal visa|https://example.com/visa.pdf'],
+  ));
+  await user.repo.addFlight(Flight(
+    id: _id('flight'),
+    tripId: trip.id,
+    airline: 'TAP',
+    flightNumber: '202',
+    departureAirport: 'JFK',
+    arrivalAirport: 'LIS',
+    departureTime: now.add(const Duration(hours: 3)),
+    arrivalTime: now.add(const Duration(hours: 10)),
+    attachments: [
+      'Boarding pass|${Uri.base.origin}/icons/Icon-512.png',
+      'Lounge voucher|https://example.com/lounge.pdf',
+    ],
+  ));
+  await user.repo.addStay(Stay(
+    id: _id('stay'),
+    tripId: trip.id,
+    type: StayType.hotel,
+    name: 'Alfama House',
+    checkInDate: today,
+    checkOutDate: DateTime(today.year, today.month, today.day + 3),
+    attachments: const ['Booking|https://example.com/booking.pdf'],
+  ));
 }
 
 class _FlowReport extends StatefulWidget {
@@ -155,7 +214,7 @@ Future<Trip> _newTrip(
   ));
 }
 
-Future<TripGroup> _newGroup(Session owner, {Trip? trip}) {
+Future<TripGroup> _newGroup(Session owner, {Trip? trip, String? code}) {
   final now = DateTime.now();
   return owner.repo.createTripGroup(
     group: TripGroup(
@@ -164,7 +223,7 @@ Future<TripGroup> _newGroup(Session owner, {Trip? trip}) {
       destination: 'Lisbon',
       startDate: DateTime(2027, 5, 1),
       endDate: DateTime(2027, 5, 10),
-      inviteCode: _code('G'),
+      inviteCode: code ?? _code('G'),
       createdByUserId: owner.uid,
       memberUserIds: [owner.uid],
       partyTrips: const {},
@@ -325,6 +384,36 @@ final _flows = <String, Future<void> Function()>{
     _check(!after.hasMember(p.maya.uid), 'Maya is no longer a member');
     _check(!(await p.maya.repo.getTripById(p.mayaTrip.id))!.isInGroup,
         'the trip lost its group fields');
+    _check(await p.maya.repo.getTripGroup(p.group.id) == null,
+        'Maya can no longer read the group');
+    // It may show the cached copy first.
+    await p.maya.repo
+        .watchTripGroup(p.group.id)
+        .firstWhere((group) => group == null);
+    await _join(p.maya, p.group,
+        (await p.maya.repo.getTripById(p.mayaTrip.id))!);
+    _check((await p.maya.repo.getTripGroup(p.group.id))!.partyTrips.length == 2,
+        'Maya can come back with the code');
+  },
+  'the invite counts parties and names the first as host': () async {
+    final alex = await _as('alex');
+    final maya = await _as('maya');
+    final leo = await _as('leo');
+    final group = await _newGroup(alex);
+    await _join(maya, group, await _newTrip(maya));
+    await _join(leo, group, await _newTrip(leo));
+    final invite = (await leo.repo.getGroupInviteByCode(group.inviteCode))!;
+    _check(invite.partyCount == 2 && invite.hostPartyName == 'Party',
+        'the invite is up to date');
+  },
+  'join a trip whose group was deleted': () async {
+    final p = await _twoParties();
+    await p.alex.repo.deleteOrDissolveTripGroup(p.group.id);
+    final mia = await _as('mia');
+    _check(await mia.repo.joinTripWithCode(p.mayaTrip.inviteCode, mia.uid),
+        'joined the trip');
+    _check((await mia.repo.getTripById(p.mayaTrip.id))!.getRole(mia.uid) ==
+        MemberRole.editor, 'Mia is in the trip');
   },
   'two parties join, then leave, at the same moment': () async {
     final alex = await _as('alex');
@@ -423,6 +512,130 @@ final _flows = <String, Future<void> Function()>{
       targetTripId: p.mayaTrip.id,
     );
     await leave();
+  },
+  'document types and pins are saved wherever documents are kept': () async {
+    const url = 'https://example.com/b.pdf';
+    Map<String, AttachmentMeta> meta({required bool isPinned}) =>
+        <String, AttachmentMeta>{}.withMeta(
+          url,
+          AttachmentMeta(
+            category: AttachmentCategory.visa,
+            isPinned: isPinned,
+            mimeType: 'application/pdf',
+          ),
+        );
+    final p = await _twoParties();
+    final items = await _shareItems(p);
+    for (final isPinned in [true, false]) {
+      final value = meta(isPinned: isPinned);
+      final trip = (await p.maya.repo.getTripById(p.mayaTrip.id))!;
+      await p.maya.repo.updateTrip(
+          trip.copyWith(attachments: [url], attachmentMeta: value));
+      await p.maya.repo.updateGroupStay(
+          items.stay.copyWith(attachments: [url], attachmentMeta: value));
+      await p.maya.repo.updateGroupFlight(
+          items.flight.copyWith(attachments: [url], attachmentMeta: value));
+      await p.maya.repo.updateGroupActivity(
+          items.activity.copyWith(attachments: [url], attachmentMeta: value));
+      await p.alex.repo.saveGroupPartyDetails(GroupPartyDetails(
+        partyTripId: p.alexTrip.id,
+        partyDisplayName: 'Alex',
+        groupId: p.group.id,
+        itemType: GroupItemType.stay,
+        itemId: items.stay.id,
+        attachments: const [url],
+        attachmentMeta: value,
+        updatedAt: DateTime.now(),
+      ));
+      _check(
+          (await p.maya.repo.getTripById(p.mayaTrip.id))!
+                  .attachmentMeta
+                  .of(url) ==
+              value.of(url),
+          'the trip keeps the type, and pinned: $isPinned');
+    }
+    await _throws(
+        p.alex.repo.updateGroupStay(
+            items.stay.copyWith(attachmentMeta: meta(isPinned: true))),
+        "pinning on another party's item");
+    await p.maya.repo.downgradeGroupStay(
+      groupId: p.group.id,
+      groupStay: items.stay.copyWith(
+          attachments: [url], attachmentMeta: meta(isPinned: true)),
+      targetTripId: p.mayaTrip.id,
+    );
+    _check(
+        (await p.maya.repo.getStays(p.mayaTrip.id))
+            .single
+            .attachmentMeta
+            .of(url)
+            .isPinned,
+        'the pin survives making the stay personal');
+  },
+  'an invite is readable before signing in, the group is not': () async {
+    final alex = await _as('alex');
+    final group = await _newGroup(alex, trip: await _newTrip(alex));
+    final (auth: _, :db) = await _connect('guest-$_run');
+    final guest = FirestoreTripRepository(db);
+    final preview = await guest.getGroupInviteByCode(group.inviteCode);
+    _check(preview?.title == group.title && preview?.partyCount == 1,
+        'the preview');
+    await _throws(
+        db.collection('trip_groups').doc(group.id).get(), 'the group itself');
+  },
+  'photo albums: private, shared, primary, leaving': () async {
+    final p = await _twoParties();
+    final now = DateTime.now();
+    PhotoAlbum album(Session s, Trip t, String title) => PhotoAlbum(
+          id: _id('album'),
+          title: title,
+          provider: PhotoProviderType.googlePhotos,
+          webUrl: 'https://photos.app.goo.gl/abc',
+          ownerTripId: t.id,
+          ownerUserId: s.uid,
+          ownerPartyName: title,
+          createdAt: now,
+          updatedAt: now,
+        );
+    final maya = p.maya.repo;
+    final alex = p.alex.repo;
+    // The first answer can be what that browser still remembers, so this waits
+    // for the group to have exactly these albums, the primary one first.
+    Future<List<PhotoAlbum>> shared(Session s, List<String> titles) => s.repo
+        .watchGroupPhotoAlbums(p.group.id)
+        .map((all) => all.sortedForHub)
+        .firstWhere((all) =>
+            all.map((a) => a.title).join(',') == titles.join(','));
+
+    final private = album(p.maya, p.mayaTrip, 'Maya');
+    await maya.savePhotoAlbum(private);
+    _check((await maya.watchTripPhotoAlbums(p.mayaTrip.id).first).length == 1,
+        'Maya sees a private album');
+    await _throws(alex.watchTripPhotoAlbums(p.mayaTrip.id).first,
+        "reading another party's private albums");
+
+    final mayas = private.copyWith(groupId: p.group.id, isPrimary: true);
+    await maya.savePhotoAlbum(mayas, previous: private);
+    await shared(p.alex, ['Maya']);
+    _check((await maya.watchTripPhotoAlbums(p.mayaTrip.id).first).isEmpty,
+        'it is stored once');
+
+    final alexs = album(p.alex, p.alexTrip, 'Alex')
+        .copyWith(groupId: p.group.id);
+    await alex.savePhotoAlbum(alexs);
+    await alex.setPrimaryPhotoAlbum(alexs, siblings: await shared(p.alex, ['Maya', 'Alex']));
+    final seen = await shared(p.maya, ['Alex', 'Maya']);
+    _check(seen.where((a) => a.isPrimary).length == 1,
+        'the group has one primary album');
+
+    await maya.leaveTripGroup(groupId: p.group.id, tripId: p.mayaTrip.id);
+    _check(
+        (await maya.watchTripPhotoAlbums(p.mayaTrip.id).first).single.title ==
+            'Maya',
+        "Maya's album went back with the trip");
+    final left = await shared(p.alex, ['Alex']);
+    await alex.deletePhotoAlbum(left.single);
+    await shared(p.alex, []);
   },
   'delete a shared group: each party cleans up its own trip': () async {
     final p = await _twoParties();

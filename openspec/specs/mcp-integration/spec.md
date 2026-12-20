@@ -44,3 +44,21 @@ The system SHALL provide `trippy_apply_suggested_itinerary` to translate an appr
 #### Scenario: Apply revised AI itinerary for a day with existing activities
 - **WHEN** an MCP client invokes `trippy_apply_suggested_itinerary` containing an updated activity that matches an existing activity on that date
 - **THEN** the system merges notes, links, attachments, and updated fields into the existing record in place and reports separate created and updated counts
+
+### Requirement: Group Trip awareness and ownership enforcement in MCP tools
+The system SHALL include active opted-in Group Items (tagged with group ownership and read-only status when owned by another party) in MCP trip detail reads and SHALL reject MCP mutations targeting Group Items not owned by the authenticated user's Party Trip.
+
+#### Scenario: AI assistant reads a trip participating in a Group Trip
+- **WHEN** an authenticated MCP client invokes `trippy_get_trip_details` for a Party Trip linked to a Group Trip
+- **THEN** the response includes the party's personal items plus all opted-in Group Items annotated with `isGroupItem`, `ownerPartyName`, and `canEdit` so the AI avoids double-booking over shared group plans
+
+#### Scenario: AI assistant attempts to modify another party's Group Item
+- **WHEN** an authenticated MCP client invokes an update or delete tool against a Group Item owned by a different party
+- **THEN** the MCP server rejects the write with a clear ownership permission error
+
+### Requirement: Real-time PAT usage tracking for live connection verification
+The system SHALL record a `lastUsedAt` timestamp on `/mcp_api_keys/{keyHash}` whenever the Trippy MCP Server authenticates a request with a Personal Access Token so client onboarding wizards can verify live assistant connectivity in real time.
+
+#### Scenario: First authenticated MCP call verifies a newly generated PAT
+- **WHEN** a user's AI assistant invokes an MCP tool (such as `trippy_list_trips`) using a newly generated PAT from the Setup Wizard
+- **THEN** the MCP server updates `lastUsedAt` on that token's `/mcp_api_keys/{keyHash}` document without adding perceptible request latency, enabling the Trippy client to confirm connectivity immediately

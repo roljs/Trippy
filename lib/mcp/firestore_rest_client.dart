@@ -515,6 +515,36 @@ class FirestoreRestClient {
     }
   }
 
+  /// Linked photo albums of a trip, or of a group when [groupId] is set.
+  Future<List<PhotoAlbum>?> getPhotoAlbums({
+    String? tripId,
+    String? groupId,
+  }) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    final parent = groupId != null ? 'trip_groups/$groupId' : 'trips/$tripId';
+
+    try {
+      final uri = Uri.parse('$_baseUrl/$parent/photo_albums?pageSize=100');
+      final req = await _client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != HttpStatus.ok) return null;
+
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      return [
+        for (final doc in json['documents'] as List<dynamic>? ?? const [])
+          if ((doc as Map<String, dynamic>)['fields']
+              case final Map<String, dynamic> fields)
+            PhotoAlbum.fromMap(decodeFields(fields), groupId: groupId),
+      ];
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error fetching albums of $parent: $e');
+      return null;
+    }
+  }
+
   /// Fetch shared Group Stays for a Group Trip
   Future<List<Stay>?> getGroupStays(String groupId) async {
     final token = await _resolveToken();
@@ -867,8 +897,14 @@ class FirestoreRestClient {
       final userEmail = decoded['userEmail'] as String?;
       if (userId == null || userId.isEmpty) return null;
 
-      // Asynchronously update lastUsedAt timestamp without blocking
-      _touchPatLastUsed(tokenHash, token).ignore();
+      final lastUsed = decoded['lastUsedAt'];
+      if (lastUsed == null) {
+        // The setup wizard is waiting for this one, and Cloud Run may pause
+        // work that is left over after the response.
+        await _touchPatLastUsed(tokenHash, token);
+      } else if (isLastUsedStale(lastUsed, DateTime.now())) {
+        _touchPatLastUsed(tokenHash, token).ignore();
+      }
 
       return {
         'userId': userId,
@@ -880,6 +916,12 @@ class FirestoreRestClient {
       stderr.writeln('FirestoreRestClient: Error looking up PAT: $e');
       return null;
     }
+  }
+
+  /// Use is recorded at most every five minutes, to save writes.
+  static bool isLastUsedStale(Object lastUsedAt, DateTime now) {
+    final at = DateTime.tryParse(lastUsedAt.toString());
+    return at == null || now.difference(at) >= const Duration(minutes: 5);
   }
 
   Future<void> _touchPatLastUsed(String tokenHash, String authToken) async {
@@ -895,8 +937,10 @@ class FirestoreRestClient {
       };
       req.write(jsonEncode(payload));
       final resp = await req.close();
-      await resp.drain();
-    } catch (_) {}
+      await resp.drain<void>();
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error recording token use: $e');
+    }
   }
 
   /// Store or register a Personal Access Token in Firestore `mcp_api_keys/{tokenHash}`.

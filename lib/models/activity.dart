@@ -1,3 +1,5 @@
+import 'attachment_meta.dart';
+
 enum ActivityCategory {
   attraction,
   dining,
@@ -96,6 +98,7 @@ class Activity {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final double? cost;
   final bool isCompleted;
   final String? stayId; // Optional link to a Stay
@@ -132,6 +135,7 @@ class Activity {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     this.cost,
     this.isCompleted = false,
     this.stayId,
@@ -240,6 +244,7 @@ class Activity {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     double? cost,
     bool? isCompleted,
     String? stayId,
@@ -289,6 +294,7 @@ class Activity {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       cost: cost ?? this.cost,
       isCompleted: isCompleted ?? this.isCompleted,
       stayId: clearStayId ? null : (stayId ?? this.stayId),
@@ -333,6 +339,8 @@ class Activity {
       'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       'cost': cost,
       'isCompleted': isCompleted,
       if (stayId != null) 'stayId': stayId,
@@ -387,6 +395,7 @@ class Activity {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       cost: (map['cost'] as num?)?.toDouble(),
       isCompleted: map['isCompleted'] as bool? ?? false,
       stayId: map['stayId'] as String?,
