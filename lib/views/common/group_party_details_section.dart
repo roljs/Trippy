@@ -369,7 +369,7 @@ class _GroupPartyDetailsSectionState
                   notesController: _notesCtrl,
                   links: _links,
                   attachments: _attachments,
-                  tripId: activeTrip.id,
+                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
                   onLinksChanged: (l) => setState(() => _links = l),
                   onAttachmentsChanged: (a) => setState(() => _attachments = a),
                   attachmentMeta: _attachmentMeta,

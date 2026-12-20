@@ -709,7 +709,7 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.hotelConfirmation,
-                  tripId: activeTrip.id,
+                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),

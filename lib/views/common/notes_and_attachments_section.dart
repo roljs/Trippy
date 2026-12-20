@@ -16,6 +16,9 @@ class NotesAndAttachmentsSection extends StatefulWidget {
   final String? tripId;
   final bool showNotes;
 
+  /// Whether the user may add files to the trip, which its viewers may not.
+  final bool canUpload;
+
   /// Set to show attachments as cards with a type and a pin, instead of chips.
   final ValueChanged<Map<String, AttachmentMeta>>? onAttachmentMetaChanged;
   final Map<String, AttachmentMeta> attachmentMeta;
@@ -32,6 +35,7 @@ class NotesAndAttachmentsSection extends StatefulWidget {
     this.notesHint,
     this.tripId,
     this.showNotes = true,
+    this.canUpload = true,
     this.onAttachmentMetaChanged,
     this.attachmentMeta = const {},
     this.defaultCategory = AttachmentCategory.other,
@@ -390,7 +394,7 @@ class _NotesAndAttachmentsSectionState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not upload file: $e'),
+            content: Text('$e'),
             backgroundColor: Colors.red.shade700,
           ),
         );
@@ -448,7 +452,7 @@ class _NotesAndAttachmentsSectionState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not paste image: $e'),
+            content: Text('$e'),
             backgroundColor: Colors.red.shade700,
           ),
         );
@@ -628,7 +632,8 @@ class _NotesAndAttachmentsSectionState
                 ],
               ),
             ),
-            Row(
+            if (widget.canUpload)
+              Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextButton.icon(

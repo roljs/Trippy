@@ -6,12 +6,17 @@
 //   http://localhost:5055/?user=alex   the app, signed in as a test user
 //   http://localhost:5055/?user=kim&seed=wallet   with a trip in progress
 //   http://localhost:5055/join/DEMO-TRIP?user=none&seed=invite   a new invitee
+//   http://localhost:5055/?run=uploads   who may add and open attachments
 //   http://localhost:5055/?run=flows   every Group Trip flow, with many users
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:trippy/core/utils/attachment_upload_helper.dart';
 import 'package:trippy/data/repositories/firestore_trip_repository.dart';
 import 'package:trippy/main.dart' show TrippyApp;
 import 'package:trippy/models/models.dart';
@@ -22,6 +27,7 @@ const _options = FirebaseOptions(
   appId: '1:1:web:1',
   messagingSenderId: '1',
   projectId: 'demo-trippy',
+  storageBucket: 'demo-trippy.appspot.com',
 );
 
 typedef Session = ({String uid, FirestoreTripRepository repo});
@@ -70,7 +76,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final query = Uri.base.queryParameters;
   if (query['run'] == 'flows') {
-    runApp(const _FlowReport());
+    runApp(_FlowReport(_flows));
+    return;
+  }
+  if (query['run'] == 'uploads') {
+    runApp(_FlowReport({'who may add and open attachments': _uploads}));
     return;
   }
   final app = await Firebase.initializeApp(options: _options);
@@ -128,7 +138,8 @@ Future<void> _seedWallet(Session user) async {
 }
 
 class _FlowReport extends StatefulWidget {
-  const _FlowReport();
+  final Map<String, Future<void> Function()> flows;
+  const _FlowReport(this.flows);
 
   @override
   State<_FlowReport> createState() => _FlowReportState();
@@ -150,7 +161,7 @@ class _FlowReportState extends State<_FlowReport> {
 
   Future<void> _run() async {
     var failed = 0;
-    for (final flow in _flows.entries) {
+    for (final flow in widget.flows.entries) {
       try {
         await flow.value().timeout(const Duration(seconds: 30));
         _log('PASS ${flow.key}');
@@ -159,7 +170,7 @@ class _FlowReportState extends State<_FlowReport> {
         _log('FAIL ${flow.key}: $e\n$st');
       }
     }
-    _log('DONE ${_flows.length - failed} passed, $failed failed');
+    _log('DONE ${widget.flows.length - failed} passed, $failed failed');
   }
 
   @override
@@ -349,6 +360,59 @@ Future<int> _groupItemCount(Session s, String groupId) async =>
     (await s.repo.getGroupFlights(groupId)).length;
 
 // --- Flows ---
+
+/// Uses the app's real upload code, which works on the default Firebase app.
+Future<void> _uploads() async {
+  final app = await Firebase.initializeApp(options: _options);
+  final owner = await signIn('owner-$_run', app: app);
+  await FirebaseStorage.instance.useStorageEmulator('127.0.0.1', 9199);
+  final trip = await _newTrip(owner);
+  final viewer = await _as('viewer');
+  await owner.repo.updateTrip(trip.copyWith(
+      members: {...trip.members, viewer.uid: MemberRole.viewer}));
+  final bytes = Uint8List.fromList(List.filled(2000, 7));
+  Future<String> upload({String? tripId}) => AttachmentUploadHelper.uploadBytes(
+      bytes: bytes, fileName: 'visa.pdf', tripId: tripId);
+  Future<void> isSaved(String url) async => _check(
+      (await http.get(Uri.parse(url))).bodyBytes.length == 2000, 'saved');
+  Future<void> read(String url) =>
+      FirebaseStorage.instance.ref(Uri.parse(url).pathSegments.last).getData();
+  Future<void> become(String name) async {
+    await FirebaseAuth.instance.signOut();
+    try {
+      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: '$name-$_run@example.test', password: 'emulator-only');
+    } on FirebaseAuthException {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: '$name-$_run@example.test', password: 'emulator-only');
+    }
+  }
+
+  final url = await upload(tripId: trip.id);
+  await isSaved(url);
+  await read(url);
+  final early = await upload();
+  await isSaved(early);
+
+  await become('viewer');
+  await read(url);
+  await _throws(upload(tripId: trip.id), 'a viewer uploads');
+
+  await become('outsider');
+  await _throws(read(url), 'an outsider reads the file');
+  await _throws(read(early), 'an outsider reads a file without a trip');
+  await _throws(
+      FirebaseStorage.instance.ref('trips/${trip.id}/attachments').listAll(),
+      'an outsider lists the files');
+  await _throws(
+      FirebaseStorage.instance.ref('attachments').listAll(), 'listing all');
+  try {
+    await upload(tripId: trip.id);
+    _check(false, 'a refused upload');
+  } on AttachmentUploadException catch (e) {
+    _check(e.message.contains('not allowed'), 'a clear message, not: $e');
+  }
+}
 
 final _flows = <String, Future<void> Function()>{
   'standalone group: create, list live, link a trip, delete': () async {
