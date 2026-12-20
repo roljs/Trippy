@@ -8,7 +8,15 @@ abstract class TripRepository {
   Future<Trip> createTrip(Trip trip);
   Future<void> updateTrip(Trip trip);
   Future<void> deleteTrip(String tripId);
+  /// False if the code leads nowhere. Throws when offline.
   Future<bool> joinTripWithCode(String inviteCode, String userId);
+
+  /// Makes the code of a trip the user owns work for joining. Codes are looked
+  /// up here because nobody else may read the trip itself.
+  Future<void> publishTripInvite(Trip trip);
+
+  /// Replaces the code of a trip the user owns; the old one stops working.
+  Future<Trip> resetTripInviteCode(Trip trip, String newCode);
   Future<void> updateDayLocations(String tripId, DateTime date, List<String> locations);
 
   // Stays
@@ -62,6 +70,9 @@ abstract class TripRepository {
   Stream<TripGroup?> watchTripGroup(String groupId);
   Future<TripGroup?> getTripGroup(String groupId);
   Future<GroupInvitePreview?> getGroupInviteByCode(String inviteCode);
+
+  /// Replaces the code of a group the user owns; the old one stops working.
+  Future<TripGroup> resetGroupInviteCode(TripGroup group, String newCode);
   Future<TripGroup> createTripGroup({
     required TripGroup group,
     Trip? initialPartyTrip,

@@ -14,7 +14,7 @@ void main() {
     setUp(() {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
 
     Widget createTestApp({

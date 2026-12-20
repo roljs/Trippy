@@ -758,31 +758,70 @@ class FirestoreRestClient {
     }
   }
 
+  /// What only the app changes. This server may hold an older copy of a trip,
+  /// which must not bring back a replaced code or drop somebody who just joined.
+  static const _appManagedTripFields = {
+    'ownerId', 'members', 'memberIds', 'inviteCode', 'defaultInviteRole',
+    'groupId', 'groupPartyName', 'groupPartyColor', 'groupDefaultVisibility',
+    'groupMemberUserIds', 'createdAt',
+  };
+
+  Future<bool> createTrip(Trip trip) => _saveDocument('trips/${trip.id}', {
+        ...trip.toMap(),
+        'memberIds': <String>{trip.ownerId, ...trip.members.keys}.toList(),
+      });
+
   /// Update trip in Firestore (e.g. dayLocations, metadata)
-  Future<bool> saveTrip(Trip trip) async {
+  Future<bool> saveTrip(Trip trip) => _saveDocument(
+        'trips/${trip.id}',
+        trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
+        keepOtherFields: true,
+      );
+
+  /// Makes the code of [trip] work for joining, like the app does.
+  Future<bool> saveTripInvite(Trip trip) {
+    final code = trip.inviteCode.trim().toUpperCase();
+    return _saveDocument('trip_invites/$code', {
+      'inviteCode': code,
+      'tripId': trip.id,
+      'defaultInviteRole': trip.defaultInviteRole.name,
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<bool> _saveDocument(
+    String path,
+    Map<String, dynamic> map, {
+    bool keepOtherFields = false,
+  }) async {
     final token = await _resolveToken();
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trips/${trip.id}');
+      final uri = Uri.parse('$_baseUrl/$path').replace(
+        queryParameters: keepOtherFields
+            ? {
+                'updateMask.fieldPaths': map.keys.toList(),
+                'currentDocument.exists': 'true',
+              }
+            : null,
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
 
-      final map = trip.toMap();
-      map['memberIds'] = <String>{trip.ownerId, ...trip.members.keys}.toList();
       final payload = jsonEncode({'fields': encodeFields(map)});
       req.write(payload);
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
         final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving trip ${trip.id} (${resp.statusCode}): $body');
+        stderr.writeln('FirestoreRestClient: Error saving $path (${resp.statusCode}): $body');
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving trip ${trip.id}: $e');
+      stderr.writeln('FirestoreRestClient: Error saving $path: $e');
       return false;
     }
   }

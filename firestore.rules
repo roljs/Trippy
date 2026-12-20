@@ -34,6 +34,20 @@ rules_version = '2';
 //   - updatedAt: string or timestamp (required)
 //   - lastModifiedAt: string or timestamp (optional)
 //   - lastModifiedSource: string (optional, 'ui' or 'mcp')
+//   - joinCode: string (optional, <= 150 chars) - "{CODE}:{uid}" of the last user who
+//     joined by code; it proves that this user had the code
+// Read: trip members, and members of the linked group. Others use trip_invites.
+// Join: a user with the code adds only themselves, without reading the trip.
+//
+// Collection: trip_invites
+// Document ID: {CODE} (the trip's inviteCode, trimmed and upper-cased)
+// Lets a signed-in user with the code find the trip to join (get only; no list).
+// Fields:
+//   - inviteCode: string (required, matches {CODE})
+//   - tripId: string (required, 1-100 chars, immutable)
+//   - defaultInviteRole: string (required, same as on the trip)
+//   - updatedAt: string or timestamp (required)
+// Create/Update/Delete: the trip's owner.
 //
 // Collection: trips/{tripId}/stays
 // Document ID: {stayId} (e.g. stay_01 or stay_flight_101)
@@ -163,7 +177,8 @@ rules_version = '2';
 //   - destination: string (required, 1-200 chars)
 //   - startDate: string or timestamp (required)
 //   - endDate: string or timestamp (required)
-//   - inviteCode: string (required, 4-20 chars, immutable)
+//   - inviteCode: string (required, 4-20 chars) - only the owner may change it, in
+//     one commit that also replaces the group_invites document
 //   - createdByUserId: string (required, 1-128 chars, immutable)
 //   - ownerUserId: string (optional, 1-128 chars) - group owner; missing means
 //     createdByUserId ("effective owner"). Always listed in memberUserIds.
@@ -176,7 +191,8 @@ rules_version = '2';
 // Read: group members only. Others see just the group_invites preview.
 // Update: the owner manages everything; other members (and users joining with a
 // trip) may only touch the one partyTrips entry of a trip they can edit. They
-// cannot remove a user from memberUserIds while a remaining party lists them.
+// cannot remove a user from memberUserIds while a remaining party lists them, nor
+// add a group member who is in no party to their own party (and then remove them).
 // Joining with a trip requires the invite code: the same commit must change
 // group_invites/{inviteCode, upper-cased}. A user who joins a trip that is
 // already in the group, in any role, may add only their own uid to that party's
@@ -467,7 +483,7 @@ service cloud.firestore {
         'groupId', 'groupPartyName', 'groupPartyColor',
         'groupDefaultVisibility', 'groupMemberUserIds',
         'createdAt', 'updatedAt',
-        'lastModifiedAt', 'lastModifiedSource'
+        'lastModifiedAt', 'lastModifiedSource', 'joinCode'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.id, 1, 100) &&
@@ -493,10 +509,40 @@ service cloud.firestore {
              isValidOptionalString(data, 'groupId', 100) &&
              isValidOptionalString(data, 'groupPartyName', 100) &&
              isValidOptionalString(data, 'groupPartyColor', 20) &&
+             isValidOptionalString(data, 'joinCode', 150) &&
              (!('groupDefaultVisibility' in data) || data.groupDefaultVisibility == null || data.groupDefaultVisibility in ['shared', 'private']) &&
              isValidStringList(data.get('groupMemberUserIds', null), 200) &&
              isValidOptionalDate(data, 'lastModifiedAt') &&
              data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
+    }
+
+    // The joiner cannot read the trip, so this is a blind update. joinCode stays on the
+    // trip afterwards; with the uid in it, the code of one joiner proves nothing for the
+    // next user, who must therefore know the code to write their own.
+    function isJoiningTripWithCode(oldTrip, newTrip) {
+      let uid = request.auth.uid;
+      let oldIds = oldTrip.get('memberIds', []);
+      return newTrip.joinCode == oldTrip.inviteCode.trim().upper() + ':' + uid &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly([
+               'members', 'memberIds', 'joinCode',
+               'updatedAt', 'lastModifiedAt', 'lastModifiedSource'
+             ]) &&
+             !(uid in oldTrip.members) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly([uid]) &&
+             newTrip.members[uid] == oldTrip.defaultInviteRole &&
+             newTrip.memberIds == (uid in oldIds ? oldIds : oldIds.concat([uid]));
+    }
+
+    // Must match the trip as it is after the commit
+    function isValidTripInvite(data, code) {
+      let trip = getAfter(/databases/$(database)/documents/trips/$(data.tripId)).data;
+      return data.keys().hasOnly(['inviteCode', 'tripId', 'defaultInviteRole', 'updatedAt']) &&
+             data.inviteCode == code &&
+             isValidString(data.tripId, 1, 100) &&
+             isValidDate(data.updatedAt) &&
+             isOwner(trip.ownerId) &&
+             trip.inviteCode.trim().upper() == code &&
+             data.defaultInviteRole == trip.defaultInviteRole;
     }
 
     function isValidStayFields(data) {
@@ -717,40 +763,48 @@ service cloud.firestore {
              oldIds.removeAll(newIds).removeAll(mayRemove).size() == 0;
     }
 
-    // Whether none of the ten parties lists any of the uids
-    function noneListedInTen(uids, p) {
+    // The uids that none of these ten parties lists
+    function unlistedInTen(uids, p) {
       return uids.removeAll(p[0].memberIds).removeAll(p[1].memberIds)
                  .removeAll(p[2].memberIds).removeAll(p[3].memberIds)
                  .removeAll(p[4].memberIds).removeAll(p[5].memberIds)
                  .removeAll(p[6].memberIds).removeAll(p[7].memberIds)
-                 .removeAll(p[8].memberIds).removeAll(p[9].memberIds)
-                 .size() == uids.size();
+                 .removeAll(p[8].memberIds).removeAll(p[9].memberIds);
     }
 
-    // Whether no party lists any of the uids, for up to the maximum of 50 parties.
-    // Nine empty parties are appended, so that every real one is in a full ten.
-    function noneListedInParties(uids, partyTrips) {
+    // The uids that no party lists, for up to the maximum of 50 parties. Nine empty
+    // parties are appended, so that every real one is in a full ten.
+    function unlisted(uids, parties) {
       let none = {'memberIds': []};
-      let p = partyTrips.values().concat([none, none, none, none, none, none, none, none, none]);
-      return (p.size() < 10 || noneListedInTen(uids, p[0:10])) &&
-             (p.size() < 20 || noneListedInTen(uids, p[10:20])) &&
-             (p.size() < 30 || noneListedInTen(uids, p[20:30])) &&
-             (p.size() < 40 || noneListedInTen(uids, p[30:40])) &&
-             (p.size() < 50 || noneListedInTen(uids, p[40:50]));
+      let p = parties.concat([none, none, none, none, none, none, none, none, none]);
+      let a = p.size() < 10 ? uids : unlistedInTen(uids, p[0:10]);
+      let b = p.size() < 20 ? a : unlistedInTen(a, p[10:20]);
+      let c = p.size() < 30 ? b : unlistedInTen(b, p[20:30]);
+      let d = p.size() < 40 ? c : unlistedInTen(c, p[30:40]);
+      return p.size() < 50 ? d : unlistedInTen(d, p[40:50]);
     }
 
-    // Users may only leave the group when no remaining party lists them. Without
-    // this, a member could add someone to their own party and then remove them.
-    function areDroppedMembersUnlisted(oldGroup, newGroup) {
+    // Stops a member from removing someone else's traveller, in one step or by first
+    // adding them to their own party:
+    // - users who leave the group may not be listed by any remaining party;
+    // - group members who are added to the party must already be in another party
+    //   (or be the caller or the group owner, who can never be dropped).
+    // ownParty is the entry after the update, or an empty one when it was removed.
+    function areOtherMembersRespected(oldGroup, newGroup, oldPartyIds, ownParty) {
       let dropped = oldGroup.memberUserIds.removeAll(newGroup.memberUserIds);
-      return dropped.size() == 0 || noneListedInParties(dropped, newGroup.partyTrips);
+      let added = ownParty.memberIds.removeAll(oldPartyIds);
+      let claimed = added.removeAll(added.removeAll(oldGroup.memberUserIds))
+                         .removeAll([request.auth.uid, groupOwnerId(oldGroup)]);
+      return (dropped.size() == 0 && claimed.size() == 0) ||
+             (dropped.removeAll(ownParty.memberIds) == dropped &&
+              unlisted(dropped.concat(claimed), newGroup.partyTrips.values().removeAll([ownParty])) == dropped);
     }
 
     // Proof that the user has the group's invite code: the same commit changes the
     // invite, whose ID is the code. Denies (by error) when the invite is missing
     // before or after the commit.
     function isInviteCodeProven(group) {
-      let invite = /databases/$(database)/documents/group_invites/$(group.inviteCode.upper());
+      let invite = /databases/$(database)/documents/group_invites/$(group.inviteCode.trim().upper());
       return get(invite).data != getAfter(invite).data;
     }
 
@@ -758,14 +812,15 @@ service cloud.firestore {
       return groupStatus(newGroup) == 'active' &&
              canEditTripAfter(tripId) &&
              isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
-                                  newGroup.partyTrips[tripId].memberIds, []);
+                                  newGroup.partyTrips[tripId].memberIds, []) &&
+             areOtherMembersRespected(oldGroup, newGroup, [], newGroup.partyTrips[tripId]);
     }
 
     function canRemoveParty(oldGroup, newGroup, tripId) {
       return canEditParentTrip(tripId) &&
              isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
                                   [], oldGroup.partyTrips[tripId].memberIds) &&
-             areDroppedMembersUnlisted(oldGroup, newGroup);
+             areOtherMembersRespected(oldGroup, newGroup, [], {'memberIds': []});
     }
 
     function canChangeParty(oldGroup, newGroup, tripId) {
@@ -773,7 +828,8 @@ service cloud.firestore {
              isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
                                   newGroup.partyTrips[tripId].memberIds,
                                   oldGroup.partyTrips[tripId].memberIds) &&
-             areDroppedMembersUnlisted(oldGroup, newGroup);
+             areOtherMembersRespected(oldGroup, newGroup, oldGroup.partyTrips[tripId].memberIds,
+                                      newGroup.partyTrips[tripId]);
     }
 
     // Owner: manages metadata, parties and members, hands ownership to an existing
@@ -789,6 +845,17 @@ service cloud.firestore {
               (added.size() == 1 &&
                groupStatus(newGroup) == 'active' &&
                canEditTripAfter(added[0])));
+    }
+
+    // New invite code: changes nothing else, and replaces the invite document in the
+    // same commit, so that the old code stops working. If two groups ever shared the
+    // old code, its invite may belong to the other one, and then stays.
+    function isGroupCodeRotation(oldGroup, newGroup, groupId) {
+      let oldInvite = /databases/$(database)/documents/group_invites/$(oldGroup.inviteCode.trim().upper());
+      return newGroup.diff(oldGroup).affectedKeys().hasOnly(['inviteCode', 'updatedAt']) &&
+             newGroup.inviteCode == newGroup.inviteCode.trim().upper() &&
+             (!existsAfter(oldInvite) || getAfter(oldInvite).data.groupId != groupId) &&
+             getAfter(/databases/$(database)/documents/group_invites/$(newGroup.inviteCode)).data.groupId == groupId;
     }
 
     // Validates what anyone but the owner may write. All other fields must stay as
@@ -957,18 +1024,17 @@ service cloud.firestore {
     match /trips/{tripId} {
       // Members can read their trips.
       // Peer group members can read linked Party Trip documents read-only.
-      // Non-members querying via invite code with limit(1) can find the trip to join.
+      // Anyone else needs the invite code, and finds the trip through trip_invites.
       allow get: if isAuthenticated() && (
         resource == null ||
         isDocTripMember(resource.data) ||
-        isDocTripPeerGroupMember(resource.data) ||
-        ('inviteCode' in resource.data && resource.data.inviteCode.size() > 0)
+        isDocTripPeerGroupMember(resource.data)
       );
 
+      // Must stay provable for the app's memberIds and ownerId queries
       allow list: if isAuthenticated() && (
         resource.data.ownerId == request.auth.uid ||
-        request.auth.uid in resource.data.memberIds ||
-        ('limit' in request.query && request.query.limit <= 1 && 'inviteCode' in resource.data)
+        request.auth.uid in resource.data.memberIds
       );
 
       // Creating a trip:
@@ -982,8 +1048,8 @@ service cloud.firestore {
       // 1. Owner: Full edit rights (cannot change trip id or createdAt).
       // 2. Editor: Can edit itinerary details, locations, dates, and group settings
       //    (cannot change ownerId, members, inviteCode, or defaultInviteRole).
-      // 3. Joining User: Can add only their own UID to members map with defaultInviteRole
-      //    (cannot alter trip metadata or group configuration).
+      // 3. Joining User: Can add only themselves, with the invite code and
+      //    defaultInviteRole (cannot change anything else).
       allow update: if isAuthenticated() &&
         isValidTrip(request.resource.data) &&
         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
@@ -1002,22 +1068,7 @@ service cloud.firestore {
             request.resource.data.members == resource.data.members
           ) ||
           // Case 3: Co-traveler joining with invite code
-          (
-            request.resource.data.ownerId == resource.data.ownerId &&
-            request.resource.data.inviteCode == resource.data.inviteCode &&
-            request.resource.data.defaultInviteRole == resource.data.defaultInviteRole &&
-            request.resource.data.title == resource.data.title &&
-            request.resource.data.destination == resource.data.destination &&
-            request.resource.data.startDate == resource.data.startDate &&
-            request.resource.data.endDate == resource.data.endDate &&
-            areImmutableFieldsUnchanged([
-              'groupId', 'groupPartyName', 'groupPartyColor', 'groupDefaultVisibility',
-              'attachmentMeta'
-            ]) &&
-            !(request.auth.uid in resource.data.members) &&
-            request.resource.data.members[request.auth.uid] == resource.data.defaultInviteRole &&
-            request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-          )
+          isJoiningTripWithCode(resource.data, request.resource.data)
         );
 
       // Only the trip owner can delete the trip
@@ -1083,6 +1134,30 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Collection Rules: Trip Invites (Get by Code, No List)
+    // ===============================================================
+
+    match /trip_invites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated() &&
+        isValidTripInvite(request.resource.data, code);
+
+      // A code that is in use cannot be taken over for another trip
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['tripId']) &&
+        isValidTripInvite(request.resource.data, code);
+
+      // Uses the pre-commit trip, which may be deleted in the same batch. Deleting a
+      // missing invite is allowed, so that it cannot fail a batch.
+      allow delete: if isAuthenticated() && (
+        resource == null ||
+        isDocTripOwner(get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data)
+      );
+    }
+
+    // ===============================================================
     // Collection Rules: Group Invite Previews (Public Get, No List)
     // ===============================================================
 
@@ -1109,8 +1184,10 @@ service cloud.firestore {
         isGroupActiveAfter(resource.data.groupId) &&
         groupStatus(request.resource.data) == 'active';
 
-      // Uses the pre-commit group, which may be deleted in the same batch
-      allow delete: if isGroupOwner(resource.data.groupId);
+      // Uses the pre-commit group, which may be deleted in the same batch. Deleting a
+      // missing invite is allowed, so that it cannot fail a batch.
+      allow delete: if isAuthenticated() &&
+        (resource == null || isGroupOwner(resource.data.groupId));
     }
 
     // ===============================================================
@@ -1136,11 +1213,13 @@ service cloud.firestore {
 
       // The effective owner must always remain a member
       allow update: if isAuthenticated() &&
-        areImmutableFieldsUnchanged(['id', 'createdAt', 'createdByUserId', 'inviteCode']) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt', 'createdByUserId']) &&
         groupOwnerId(request.resource.data) in request.resource.data.memberUserIds &&
         (isOwner(groupOwnerId(resource.data))
           ? (isValidTripGroup(request.resource.data, groupId) &&
-             isOwnerGroupUpdate(resource.data, request.resource.data))
+             isOwnerGroupUpdate(resource.data, request.resource.data) &&
+             (request.resource.data.inviteCode == resource.data.inviteCode ||
+              isGroupCodeRotation(resource.data, request.resource.data, groupId)))
           : isValidNonOwnerGroupUpdate(resource.data, request.resource.data) &&
             (isPartyGroupUpdate(resource.data, request.resource.data) ||
              isTripMemberJoiningGroup(resource.data, request.resource.data, groupId)));

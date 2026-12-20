@@ -21,7 +21,7 @@ void main() {
     setUp(() {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
 
     Widget createProviderScope({
@@ -100,7 +100,7 @@ void main() {
 
         // Tap the directions button
         await tester.tap(directionsBtn);
-        await tester.pump();
+        await tester.pumpAndSettle(const Duration(seconds: 1));
       });
     });
 

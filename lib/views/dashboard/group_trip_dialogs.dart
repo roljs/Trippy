@@ -1878,8 +1878,33 @@ class _UnlinkTripDialogState extends ConsumerState<UnlinkTripDialog>
   }
 }
 
+/// Asks before an invite code is replaced, as the old one stops working.
+Future<bool> confirmNewInviteCode(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace the invite code?'),
+        content: const Text(
+          'The old code and links with it stop working. People who already '
+          'joined stay.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm_replace_code'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 /// Invite code with copy and share actions.
-class GroupInviteCodeRow extends StatelessWidget {
+class GroupInviteCodeRow extends ConsumerWidget {
   final TripGroup group;
 
   const GroupInviteCodeRow({super.key, required this.group});
@@ -1953,8 +1978,25 @@ class GroupInviteCodeRow extends StatelessWidget {
     );
   }
 
+  Future<void> _replace(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final repo = ref.read(tripRepositoryProvider);
+    if (!await confirmNewInviteCode(context)) return;
+    var message = 'New invite code ready to share';
+    try {
+      await repo
+          .resetGroupInviteCode(
+              group, CodeGenerator.generateInviteCode(prefix: 'GRP'))
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('Could not replace the invite code: $e');
+      message = 'The code could not be replaced. Check your connection.';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Row(
       children: [
         Expanded(
@@ -1992,6 +2034,13 @@ class GroupInviteCodeRow extends StatelessWidget {
           icon: const Icon(Icons.share_rounded, size: 18),
           onPressed: () => _share(context),
         ),
+        if (group.isOwnedBy(ref.watch(currentUserIdProvider)))
+          IconButton(
+            key: ValueKey('replace_group_code_${group.id}'),
+            tooltip: 'Replace invite code',
+            icon: const Icon(Icons.autorenew_rounded, size: 18),
+            onPressed: () => _replace(context, ref),
+          ),
       ],
     );
   }

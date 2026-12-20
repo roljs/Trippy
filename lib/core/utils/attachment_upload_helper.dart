@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -86,7 +87,11 @@ class AttachmentUploadHelper {
         contentType = 'image/webp';
       }
 
-      final metadata = SettableMetadata(contentType: contentType);
+      final metadata = SettableMetadata(
+        contentType: contentType,
+        // Who may read a file that does not belong to a trip yet.
+        customMetadata: {'owner': ?FirebaseAuth.instance.currentUser?.uid},
+      );
       final uploadTask = await ref.putData(bytes, metadata);
       final downloadUrl = await uploadTask.ref.getDownloadURL();
 

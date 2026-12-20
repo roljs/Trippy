@@ -237,6 +237,15 @@ void main() {
       expect(find.textContaining('Day 1 of 4'), findsOneWidget);
       expect(find.textContaining('DAY PLANNER'), findsOneWidget);
 
+      // The header is compact until it is double-tapped.
+      final header =
+          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
+      await tester.tap(header);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+
       // Sub-header: Wake-up Location
       expect(find.text('WAKE UP AT'), findsOneWidget);
 

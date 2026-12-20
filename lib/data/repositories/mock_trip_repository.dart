@@ -805,6 +805,28 @@ class MockTripRepository implements TripRepository {
   }
 
   @override
+  Future<void> publishTripInvite(Trip trip) async {}
+
+  @override
+  Future<Trip> resetTripInviteCode(Trip trip, String newCode) async {
+    final updated = trip.copyWith(inviteCode: newCode.trim().toUpperCase());
+    await updateTrip(updated);
+    return updated;
+  }
+
+  @override
+  Future<TripGroup> resetGroupInviteCode(
+    TripGroup group,
+    String newCode,
+  ) async {
+    _groupInvites.remove(group.inviteCode.toUpperCase());
+    final updated = _groups[group.id]!
+        .copyWith(inviteCode: newCode.trim().toUpperCase());
+    _storeGroup(updated);
+    return updated;
+  }
+
+  @override
   Future<bool> joinTripWithCode(String inviteCode, String userId) async {
     final trip = await getTripByInviteCode(inviteCode);
     if (trip == null) return false;

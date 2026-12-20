@@ -11,7 +11,7 @@ void main() {
     setUp(() {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      bundle = TripBundle.fromJson(jsonString);
+      bundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
 
     test('Parses 25 days and correctly identifies Spanish trip', () {
@@ -77,13 +77,13 @@ void main() {
       expect(day5.sleepAt, 'Tokyo');
       expect(day5.rowColor, CityColorHelper.getPastelColorForCity('Tokyo'));
 
-      // Row 6 (Nov 6): 6-Nov, Friday, Tokyo, Hanoi, Hanoi, Vietnam Airlines
+      // Row 6 (Nov 6): 6-Nov, Friday, Tokyo, Hanoi, Hanoi, the notes of the flight
       final day6 = summaries[5];
       expect(day6.formattedDate, '6-Nov');
       expect(day6.dayOfWeek, 'Friday');
       expect(day6.placesToVisit, 'Tokyo, Hanoi');
       expect(day6.sleepAt, 'Hanoi');
-      expect(day6.notes, contains('Vietnam Airlines'));
+      expect(day6.notes, contains('Expedia itinerary'));
       expect(day6.rowColor, CityColorHelper.getPastelColorForCity('Hanoi'));
 
       // Row 7 (Nov 7): 7-Nov, Saturday, Hanoi, HaLong Bay Cruise, Halong Bay Cruise
@@ -132,7 +132,7 @@ void main() {
       expect(day19.dayOfWeek, 'Thursday');
       expect(day19.placesToVisit, 'Bangkok, Singapore');
       expect(day19.sleepAt, 'Singapore');
-      expect(day19.notes, contains('Singapore Airlines'));
+      expect(day19.notes, contains('Expedia itinerary'));
       expect(day19.rowColor, CityColorHelper.getPastelColorForCity('Singapore'));
 
       // Row 21 (Nov 21): 21-Nov, Saturday, Singapore, Seoul, Seoul
@@ -150,7 +150,7 @@ void main() {
       expect(day25.dayOfWeek, 'Wednesday');
       expect(day25.placesToVisit, 'Seoul, Flight, Seattle');
       expect(day25.sleepAt, 'Seattle');
-      expect(day25.notes, contains('Delta Air Lines'));
+      expect(day25.notes, contains('Delta One'));
       expect(day25.rowColor, CityColorHelper.getPastelColorForCity('Seattle'));
     });
 
@@ -193,7 +193,7 @@ void main() {
       // Night 19 has Singapore Stay
       final day19 = summaries[18];
       expect(day19.stayTonight, isNotNull);
-      expect(day19.stayTonight!.name, anyOf(contains('Singapore'), contains('ParkRoyal')));
+      expect(day19.stayTonight!.name, anyOf(contains('Singapore'), contains('PARKROYAL')));
 
       // Night 21 has Seoul Myeongdong Hotel
       final day21 = summaries[20];
