@@ -1,3 +1,5 @@
+import 'attachment_meta.dart';
+import 'group_trip.dart';
 import 'member_role.dart';
 
 class Trip {
@@ -17,6 +19,12 @@ class Trip {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
+  final String? groupId;
+  final String? groupPartyName;
+  final String? groupPartyColor;
+  final GroupVisibilityDefault groupDefaultVisibility;
+  final List<String> groupMemberUserIds;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? lastModifiedAt;
@@ -39,11 +47,19 @@ class Trip {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
+    this.groupId,
+    this.groupPartyName,
+    this.groupPartyColor,
+    this.groupDefaultVisibility = GroupVisibilityDefault.shared,
+    this.groupMemberUserIds = const [],
     required this.createdAt,
     required this.updatedAt,
     this.lastModifiedAt,
     this.lastModifiedSource,
   });
+
+  bool get isInGroup => groupId != null && groupId!.isNotEmpty;
 
   bool get isModifiedByMcp => lastModifiedSource?.toLowerCase() == 'mcp';
   bool get isModifiedByUi => lastModifiedSource == null || lastModifiedSource?.toLowerCase() == 'ui';
@@ -107,6 +123,13 @@ class Trip {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
+    String? groupId,
+    String? groupPartyName,
+    String? groupPartyColor,
+    GroupVisibilityDefault? groupDefaultVisibility,
+    List<String>? groupMemberUserIds,
+    bool clearGroup = false,
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? lastModifiedAt,
@@ -129,6 +152,16 @@ class Trip {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
+      groupId: clearGroup ? null : (groupId ?? this.groupId),
+      groupPartyName: clearGroup ? null : (groupPartyName ?? this.groupPartyName),
+      groupPartyColor: clearGroup ? null : (groupPartyColor ?? this.groupPartyColor),
+      groupDefaultVisibility: clearGroup
+          ? GroupVisibilityDefault.shared
+          : (groupDefaultVisibility ?? this.groupDefaultVisibility),
+      groupMemberUserIds: clearGroup
+          ? const []
+          : (groupMemberUserIds ?? this.groupMemberUserIds),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
@@ -155,6 +188,13 @@ class Trip {
       if (notes != null) 'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
+      if (groupId != null) 'groupId': groupId,
+      if (groupPartyName != null) 'groupPartyName': groupPartyName,
+      if (groupPartyColor != null) 'groupPartyColor': groupPartyColor,
+      if (groupId != null) 'groupDefaultVisibility': groupDefaultVisibility.toJson(),
+      if (groupMemberUserIds.isNotEmpty) 'groupMemberUserIds': groupMemberUserIds,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
       if (lastModifiedAt != null) 'lastModifiedAt': lastModifiedAt!.toIso8601String(),
@@ -196,6 +236,16 @@ class Trip {
       notes: map['notes'] as String?,
       links: (map['links'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
       attachments: (map['attachments'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
+      groupId: map['groupId'] as String?,
+      groupPartyName: map['groupPartyName'] as String?,
+      groupPartyColor: map['groupPartyColor'] as String?,
+      groupDefaultVisibility:
+          GroupVisibilityDefault.fromString(map['groupDefaultVisibility'] as String?),
+      groupMemberUserIds: (map['groupMemberUserIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       createdAt: DateTime.parse(map['createdAt'] as String),
       updatedAt: DateTime.parse(map['updatedAt'] as String),
       lastModifiedAt: map['lastModifiedAt'] != null

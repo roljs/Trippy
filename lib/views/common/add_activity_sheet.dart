@@ -7,10 +7,14 @@ import '../../core/utils/location_inference_helper.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'add_flight_sheet.dart';
 import 'add_stay_sheet.dart';
+import 'group_item_controls_section.dart';
+import 'group_party_details_section.dart';
 import 'location_selection_dialog.dart';
+import 'details_docs_tabs.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
 
@@ -53,6 +57,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
   final _notesController = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  Map<String, AttachmentMeta> _attachmentMeta = {};
+  bool _showDocs = false;
+  bool _isVisibleToGroup = true;
   bool _isSaving = false;
 
   late ActivityCategory _category;
@@ -67,7 +74,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
   String? _fromStayId;
   String? _toStayId;
   bool _isFlightTransfer = false;
-  final Set<int> _expandedSections = {1, 2, 3, 4, 5, 6};
+  final Set<int> _expandedSections = {1, 2, 3, 4, 5};
   bool _isNotesFullScreen = false;
 
   void _toggleSection(int sectionId) {
@@ -132,13 +139,6 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
     return notes.length > 30 ? '${notes.substring(0, 30)}...' : notes;
   }
 
-  String _getLinksAttachmentsSummary() {
-    final l = _links.length;
-    final a = _attachments.length;
-    if (l == 0 && a == 0) return 'None';
-    return '$l link${l == 1 ? '' : 's'}, $a file${a == 1 ? '' : 's'}';
-  }
-
   @override
   void dispose() {
     _titleController.dispose();
@@ -169,6 +169,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       _notesController.text = edit.notes ?? '';
       _links = edit.links.toList();
       _attachments = edit.attachments.toList();
+      _attachmentMeta = edit.attachmentMeta;
       _category = edit.category;
       _bookingStatus = edit.bookingStatus;
       _selectedDate = edit.date;
@@ -188,6 +189,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       }
       _fromStayId = edit.fromStayId;
       _toStayId = edit.toStayId;
+      _isVisibleToGroup = edit.isVisibleToGroup;
       final startParts = edit.startTime.split(':');
       if (startParts.length >= 2) {
         _startTime = TimeOfDay(
@@ -220,6 +222,8 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
         }
       }
       final activeTrip = ref.read(activeTripProvider);
+      _isVisibleToGroup =
+          activeTrip?.groupDefaultVisibility.defaultItemVisible ?? true;
       _selectedDate = widget.initialDate ?? activeTrip?.startDate ?? DateTime.now();
       if (widget.initialStartTime != null) {
         _startTime = widget.initialStartTime!;
@@ -322,6 +326,21 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       _notesController.text = 'Ground transfer from airport to hotel after flight ${flight.airline} ${flight.flightNumber}';
       _bookingStatus = BookingStatus.planned;
     });
+  }
+
+  /// Null for an item that is not saved yet.
+  SaveAttachment? _attachmentSaver() {
+    final id = widget.activityToEdit?.id;
+    if (id == null) return null;
+    final item = editableItemProvider((type: GroupItemType.activity, id: id));
+    if (ref.watch(item) == null) return null;
+    return (attachment, {replaces, meta}) => saveAttachment(
+          ref.read(tripRepositoryProvider),
+          ref.read(item)!,
+          attachment,
+          replaces: replaces,
+          meta: meta,
+        );
   }
 
   @override
@@ -568,8 +587,21 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            DetailsDocsTabs(
+              showDocs: _showDocs,
+              docsCount: _links.length + _attachments.length,
+              onChanged: (docs) => setState(() => _showDocs = docs),
+            ),
             const SizedBox(height: 14),
 
+            // Kept alive behind the other tab, so nothing typed gets lost.
+            Visibility(
+              visible: !_showDocs,
+              maintainState: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             // Title
             TextField(
               controller: _titleController,
@@ -1393,29 +1425,128 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
               ),
             ),
 
-            // Section 3.6: Links and Attachments
-            _ActivitySheetCollapsibleSection(
-              headerKey: const ValueKey('section_header_links_attachments'),
-              icon: Icons.link_rounded,
-              iconColor: AppColors.primary,
-              title: 'Links and Attachments',
-              summary: _getLinksAttachmentsSummary(),
-              isExpanded: _expandedSections.contains(6),
-              onToggle: () => _toggleSection(6),
-              child: NotesAndAttachmentsSection(
-                notesController: _notesController,
-                showNotes: false,
-                links: _links,
-                attachments: _attachments,
-                tripId: activeTrip.id,
-                onLinksChanged: (updated) => setState(() => _links = updated),
-                onAttachmentsChanged: (updated) =>
-                    setState(() => _attachments = updated),
+            const SizedBox(height: 12),
+
+            // Pay-as-you-go Group Sharing & Shareable Personal Details
+            GroupItemControlsSection(
+              itemType: GroupItemType.activity,
+              isEditingExisting: isEditing,
+              isGroupItem: widget.activityToEdit?.isGroupItem ?? false,
+              groupId: widget.activityToEdit?.groupId ?? activeTrip.groupId,
+              ownerTripId: widget.activityToEdit?.ownerTripId,
+              ownerPartyName: widget.activityToEdit?.ownerPartyName,
+              participantTripIds: widget.activityToEdit?.participantTripIds,
+              excludedTripIds: widget.activityToEdit?.excludedTripIds ?? const [],
+              isVisibleToGroup: _isVisibleToGroup,
+              onVisibilityChanged: (val) =>
+                  setState(() => _isVisibleToGroup = val),
+              onUpgradeToGroup: (isEditing && activeTrip.isInGroup)
+                  ? (participantIds) async {
+                      await repo.upgradeActivityToGroup(
+                        groupId: activeTrip.groupId!,
+                        activity: widget.activityToEdit!,
+                        ownerPartyName: activeTrip.groupPartyName ?? 'You',
+                        participantTripIds: participantIds,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onDowngradeFromGroup: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? () async {
+                      await repo.downgradeGroupActivity(
+                        groupId: widget.activityToEdit!.groupId!,
+                        groupActivity: widget.activityToEdit!,
+                        targetTripId: activeTrip.id,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onTransferOwnership: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? (newOwner) async {
+                      await repo.transferGroupItemOwnership(
+                        groupId: widget.activityToEdit!.groupId!,
+                        itemType: GroupItemType.activity,
+                        itemId: widget.activityToEdit!.id,
+                        newOwnerTripId: newOwner.tripId,
+                        newOwnerPartyName: newOwner.displayName,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onUpdateParticipants: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false))
+                  ? (participantIds) async {
+                      await repo.updateGroupActivity(
+                        widget.activityToEdit!.copyWith(
+                          participantTripIds: participantIds,
+                          clearParticipantTripIds: participantIds == null,
+                        ),
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onToggleParticipation: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? (participating) async {
+                      await repo.setGroupItemParticipation(
+                        groupId: widget.activityToEdit!.groupId!,
+                        itemType: GroupItemType.activity,
+                        itemId: widget.activityToEdit!.id,
+                        partyTripId: activeTrip.id,
+                        isParticipating: participating,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+            ),
+            if (isEditing &&
+                (widget.activityToEdit?.isGroupItem ?? false) &&
+                widget.activityToEdit?.groupId != null) ...[
+              GroupPartyDetailsSection(
+                groupId: widget.activityToEdit!.groupId!,
+                itemType: GroupItemType.activity,
+                itemId: widget.activityToEdit!.id,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+                ],
               ),
             ),
-            const SizedBox(height: 16),
+            if (_showDocs)
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 260),
+                child: NotesAndAttachmentsSection(
+                  notesController: _notesController,
+                  showNotes: false,
+                  links: _links,
+                  attachments: _attachments,
+                  attachmentMeta: _attachmentMeta,
+                  defaultCategory: AttachmentCategory.ticket,
+                  tripId: activeTrip.id,
+                  canUpload: ref.watch(canEditActiveTripProvider) &&
+                      (widget.activityToEdit?.isGroupItem != true ||
+                          widget.activityToEdit!.ownerTripId == activeTrip.id),
+                  onSaveAttachment: _attachmentSaver(),
+                  onLinksChanged: (updated) => setState(() => _links = updated),
+                  onAttachmentsChanged: (updated) =>
+                      setState(() => _attachments = updated),
+                  onAttachmentMetaChanged: (updated) =>
+                      setState(() => _attachmentMeta = updated),
+                ),
+              ),
+            const SizedBox(height: 12),
 
-            // Action Buttons
+            // Action Buttons (hidden when viewing a read-only peer or non-owned Group Item)
+            if (!isEditing ||
+                ((widget.activityToEdit!.isGroupItem
+                        ? widget.activityToEdit!.ownerTripId == activeTrip.id
+                        : widget.activityToEdit!.tripId == activeTrip.id)))
             Row(
               children: [
                 if (isEditing) ...[
@@ -1446,23 +1577,31 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                       );
                       if (confirm == true) {
                         final actId = widget.activityToEdit!.id;
-                        final stays = ref.read(activeTripStaysProvider).value ?? [];
-                        for (final s in stays) {
-                          if (s.linkedActivityIds.contains(actId)) {
-                            await repo.updateStay(s.copyWith(
-                              linkedActivityIds: s.linkedActivityIds.where((id) => id != actId).toList(),
-                            ));
+                        if (widget.activityToEdit!.isGroupItem &&
+                            widget.activityToEdit!.groupId != null) {
+                          await repo.deleteGroupActivity(
+                            widget.activityToEdit!.groupId!,
+                            actId,
+                          );
+                        } else {
+                          final stays = ref.read(activeTripStaysProvider).value ?? [];
+                          for (final s in stays) {
+                            if (s.linkedActivityIds.contains(actId)) {
+                              await repo.updateStay(s.copyWith(
+                                linkedActivityIds: s.linkedActivityIds.where((id) => id != actId).toList(),
+                              ));
+                            }
                           }
-                        }
-                        final flights = ref.read(activeTripFlightsProvider).value ?? [];
-                        for (final f in flights) {
-                          if (f.linkedActivityIds.contains(actId)) {
-                            await repo.updateFlight(f.copyWith(
-                              linkedActivityIds: f.linkedActivityIds.where((id) => id != actId).toList(),
-                            ));
+                          final flights = ref.read(activeTripFlightsProvider).value ?? [];
+                          for (final f in flights) {
+                            if (f.linkedActivityIds.contains(actId)) {
+                              await repo.updateFlight(f.copyWith(
+                                linkedActivityIds: f.linkedActivityIds.where((id) => id != actId).toList(),
+                              ));
+                            }
                           }
+                          await repo.deleteActivity(activeTrip.id, actId);
                         }
-                        await repo.deleteActivity(activeTrip.id, actId);
                         if (context.mounted) Navigator.pop(context);
                       }
                     },
@@ -1554,6 +1693,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                             : _notesController.text.trim(),
                         links: _links,
                         attachments: _attachments,
+                        attachmentMeta: _attachmentMeta.keepFor(_attachments),
                         stayId: _category == ActivityCategory.stay
                             ? _selectedStayId
                             : null,
@@ -1562,6 +1702,15 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                             ? _selectedFlightId
                             : null,
                         mealType: _mealType,
+                        isVisibleToGroup: _isVisibleToGroup,
+                        groupId: widget.activityToEdit?.groupId,
+                        ownerTripId: widget.activityToEdit?.ownerTripId,
+                        ownerPartyName: widget.activityToEdit?.ownerPartyName,
+                        participantTripIds:
+                            widget.activityToEdit?.participantTripIds,
+                        excludedTripIds:
+                            widget.activityToEdit?.excludedTripIds ?? const [],
+                        promotedAt: widget.activityToEdit?.promotedAt,
                       );
 
                       // Pre-evaluate candidate city in-memory before database writes
@@ -1749,7 +1898,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                       try {
                         final writes = <Future<void>>[];
 
-                        if (isEditing) {
+                        if (isEditing && activity.isGroupItem) {
+                          writes.add(repo.updateGroupActivity(activity));
+                        } else if (isEditing) {
                           writes.add(repo.updateActivity(activity));
                         } else {
                           writes.add(repo.addActivity(activity));

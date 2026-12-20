@@ -5,8 +5,12 @@ import '../../core/utils/airport_timezone_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'add_activity_sheet.dart';
+import 'group_item_controls_section.dart';
+import 'group_party_details_section.dart';
+import 'details_docs_tabs.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
 
@@ -31,6 +35,8 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
   final _notesController = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  Map<String, AttachmentMeta> _attachmentMeta = {};
+  bool _showDocs = false;
   bool _isSaving = false;
 
   late DateTime _depDateTime;
@@ -39,6 +45,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
   bool _createArrivalTransfer = false;
   bool? _userSetDepTransfer;
   bool? _userSetArrTransfer;
+  bool _isVisibleToGroup = true;
 
   @override
   void initState() {
@@ -56,14 +63,33 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
       _notesController.text = edit.notes ?? '';
       _links = edit.links.toList();
       _attachments = edit.attachments.toList();
+      _attachmentMeta = edit.attachmentMeta;
       _depDateTime = edit.departureTime;
       _arrDateTime = edit.arrivalTime;
+      _isVisibleToGroup = edit.isVisibleToGroup;
     } else {
       final trip = ref.read(activeTripProvider);
+      _isVisibleToGroup =
+          trip?.groupDefaultVisibility.defaultItemVisible ?? true;
       final start = trip?.startDate ?? DateTime.now();
       _depDateTime = DateTime(start.year, start.month, start.day, 10, 0);
       _arrDateTime = DateTime(start.year, start.month, start.day, 14, 0);
     }
+  }
+
+  /// Null for an item that is not saved yet.
+  SaveAttachment? _attachmentSaver() {
+    final id = widget.flightToEdit?.id;
+    if (id == null) return null;
+    final item = editableItemProvider((type: GroupItemType.flight, id: id));
+    if (ref.watch(item) == null) return null;
+    return (attachment, {replaces, meta}) => saveAttachment(
+          ref.read(tripRepositoryProvider),
+          ref.read(item)!,
+          attachment,
+          replaces: replaces,
+          meta: meta,
+        );
   }
 
   @override
@@ -137,7 +163,8 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -158,6 +185,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                       ),
                     ],
                   ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
@@ -165,8 +193,21 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            DetailsDocsTabs(
+              showDocs: _showDocs,
+              docsCount: _links.length + _attachments.length,
+              onChanged: (docs) => setState(() => _showDocs = docs),
+            ),
             const SizedBox(height: 14),
 
+            // Kept alive behind the other tab, so nothing typed gets lost.
+            Visibility(
+              visible: !_showDocs,
+              maintainState: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             Row(
               children: [
                 Expanded(
@@ -756,17 +797,159 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
             ],
 
             const SizedBox(height: 14),
-            NotesAndAttachmentsSection(
-              notesController: _notesController,
-              links: _links,
-              onLinksChanged: (updated) => setState(() => _links = updated),
-              attachments: _attachments,
-              tripId: currentTripId,
-              onAttachmentsChanged: (updated) =>
-                  setState(() => _attachments = updated),
+            TextField(
+              controller: _notesController,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Notes',
+                hintText:
+                    'Enter notes, tips, confirmation details, or instructions...',
+                prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
+                alignLabelWithHint: true,
+              ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
 
+            if (activeTrip != null)
+              GroupItemControlsSection(
+                itemType: GroupItemType.flight,
+                isEditingExisting: isEditing,
+                isGroupItem: widget.flightToEdit?.isGroupItem ?? false,
+                groupId: widget.flightToEdit?.groupId ?? activeTrip.groupId,
+                ownerTripId: widget.flightToEdit?.ownerTripId,
+                ownerPartyName: widget.flightToEdit?.ownerPartyName,
+                participantTripIds: widget.flightToEdit?.participantTripIds,
+                excludedTripIds: widget.flightToEdit?.excludedTripIds ?? const [],
+                isVisibleToGroup: _isVisibleToGroup,
+                onVisibilityChanged: (val) =>
+                    setState(() => _isVisibleToGroup = val),
+                onUpgradeToGroup: (isEditing && activeTrip.isInGroup)
+                    ? (participantIds) async {
+                        await repo.upgradeFlightToGroup(
+                          groupId: activeTrip.groupId!,
+                          flight: widget.flightToEdit!,
+                          ownerPartyName: activeTrip.groupPartyName ?? 'You',
+                          participantTripIds: participantIds,
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                onDowngradeFromGroup: (isEditing &&
+                        (widget.flightToEdit?.isGroupItem ?? false) &&
+                        widget.flightToEdit?.groupId != null)
+                    ? () async {
+                        await repo.downgradeGroupFlight(
+                          groupId: widget.flightToEdit!.groupId!,
+                          groupFlight: widget.flightToEdit!,
+                          targetTripId: activeTrip.id,
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                onTransferOwnership: (isEditing &&
+                        (widget.flightToEdit?.isGroupItem ?? false) &&
+                        widget.flightToEdit?.groupId != null)
+                    ? (newOwner) async {
+                        await repo.transferGroupItemOwnership(
+                          groupId: widget.flightToEdit!.groupId!,
+                          itemType: GroupItemType.flight,
+                          itemId: widget.flightToEdit!.id,
+                          newOwnerTripId: newOwner.tripId,
+                          newOwnerPartyName: newOwner.displayName,
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                onUpdateParticipants: (isEditing &&
+                        (widget.flightToEdit?.isGroupItem ?? false))
+                    ? (participantIds) async {
+                        await repo.updateGroupFlight(
+                          widget.flightToEdit!.copyWith(
+                            participantTripIds: participantIds,
+                            clearParticipantTripIds: participantIds == null,
+                          ),
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                onToggleParticipation: (isEditing &&
+                        (widget.flightToEdit?.isGroupItem ?? false) &&
+                        widget.flightToEdit?.groupId != null)
+                    ? (participating) async {
+                        await repo.setGroupItemParticipation(
+                          groupId: widget.flightToEdit!.groupId!,
+                          itemType: GroupItemType.flight,
+                          itemId: widget.flightToEdit!.id,
+                          partyTripId: activeTrip.id,
+                          isParticipating: participating,
+                        );
+                        if (context.mounted) Navigator.pop(context);
+                      }
+                    : null,
+                quickAddLinkedLabel: 'Add my airport transfer',
+                onQuickAddLinkedPersonalActivity: (isEditing &&
+                        (widget.flightToEdit?.isGroupItem ?? false))
+                    ? () {
+                        final flt = widget.flightToEdit!;
+                        Navigator.pop(context);
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (ctx) => AddActivitySheet(
+                            initialDate: flt.departureTime,
+                            initialTitle:
+                                'Airport Transfer: ${flt.departureAirport}',
+                            initialCategory: ActivityCategory.transport,
+                          ),
+                        );
+                      }
+                    : null,
+              ),
+            if (isEditing &&
+                (widget.flightToEdit?.isGroupItem ?? false) &&
+                widget.flightToEdit?.groupId != null) ...[
+              GroupPartyDetailsSection(
+                groupId: widget.flightToEdit!.groupId!,
+                itemType: GroupItemType.flight,
+                itemId: widget.flightToEdit!.id,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+                ],
+              ),
+            ),
+            if (_showDocs)
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 260),
+                child: NotesAndAttachmentsSection(
+                  notesController: _notesController,
+                  showNotes: false,
+                  links: _links,
+                  attachments: _attachments,
+                  attachmentMeta: _attachmentMeta,
+                  defaultCategory: AttachmentCategory.boardingPass,
+                  tripId: currentTripId,
+                  canUpload: ref.watch(canEditActiveTripProvider) &&
+                      (widget.flightToEdit?.isGroupItem != true ||
+                          widget.flightToEdit!.ownerTripId == currentTripId),
+                  onSaveAttachment: _attachmentSaver(),
+                  onLinksChanged: (updated) => setState(() => _links = updated),
+                  onAttachmentsChanged: (updated) =>
+                      setState(() => _attachments = updated),
+                  onAttachmentMetaChanged: (updated) =>
+                      setState(() => _attachmentMeta = updated),
+                ),
+              ),
+            const SizedBox(height: 12),
+
+            if (!isEditing ||
+                activeTrip == null ||
+                ((widget.flightToEdit!.isGroupItem
+                    ? widget.flightToEdit!.ownerTripId == activeTrip.id
+                    : widget.flightToEdit!.tripId == activeTrip.id)))
             Row(
               children: [
                 if (isEditing) ...[
@@ -797,8 +980,15 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                         ),
                       );
                       if (confirm == true && context.mounted) {
-                        await repo.deleteFlight(
-                            currentTripId, widget.flightToEdit!.id);
+                        if (widget.flightToEdit!.isGroupItem &&
+                            widget.flightToEdit!.groupId != null) {
+                          await repo.deleteGroupFlight(
+                              widget.flightToEdit!.groupId!,
+                              widget.flightToEdit!.id);
+                        } else {
+                          await repo.deleteFlight(
+                              currentTripId, widget.flightToEdit!.id);
+                        }
                         if (context.mounted) Navigator.pop(context);
                       }
                     },
@@ -936,10 +1126,22 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                               : _notesController.text.trim(),
                           links: _links,
                           attachments: _attachments,
+                          attachmentMeta: _attachmentMeta.keepFor(_attachments),
                           linkedActivityIds: finalLinkedIds,
+                          isVisibleToGroup: _isVisibleToGroup,
+                          groupId: widget.flightToEdit?.groupId,
+                          ownerTripId: widget.flightToEdit?.ownerTripId,
+                          ownerPartyName: widget.flightToEdit?.ownerPartyName,
+                          participantTripIds:
+                              widget.flightToEdit?.participantTripIds,
+                          excludedTripIds:
+                              widget.flightToEdit?.excludedTripIds ?? const [],
+                          promotedAt: widget.flightToEdit?.promotedAt,
                         );
 
-                        if (isEditing) {
+                        if (isEditing && flight.isGroupItem) {
+                          await repo.updateGroupFlight(flight);
+                        } else if (isEditing) {
                           await repo.updateFlight(flight);
                         } else {
                           await repo.addFlight(flight);

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "trippy-emulator",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": ["run", "-d", "web-server", "--web-hostname", "localhost", "--web-port", "5055", "-t", "test/e2e/emulator_app.dart"],
+      "port": 5055
+    }
+  ]
+}

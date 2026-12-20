@@ -14,6 +14,7 @@ class TripOfflineStatus {
   final int staysCount;
   final int flightsCount;
   final int activitiesCount;
+  final int groupItemsCount;
   final int totalAttachments;
   final int cachedAttachments;
   final int totalBytes;
@@ -25,6 +26,7 @@ class TripOfflineStatus {
     this.staysCount = 0,
     this.flightsCount = 0,
     this.activitiesCount = 0,
+    this.groupItemsCount = 0,
     this.totalAttachments = 0,
     this.cachedAttachments = 0,
     this.totalBytes = 0,
@@ -39,6 +41,7 @@ class TripOfflineStatus {
     int? staysCount,
     int? flightsCount,
     int? activitiesCount,
+    int? groupItemsCount,
     int? totalAttachments,
     int? cachedAttachments,
     int? totalBytes,
@@ -50,11 +53,30 @@ class TripOfflineStatus {
       staysCount: staysCount ?? this.staysCount,
       flightsCount: flightsCount ?? this.flightsCount,
       activitiesCount: activitiesCount ?? this.activitiesCount,
+      groupItemsCount: groupItemsCount ?? this.groupItemsCount,
       totalAttachments: totalAttachments ?? this.totalAttachments,
       cachedAttachments: cachedAttachments ?? this.cachedAttachments,
       totalBytes: totalBytes ?? this.totalBytes,
     );
   }
+}
+
+class _TripOfflineBundle {
+  final Trip trip;
+  final List<Stay> stays;
+  final List<Flight> flights;
+  final List<Activity> activities;
+  final int groupItemsCount;
+  final List<GroupPartyDetails> accessiblePartyDetails;
+
+  const _TripOfflineBundle({
+    required this.trip,
+    required this.stays,
+    required this.flights,
+    required this.activities,
+    required this.groupItemsCount,
+    required this.accessiblePartyDetails,
+  });
 }
 
 /// Service that coordinates prefetching structured Firestore documents
@@ -86,11 +108,8 @@ class OfflineSyncService {
         return TripOfflineStatus(tripId: tripId, isDownloaded: false);
       }
 
-      final stays = await repo.getStays(tripId);
-      final flights = await repo.getFlights(tripId);
-      final activities = await repo.getActivities(tripId);
-
-      final allAttachments = _collectAttachments(trip, stays, flights, activities);
+      final bundle = await _loadTripAndGroupBundle(trip);
+      final allAttachments = _collectAttachments(bundle);
       int cachedCount = 0;
       for (final att in allAttachments) {
         if (await _attachmentCache.isCached(att)) {
@@ -98,14 +117,17 @@ class OfflineSyncService {
         }
       }
 
-      final isDownloaded = stays.isNotEmpty || flights.isNotEmpty || activities.isNotEmpty;
+      final isDownloaded = bundle.stays.isNotEmpty ||
+          bundle.flights.isNotEmpty ||
+          bundle.activities.isNotEmpty;
       final status = TripOfflineStatus(
         tripId: tripId,
         isDownloaded: isDownloaded,
         lastSyncedAt: _statusCache[tripId]?.lastSyncedAt ?? DateTime.now(),
-        staysCount: stays.length,
-        flightsCount: flights.length,
-        activitiesCount: activities.length,
+        staysCount: bundle.stays.length,
+        flightsCount: bundle.flights.length,
+        activitiesCount: bundle.activities.length,
+        groupItemsCount: bundle.groupItemsCount,
         totalAttachments: allAttachments.length,
         cachedAttachments: cachedCount,
         totalBytes: await _attachmentCache.getCacheSizeBytes(),
@@ -132,23 +154,21 @@ class OfflineSyncService {
       throw Exception('Trip $tripId not found.');
     }
 
-    onProgress?.call('Caching stays and accommodations...', 0.3);
-    final stays = await repo.getStays(tripId);
+    final bundle = await _loadTripAndGroupBundle(
+      trip,
+      onProgress: onProgress,
+    );
 
-    onProgress?.call('Caching flights and itineraries...', 0.5);
-    final flights = await repo.getFlights(tripId);
+    await _loadPhotoAlbumLinks(trip);
 
-    onProgress?.call('Caching daily activities...', 0.7);
-    final activities = await repo.getActivities(tripId);
-
-    final allAttachments = _collectAttachments(trip, stays, flights, activities);
+    final allAttachments = _collectAttachments(bundle);
     int cachedCount = 0;
 
     if (allAttachments.isNotEmpty) {
       final total = allAttachments.length;
       for (int i = 0; i < total; i++) {
         final att = allAttachments[i];
-        final pct = 0.7 + (0.28 * ((i + 1) / total));
+        final pct = 0.72 + (0.26 * ((i + 1) / total));
         onProgress?.call('Caching attachment ${i + 1} of $total...', pct);
         try {
           final res = await _attachmentCache.downloadAndCache(att);
@@ -172,9 +192,10 @@ class OfflineSyncService {
       tripId: tripId,
       isDownloaded: true,
       lastSyncedAt: DateTime.now(),
-      staysCount: stays.length,
-      flightsCount: flights.length,
-      activitiesCount: activities.length,
+      staysCount: bundle.stays.length,
+      flightsCount: bundle.flights.length,
+      activitiesCount: bundle.activities.length,
+      groupItemsCount: bundle.groupItemsCount,
       totalAttachments: allAttachments.length,
       cachedAttachments: cachedCount,
       totalBytes: await _attachmentCache.getCacheSizeBytes(),
@@ -185,15 +206,26 @@ class OfflineSyncService {
     return status;
   }
 
+  /// Reads the links of photo albums so they are there offline. The photos stay
+  /// online: they would crowd out the travel documents.
+  Future<void> _loadPhotoAlbumLinks(Trip trip) async {
+    try {
+      await Future.wait([
+        repo.watchTripPhotoAlbums(trip.id).first,
+        if (trip.isInGroup) repo.watchGroupPhotoAlbums(trip.groupId!).first,
+      ]);
+    } catch (e) {
+      debugPrint('Photo album links were not saved for offline: $e');
+    }
+  }
+
   /// Remove cached attachments for a trip from local disk.
   Future<void> removeTripOfflineCache(String tripId) async {
     try {
       final trip = await repo.getTripById(tripId);
       if (trip != null) {
-        final stays = await repo.getStays(tripId);
-        final flights = await repo.getFlights(tripId);
-        final activities = await repo.getActivities(tripId);
-        final attachments = _collectAttachments(trip, stays, flights, activities);
+        final bundle = await _loadTripAndGroupBundle(trip);
+        final attachments = _collectAttachments(bundle);
         for (final att in attachments) {
           await _attachmentCache.removeCached(att);
         }
@@ -204,29 +236,114 @@ class OfflineSyncService {
     _statusController.add(Map.unmodifiable(_statusCache));
   }
 
-  /// Extract all unique attachment URLs / paths from a trip and its subcollections.
-  List<String> _collectAttachments(
-    Trip trip,
-    List<Stay> stays,
-    List<Flight> flights,
-    List<Activity> activities,
-  ) {
+  Future<_TripOfflineBundle> _loadTripAndGroupBundle(
+    Trip trip, {
+    void Function(String message, double progress)? onProgress,
+  }) async {
+    onProgress?.call('Caching stays and accommodations...', 0.25);
+    final personalStays = await repo.getStays(trip.id);
+
+    onProgress?.call('Caching flights and itineraries...', 0.4);
+    final personalFlights = await repo.getFlights(trip.id);
+
+    onProgress?.call('Caching daily activities...', 0.55);
+    final personalActivities = await repo.getActivities(trip.id);
+
+    final allStays = List<Stay>.from(personalStays);
+    final allFlights = List<Flight>.from(personalFlights);
+    final allActivities = List<Activity>.from(personalActivities);
+    final accessibleDetails = <GroupPartyDetails>[];
+    int groupItemsCount = 0;
+
+    // A trip can stay linked to a deleted group for a while; treat it as solo.
+    final group =
+        trip.isInGroup ? await repo.getTripGroup(trip.groupId!) : null;
+    if (group != null && !group.isDissolved) {
+      final groupId = group.id;
+      onProgress?.call('Caching shared group plans and attachments...', 0.68);
+
+      final groupStays = (await repo.getGroupStays(groupId))
+          .where((s) => s.appliesToParty(trip.id))
+          .toList();
+      final groupFlights = (await repo.getGroupFlights(groupId))
+          .where((f) => f.appliesToParty(trip.id))
+          .toList();
+      final groupActivities = (await repo.getGroupActivities(groupId))
+          .where((a) => a.appliesToParty(trip.id))
+          .toList();
+
+      allStays.addAll(groupStays);
+      allFlights.addAll(groupFlights);
+      allActivities.addAll(groupActivities);
+      groupItemsCount =
+          groupStays.length + groupFlights.length + groupActivities.length;
+
+      for (final stay in groupStays) {
+        accessibleDetails.addAll(
+          await repo.getAccessibleGroupPartyDetails(
+            groupId: groupId,
+            itemType: GroupItemType.stay,
+            itemId: stay.id,
+            myPartyTripId: trip.id,
+          ),
+        );
+      }
+      for (final flight in groupFlights) {
+        accessibleDetails.addAll(
+          await repo.getAccessibleGroupPartyDetails(
+            groupId: groupId,
+            itemType: GroupItemType.flight,
+            itemId: flight.id,
+            myPartyTripId: trip.id,
+          ),
+        );
+      }
+      for (final activity in groupActivities) {
+        accessibleDetails.addAll(
+          await repo.getAccessibleGroupPartyDetails(
+            groupId: groupId,
+            itemType: GroupItemType.activity,
+            itemId: activity.id,
+            myPartyTripId: trip.id,
+          ),
+        );
+      }
+    }
+
+    return _TripOfflineBundle(
+      trip: trip,
+      stays: allStays,
+      flights: allFlights,
+      activities: allActivities,
+      groupItemsCount: groupItemsCount,
+      accessiblePartyDetails: accessibleDetails,
+    );
+  }
+
+  /// Extract all unique attachment URLs / paths from a trip, its subcollections,
+  /// opted-in Group Items, and accessible personal/shared detail overlays.
+  List<String> _collectAttachments(_TripOfflineBundle bundle) {
     final set = <String>{};
-    for (final att in trip.attachments) {
+    for (final att in bundle.trip.attachments) {
       if (att.trim().isNotEmpty) set.add(att.trim());
     }
-    for (final stay in stays) {
+    for (final stay in bundle.stays) {
       for (final att in stay.attachments) {
         if (att.trim().isNotEmpty) set.add(att.trim());
       }
     }
-    for (final flight in flights) {
+    for (final flight in bundle.flights) {
       for (final att in flight.attachments) {
         if (att.trim().isNotEmpty) set.add(att.trim());
       }
     }
-    for (final act in activities) {
+    for (final act in bundle.activities) {
       for (final att in act.attachments) {
+        if (att.trim().isNotEmpty) set.add(att.trim());
+      }
+    }
+    for (final details in bundle.accessiblePartyDetails) {
+      for (final att in details.attachments) {
         if (att.trim().isNotEmpty) set.add(att.trim());
       }
     }

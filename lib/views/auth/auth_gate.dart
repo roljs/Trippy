@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/mock_trip_repository.dart';
+import '../../state/onboarding_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/app_nav_scaffold.dart';
+import '../onboarding/group_invite_landing_screen.dart';
 import 'sign_in_screen.dart';
 
 class AuthGate extends ConsumerWidget {
@@ -23,7 +25,13 @@ class AuthGate extends ConsumerWidget {
         if (user != null) {
           return const AppNavScaffold();
         }
-        return const SignInScreen();
+        final invite = ref.watch(pendingGroupInviteCodeProvider);
+        return invite == null
+            ? const SignInScreen()
+            : GroupInviteLandingScreen(
+                key: ValueKey(invite),
+                inviteCode: invite,
+              );
       },
       loading: () => const Scaffold(
         body: Center(child: CircularProgressIndicator()),

@@ -174,7 +174,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('welcome_tour_dialog')), findsOneWidget);
       expect(find.text('Welcome to Trippy'), findsOneWidget);
-      expect(find.text('Step 1 of 5'), findsOneWidget);
+      expect(find.text('Step 1 of 6'), findsOneWidget);
       expect(find.text('Visual 24-Hour Day Planner'), findsOneWidget);
 
       // Step to Slide 2
@@ -182,7 +182,7 @@ void main() {
       await tester.tap(nextBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Step 2 of 5'), findsOneWidget);
+      expect(find.text('Step 2 of 6'), findsOneWidget);
       expect(find.text('Multi-Day Overview & Route Maps'), findsOneWidget);
 
       // Back button works
@@ -190,7 +190,7 @@ void main() {
       expect(backBtn, findsOneWidget);
       await tester.tap(backBtn);
       await tester.pumpAndSettle();
-      expect(find.text('Step 1 of 5'), findsOneWidget);
+      expect(find.text('Step 1 of 6'), findsOneWidget);
 
       // Skip button closes the tour dialog and updates state
       final skipBtn = find.byKey(const ValueKey('welcome_tour_skip_button'));

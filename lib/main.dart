@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
+import 'state/onboarding_providers.dart';
 import 'views/auth/auth_gate.dart';
 
 void main() async {
@@ -26,8 +27,38 @@ void main() async {
   );
 }
 
-class TrippyApp extends StatelessWidget {
+class TrippyApp extends ConsumerStatefulWidget {
   const TrippyApp({super.key});
+
+  @override
+  ConsumerState<TrippyApp> createState() => _TrippyAppState();
+}
+
+class _TrippyAppState extends ConsumerState<TrippyApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  static Route<void> _home() =>
+      MaterialPageRoute<void>(builder: (_) => const AuthGate());
+
+  /// An invite link was tapped while the app was already running.
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation route) async {
+    final code = inviteCodeFromUri(route.uri);
+    if (code == null) return false;
+    ref.read(pendingGroupInviteCodeProvider.notifier).open(code);
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +66,10 @@ class TrippyApp extends StatelessWidget {
       title: 'Trippy',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const AuthGate(),
+      // The address the app was opened with is read by
+      // pendingGroupInviteCodeProvider; it is not a screen of its own.
+      onGenerateInitialRoutes: (_) => [_home()],
+      onGenerateRoute: (_) => _home(),
     );
   }
 }

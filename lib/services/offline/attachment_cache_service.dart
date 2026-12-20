@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../core/utils/attachment_upload_helper.dart';
+import '../../models/attachment_meta.dart';
 import 'attachment_storage/attachment_storage_platform.dart';
 
 class AttachmentCacheService {
@@ -16,10 +15,8 @@ class AttachmentCacheService {
   final AttachmentStorage _storage;
 
   /// Generate a consistent, filesystem-safe hash key for any URL or path.
-  static String hashKey(String rawUrlOrPath) {
-    final clean = AttachmentUploadHelper.extractUrlOrPath(rawUrlOrPath);
-    return sha256.convert(utf8.encode(clean.trim())).toString();
-  }
+  static String hashKey(String rawUrlOrPath) =>
+      AttachmentMeta.keyFor(rawUrlOrPath);
 
   /// Extracts file extension from URL or file name (e.g., ".png", ".pdf").
   static String extractExtension(String rawUrlOrPath) {

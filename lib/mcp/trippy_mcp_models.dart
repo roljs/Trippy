@@ -1,5 +1,11 @@
 import 'dart:convert';
 
+/// Added to the description of every `attachments` parameter.
+const attachmentObjectHint =
+    'Also accepts {"label", "url", "category", "isPinned"} objects, where '
+    'category is boarding_pass, visa, hotel_confirmation, ticket, id_passport, '
+    'insurance or other, and isPinned keeps it at the top of the Travel Wallet.';
+
 /// Represents a tool exposed by the Trippy MCP Server.
 class McpTool {
   final String name;
@@ -208,7 +214,7 @@ class TrippyMcpToolDefinitions {
           },
           'attachments': {
             'type': 'array',
-            'description': 'Optional list of document URLs or attachment strings.',
+            'description': 'Optional list of document URLs or attachment strings. $attachmentObjectHint',
             'items': {'type': 'string'},
           },
         },
@@ -244,12 +250,12 @@ class TrippyMcpToolDefinitions {
           },
           'attachments': {
             'type': 'array',
-            'description': 'Replace all trip attachments.',
+            'description': 'Replace all trip attachments. $attachmentObjectHint',
             'items': {'type': 'string'},
           },
           'addAttachments': {
             'type': 'array',
-            'description': 'Append attachments to existing trip attachments without replacing.',
+            'description': 'Append attachments to existing trip attachments without replacing. $attachmentObjectHint',
             'items': {'type': 'string'},
           },
         },
@@ -325,7 +331,7 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'List of attachment URLs or "Label|URL" strings.',
+            'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
           },
         },
         'required': ['tripId', 'date', 'startTime', 'title'],
@@ -372,12 +378,12 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings.',
+            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings. $attachmentObjectHint',
           },
           'addAttachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Append new attachments to existing attachments array.',
+            'description': 'Append new attachments to existing attachments array. $attachmentObjectHint',
           },
           'mealType': {'type': 'string', 'description': 'Updated meal type.'},
           'isCompleted': {'type': 'boolean', 'description': 'Whether the activity was completed.'},
@@ -431,7 +437,7 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'List of attachment URLs or "Label|URL" strings.',
+            'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
           },
         },
         'required': ['tripId', 'name', 'checkInDate', 'checkOutDate'],
@@ -471,12 +477,12 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings.',
+            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings. $attachmentObjectHint',
           },
           'addAttachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Append new attachments to existing attachments array.',
+            'description': 'Append new attachments to existing attachments array. $attachmentObjectHint',
           },
         },
         'required': ['tripId', 'stayId'],
@@ -528,7 +534,7 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'List of attachment URLs or "Label|URL" strings.',
+            'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
           },
         },
         'required': [
@@ -578,12 +584,12 @@ class TrippyMcpToolDefinitions {
           'attachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings.',
+            'description': 'Replace all attachments with this list of URLs or "Label|URL" strings. $attachmentObjectHint',
           },
           'addAttachments': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'Append new attachments to existing attachments array.',
+            'description': 'Append new attachments to existing attachments array. $attachmentObjectHint',
           },
         },
         'required': ['tripId', 'flightId'],
@@ -671,7 +677,7 @@ class TrippyMcpToolDefinitions {
                 'attachments': {
                   'type': 'array',
                   'items': {'type': 'string'},
-                  'description': 'List of attachment URLs or "Label|URL" strings.',
+                  'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
                 },
               },
               'required': ['title', 'startTime'],
@@ -700,7 +706,7 @@ class TrippyMcpToolDefinitions {
                 'attachments': {
                   'type': 'array',
                   'items': {'type': 'string'},
-                  'description': 'List of attachment URLs or "Label|URL" strings.',
+                  'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
                 },
               },
               'required': ['name', 'checkInDate', 'checkOutDate'],
@@ -731,7 +737,7 @@ class TrippyMcpToolDefinitions {
                 'attachments': {
                   'type': 'array',
                   'items': {'type': 'string'},
-                  'description': 'List of attachment URLs or "Label|URL" strings.',
+                  'description': 'List of attachment URLs or "Label|URL" strings. $attachmentObjectHint',
                 },
               },
               'required': ['airline', 'flightNumber', 'departureAirport', 'arrivalAirport', 'departureTime', 'arrivalTime'],
@@ -787,6 +793,18 @@ class TrippyMcpToolDefinitions {
           'isAttachment': {
             'type': 'boolean',
             'description': 'True if this should be added to attachments instead of links. Defaults to false.',
+          },
+          'category': {
+            'type': 'string',
+            'enum': [
+              'boarding_pass', 'visa', 'hotel_confirmation', 'ticket',
+              'id_passport', 'insurance', 'other',
+            ],
+            'description': 'Document type shown in the Travel Wallet. Only used for attachments.',
+          },
+          'isPinned': {
+            'type': 'boolean',
+            'description': 'Keep this attachment at the top of the Travel Wallet. Only used for attachments.',
           },
         },
         'required': ['targetType', 'url'],

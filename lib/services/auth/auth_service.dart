@@ -37,16 +37,19 @@ class AuthService {
   static const String _serverClientId =
       '392329008088-cc3p9vbfg1lr70at96cf5r4vr2lhv6qs.apps.googleusercontent.com';
 
-  bool _isGoogleSignInInitialized = false;
+  static Future<void>? _googleSignInReady;
 
-  Future<void> _ensureGoogleSignInInitialized() async {
-    if (!_isGoogleSignInInitialized && !kIsWeb) {
-      await GoogleSignIn.instance.initialize(
-        serverClientId: _serverClientId,
-      );
-      _isGoogleSignInInitialized = true;
-    }
-  }
+  /// Google's plugin must be set up exactly once before any use of it.
+  static Future<void> ensureGoogleSignInInitialized() =>
+      _googleSignInReady ??= GoogleSignIn.instance
+          .initialize(
+        clientId: kIsWeb ? _serverClientId : null,
+        serverClientId: kIsWeb ? null : _serverClientId,
+      )
+          .onError<Object>((error, stack) {
+        _googleSignInReady = null;
+        return Future.error(error, stack);
+      });
 
   /// Sign in using Google Account
   Future<UserCredential?> signInWithGoogle() async {
@@ -59,7 +62,7 @@ class AuthService {
         final GoogleAuthProvider authProvider = GoogleAuthProvider();
         return await auth.signInWithPopup(authProvider);
       } else {
-        await _ensureGoogleSignInInitialized();
+        await ensureGoogleSignInInitialized();
         final GoogleSignInAccount googleUser =
             await GoogleSignIn.instance.authenticate();
         final GoogleSignInAuthentication googleAuth =

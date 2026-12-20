@@ -1,0 +1,32 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Trippy is a cross-platform Flutter travel itinerary and collaborative trip planning app targeting Web, Android, and Desktop, backed by Firebase (project `trippy-prod-4524f`: Firebase Auth, Cloud Firestore, Firebase Storage, Firebase Hosting) and a Dart MCP server hosted on Google Cloud Run (`trippy-mcp-server`, region `us-central1`).
+  - All UI changes must preserve mobile ergonomics (responsive layouts for viewports < 600dp, SafeArea handling on Android, standardized 12dp horizontal inset mobile dialogs, and icon-only mobile FABs).
+  - JSON export/import (`TripBundle` and `TripDatabaseBundle`) must remain backward-compatible so trips exported from older versions can always be imported.
+  - All Firestore schema changes must be reflected in `firestore.rules`, and any Firestore security rules authoring must enforce strict schema validation and role-based access control.
+  - All model or CRUD changes that affect trip entities (Trip, Stay, Flight, Activity) must consider parity with the Trippy MCP server (`lib/mcp/`) and offline caching (`lib/services/offline/`).
+  - Living specifications in `openspec/specs/` supersede legacy root markdown docs (`SPEC.md`, `Iterations.md`, `implementation_plan.md`, `original_implementation_plan.md`), which are retained only as historical references.
+
+rules:
+  proposal:
+    - Clearly state what is out of scope and flag any breaking changes to Firestore schemas, security rules, MCP tool contracts, or JSON bundles.
+    - Explicitly identify whether Web, Android mobile, Firestore rules, offline caching, or MCP server behavior are impacted.
+  specs:
+    - Describe observable user and system behavior, not internal Flutter widget/class names.
+    - Include scenarios covering mobile viewports (< 600dp) and role-based permissions (Owner, Editor, Viewer) wherever relevant.
+    - Keep each requirement description to 500 characters or fewer and use `#### Scenario:` with explicit WHEN and THEN steps.
+  design:
+    - Document Firestore schema/index/security rule implications, offline persistence impact, and MCP server parity decisions.
+  tasks:
+    - Include unit/widget test verification and `flutter analyze` checks in each task group.
+
+operations:
+  apply:
+    guidance:
+      - Run `flutter analyze` (must pass with zero issues) and `flutter test` after completing implementation tasks.
+      - Follow the post-iteration release workflow in `GEMINI.md` / `.agents/rules/post_iteration_workflow.md` once all tests pass (increment `pubspec.yaml` build number, deploy Firestore rules if modified, build and deploy Web to Firebase Hosting, build Android release appbundle, and deploy MCP server to Cloud Run if modified).
+  archive:
+    guidance:
+      - Verify `openspec validate --all --strict --archived` passes after syncing specs and archiving a change.

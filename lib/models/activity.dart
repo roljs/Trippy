@@ -1,3 +1,5 @@
+import 'attachment_meta.dart';
+
 enum ActivityCategory {
   attraction,
   dining,
@@ -96,6 +98,7 @@ class Activity {
   final String? notes;
   final List<String> links;
   final List<String> attachments;
+  final Map<String, AttachmentMeta> attachmentMeta;
   final double? cost;
   final bool isCompleted;
   final String? stayId; // Optional link to a Stay
@@ -106,6 +109,13 @@ class Activity {
   final String? transportDirection; // 'to_airport' or 'from_airport'
   final String? fromStayId; // If from is a linked stay
   final String? toStayId; // If to is a linked stay
+  final bool isVisibleToGroup;
+  final String? groupId;
+  final String? ownerTripId;
+  final String? ownerPartyName;
+  final List<String>? participantTripIds;
+  final List<String> excludedTripIds;
+  final DateTime? promotedAt;
   final DateTime? lastModifiedAt;
   final String? lastModifiedSource; // 'ui' or 'mcp'
 
@@ -125,6 +135,7 @@ class Activity {
     this.notes,
     this.links = const [],
     this.attachments = const [],
+    this.attachmentMeta = const {},
     this.cost,
     this.isCompleted = false,
     this.stayId,
@@ -135,9 +146,26 @@ class Activity {
     this.transportDirection,
     this.fromStayId,
     this.toStayId,
+    this.isVisibleToGroup = true,
+    this.groupId,
+    this.ownerTripId,
+    this.ownerPartyName,
+    this.participantTripIds,
+    this.excludedTripIds = const [],
+    this.promotedAt,
     this.lastModifiedAt,
     this.lastModifiedSource,
   });
+
+  bool get isGroupItem => groupId != null && groupId!.isNotEmpty;
+
+  bool appliesToParty(String partyTripId) {
+    if (excludedTripIds.contains(partyTripId)) return false;
+    if (participantTripIds != null && !participantTripIds!.contains(partyTripId)) {
+      return false;
+    }
+    return true;
+  }
 
   /// All locations associated with this activity
   List<String> get allLocations {
@@ -216,6 +244,7 @@ class Activity {
     String? notes,
     List<String>? links,
     List<String>? attachments,
+    Map<String, AttachmentMeta>? attachmentMeta,
     double? cost,
     bool? isCompleted,
     String? stayId,
@@ -231,6 +260,15 @@ class Activity {
     bool clearFromStayId = false,
     String? toStayId,
     bool clearToStayId = false,
+    bool? isVisibleToGroup,
+    String? groupId,
+    String? ownerTripId,
+    String? ownerPartyName,
+    List<String>? participantTripIds,
+    bool clearParticipantTripIds = false,
+    List<String>? excludedTripIds,
+    DateTime? promotedAt,
+    bool clearGroupItemFields = false,
     DateTime? lastModifiedAt,
     String? lastModifiedSource,
   }) {
@@ -256,6 +294,7 @@ class Activity {
       notes: notes ?? this.notes,
       links: links ?? this.links,
       attachments: attachments ?? this.attachments,
+      attachmentMeta: attachmentMeta ?? this.attachmentMeta,
       cost: cost ?? this.cost,
       isCompleted: isCompleted ?? this.isCompleted,
       stayId: clearStayId ? null : (stayId ?? this.stayId),
@@ -266,6 +305,18 @@ class Activity {
       transportDirection: transportDirection ?? this.transportDirection,
       fromStayId: clearFromStayId ? null : (fromStayId ?? this.fromStayId),
       toStayId: clearToStayId ? null : (toStayId ?? this.toStayId),
+      isVisibleToGroup: isVisibleToGroup ?? this.isVisibleToGroup,
+      groupId: clearGroupItemFields ? null : (groupId ?? this.groupId),
+      ownerTripId: clearGroupItemFields ? null : (ownerTripId ?? this.ownerTripId),
+      ownerPartyName:
+          clearGroupItemFields ? null : (ownerPartyName ?? this.ownerPartyName),
+      participantTripIds: (clearGroupItemFields || clearParticipantTripIds)
+          ? null
+          : (participantTripIds ?? this.participantTripIds),
+      excludedTripIds: clearGroupItemFields
+          ? const []
+          : (excludedTripIds ?? this.excludedTripIds),
+      promotedAt: clearGroupItemFields ? null : (promotedAt ?? this.promotedAt),
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       lastModifiedSource: lastModifiedSource ?? this.lastModifiedSource,
     );
@@ -288,6 +339,8 @@ class Activity {
       'notes': notes,
       'links': links,
       'attachments': attachments,
+      if (attachmentMeta.isNotEmpty)
+        'attachmentMeta': AttachmentMeta.mapToJson(attachmentMeta),
       'cost': cost,
       'isCompleted': isCompleted,
       if (stayId != null) 'stayId': stayId,
@@ -298,6 +351,13 @@ class Activity {
       if (transportDirection != null) 'transportDirection': transportDirection,
       if (fromStayId != null) 'fromStayId': fromStayId,
       if (toStayId != null) 'toStayId': toStayId,
+      'isVisibleToGroup': isVisibleToGroup,
+      if (groupId != null) 'groupId': groupId,
+      if (ownerTripId != null) 'ownerTripId': ownerTripId,
+      if (ownerPartyName != null) 'ownerPartyName': ownerPartyName,
+      if (participantTripIds != null) 'participantTripIds': participantTripIds,
+      if (excludedTripIds.isNotEmpty) 'excludedTripIds': excludedTripIds,
+      if (promotedAt != null) 'promotedAt': promotedAt!.toIso8601String(),
       if (lastModifiedAt != null) 'lastModifiedAt': lastModifiedAt!.toIso8601String(),
       if (lastModifiedSource != null) 'lastModifiedSource': lastModifiedSource,
     };
@@ -335,6 +395,7 @@ class Activity {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      attachmentMeta: AttachmentMeta.mapFrom(map['attachmentMeta']),
       cost: (map['cost'] as num?)?.toDouble(),
       isCompleted: map['isCompleted'] as bool? ?? false,
       stayId: map['stayId'] as String?,
@@ -345,6 +406,20 @@ class Activity {
       transportDirection: map['transportDirection'] as String?,
       fromStayId: map['fromStayId'] as String?,
       toStayId: map['toStayId'] as String?,
+      isVisibleToGroup: map['isVisibleToGroup'] as bool? ?? true,
+      groupId: map['groupId'] as String?,
+      ownerTripId: map['ownerTripId'] as String?,
+      ownerPartyName: map['ownerPartyName'] as String?,
+      participantTripIds: (map['participantTripIds'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
+      excludedTripIds: (map['excludedTripIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      promotedAt: map['promotedAt'] != null
+          ? DateTime.tryParse(map['promotedAt'].toString())
+          : null,
       lastModifiedAt: map['lastModifiedAt'] != null
           ? DateTime.tryParse(map['lastModifiedAt'].toString())
           : null,

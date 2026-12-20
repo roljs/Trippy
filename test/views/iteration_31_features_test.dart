@@ -114,6 +114,8 @@ void main() {
       // Save activity
       final saveBtn = find.widgetWithText(ElevatedButton, 'Add to Day');
       expect(saveBtn, findsOneWidget);
+      await tester.ensureVisible(saveBtn);
+      await tester.pumpAndSettle();
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
 

@@ -6,10 +6,12 @@ import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/add_activity_sheet.dart';
 import '../common/add_flight_sheet.dart';
 import '../common/modification_source_badge.dart';
+import '../common/participant_lens_bar.dart';
 
 class FlightsView extends ConsumerWidget {
   final VoidCallback? onAddFlight;
@@ -33,7 +35,9 @@ class FlightsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final flightsAsync = ref.watch(activeTripFlightsProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
+    final scopedFlights = ref.watch(lensScopedFlightsProvider);
+    final lens = ref.watch(participantLensProvider);
+    final canEdit = ref.watch(canEditActiveTripProvider) && !lens.isPeek;
     final repo = ref.watch(tripRepositoryProvider);
     final activeTrip = ref.watch(activeTripProvider);
 
@@ -52,8 +56,8 @@ class FlightsView extends ConsumerWidget {
                 ))
           : null,
       body: flightsAsync.when(
-        data: (flights) {
-          if (flights.isEmpty) {
+        data: (_) {
+          if (scopedFlights.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -89,12 +93,14 @@ class FlightsView extends ConsumerWidget {
 
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-            itemCount: flights.length,
+            itemCount: scopedFlights.length,
             itemBuilder: (context, index) {
-              final flight = flights[index];
+              final scoped = scopedFlights[index];
+              final flight = scoped.item;
               return _FlightCard(
                 flight: flight,
-                canEdit: canEdit,
+                scoped: scoped,
+                canEdit: scoped.isEditable,
                 onTap: () {
                   if (onFlightTap != null) {
                     onFlightTap!(flight);
@@ -126,7 +132,11 @@ class FlightsView extends ConsumerWidget {
                     ),
                   );
                   if (confirm == true) {
-                    await repo.deleteFlight(activeTrip.id, flight.id);
+                    if (flight.isGroupItem && flight.groupId != null) {
+                      await repo.deleteGroupFlight(flight.groupId!, flight.id);
+                    } else {
+                      await repo.deleteFlight(activeTrip.id, flight.id);
+                    }
                   }
                 },
               );
@@ -142,12 +152,14 @@ class FlightsView extends ConsumerWidget {
 
 class _FlightCard extends ConsumerWidget {
   final Flight flight;
+  final ScopedItem<Flight>? scoped;
   final bool canEdit;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
 
   const _FlightCard({
     required this.flight,
+    this.scoped,
     this.canEdit = true,
     this.onTap,
     this.onDelete,
@@ -155,16 +167,28 @@ class _FlightCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final showParty = scoped != null && (scoped!.isGroupItem || !scoped!.isOwnParty);
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: canEdit ? onTap : null,
+        onTap: (canEdit || flight.isGroupItem) ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.all(16.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (showParty) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: PartyAttributionBadge(
+                    key: ValueKey('flight_party_badge_${flight.id}'),
+                    label: scoped!.partyName,
+                    color: scoped!.color,
+                    isGroupItem: scoped!.isGroupItem,
+                  ),
+                ),
+              ],
               // Airline & Flight Number & Badges Row
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
