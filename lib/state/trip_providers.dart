@@ -73,18 +73,14 @@ final effectiveActiveTripIdProvider = Provider<String?>((ref) {
     return explicitTripId;
   }
 
-  final tripsAsync = ref.watch(userTripsProvider);
-  return tripsAsync.when(
-    data: (trips) {
-      if (trips.isEmpty) return null;
-      if (explicitTripId != null && trips.any((t) => t.id == explicitTripId)) {
-        return explicitTripId;
-      }
-      return trips.first.id;
-    },
-    loading: () => null,
-    error: (_, _) => null,
-  );
+  // Use the last known trips during reloads/transient errors so the active
+  // trip never flips to null (which caused a blank/planner flicker loop).
+  final trips = ref.watch(userTripsProvider).value;
+  if (trips == null || trips.isEmpty) return null;
+  if (explicitTripId != null && trips.any((t) => t.id == explicitTripId)) {
+    return explicitTripId;
+  }
+  return trips.first.id;
 });
 
 // Itinerary View Mode: Full View vs Compact View vs Map View vs Calendar View
@@ -151,18 +147,13 @@ final activeTripProvider = Provider<Trip?>((ref) {
   final tripId = ref.watch(effectiveActiveTripIdProvider);
   if (tripId == null) return null;
 
-  final tripsAsync = ref.watch(userTripsProvider);
-  return tripsAsync.when(
-    data: (trips) {
-      try {
-        return trips.firstWhere((t) => t.id == tripId);
-      } catch (_) {
-        return null;
-      }
-    },
-    loading: () => null,
-    error: (_, _) => null,
-  );
+  // Keep last known value during reloads/transient errors (see above).
+  final trips = ref.watch(userTripsProvider).value;
+  if (trips == null) return null;
+  for (final t in trips) {
+    if (t.id == tripId) return t;
+  }
+  return null;
 });
 
 // Active User's Role in Selected Trip

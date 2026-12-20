@@ -23,6 +23,7 @@ class CalendarItineraryView extends StatefulWidget {
   final ValueChanged<Flight>? onFlightTap;
   final ValueChanged<DateTime>? onDayTap;
   final void Function(DateTime checkIn, DateTime checkOut)? onAddStayForDates;
+  final Set<String> expandedGroupDateKeys;
 
   const CalendarItineraryView({
     super.key,
@@ -35,6 +36,7 @@ class CalendarItineraryView extends StatefulWidget {
     this.onFlightTap,
     this.onDayTap,
     this.onAddStayForDates,
+    this.expandedGroupDateKeys = const {},
   });
 
   @override
@@ -689,6 +691,8 @@ class _CalendarItineraryViewState extends State<CalendarItineraryView> {
     // Night stay bridging this day to next day
     final nightStay = _resolveNightStayForDate(date);
     final Color bgColor = _resolveDayBackgroundColor(date, nightStay);
+    final bool isExpandedGroupDate =
+        widget.expandedGroupDateKeys.contains(Trip.dateToKey(date));
 
     final partitioned = _partitionDayLocations(
       effectiveLocations: effectiveLocations,
@@ -703,10 +707,16 @@ class _CalendarItineraryViewState extends State<CalendarItineraryView> {
         decoration: BoxDecoration(
           color: isToday
               ? Color.lerp(bgColor, AppColors.primaryContainer, 0.45)!
-              : bgColor,
+              : (isExpandedGroupDate
+                  ? Color.lerp(bgColor, AppColors.primaryContainer, 0.22)!
+                  : bgColor),
           border: Border.all(
-            color: isToday ? AppColors.primary : const Color(0xFFCBD5E1),
-            width: isToday ? 1.8 : 0.6,
+            color: isToday
+                ? AppColors.primary
+                : (isExpandedGroupDate
+                    ? AppColors.primary.withValues(alpha: 0.5)
+                    : const Color(0xFFCBD5E1)),
+            width: isToday ? 1.8 : (isExpandedGroupDate ? 1.2 : 0.6),
           ),
           boxShadow: isToday
               ? [
@@ -721,6 +731,27 @@ class _CalendarItineraryViewState extends State<CalendarItineraryView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (isExpandedGroupDate)
+              Align(
+                alignment: Alignment.topLeft,
+                child: Container(
+                  key: ValueKey('calendar_group_day_badge_${Trip.dateToKey(date)}'),
+                  margin: const EdgeInsets.only(bottom: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'GROUP',
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
             // 1. Day Header: Date Number + Day of Week + "Day X" pill + Day Planner shortcut
             Row(
               children: [

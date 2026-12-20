@@ -8,11 +8,26 @@ class MockTripRepository implements TripRepository {
   final Map<String, List<Activity>> _activities = {};
   final Map<String, List<Flight>> _flights = {};
 
+  // Group Trips state
+  final Map<String, TripGroup> _groups = {};
+  final Map<String, GroupInvitePreview> _groupInvites = {};
+  final Map<String, List<Activity>> _groupActivities = {};
+  final Map<String, List<Stay>> _groupStays = {};
+  final Map<String, List<Flight>> _groupFlights = {};
+  // Key: "$groupId|${itemType.collectionName}|$itemId" -> Map<partyTripId, GroupPartyDetails>
+  final Map<String, Map<String, GroupPartyDetails>> _groupPartyDetails = {};
+
   final StreamController<List<Trip>> _tripsController =
       StreamController<List<Trip>>.broadcast();
   final Map<String, StreamController<List<Stay>>> _staysControllers = {};
   final Map<String, StreamController<List<Activity>>> _activitiesControllers = {};
   final Map<String, StreamController<List<Flight>>> _flightsControllers = {};
+  final Map<String, StreamController<TripGroup?>> _groupControllers = {};
+  final Map<String, StreamController<List<Activity>>> _groupActivitiesControllers = {};
+  final Map<String, StreamController<List<Stay>>> _groupStaysControllers = {};
+  final Map<String, StreamController<List<Flight>>> _groupFlightsControllers = {};
+  final Map<String, StreamController<List<GroupPartyDetails>>>
+      _groupPartyDetailsControllers = {};
 
   MockTripRepository() {
     _seedInitialData();
@@ -659,7 +674,36 @@ class MockTripRepository implements TripRepository {
     if (idx != -1) {
       _trips[idx] = stamped;
       _tripsController.add(List.unmodifiable(_trips));
+      if (stamped.isInGroup) {
+        _syncTripMembersToGroup(stamped);
+      }
     }
+  }
+
+  void _syncTripMembersToGroup(Trip trip) {
+    final groupId = trip.groupId;
+    if (groupId == null) return;
+    final group = _groups[groupId];
+    if (group == null) return;
+    final existingParty = group.partyTrips[trip.id];
+    if (existingParty == null) return;
+    final newMembers = <String>{trip.ownerId, ...trip.members.keys}.toList();
+    final updatedParty = existingParty.copyWith(memberIds: newMembers);
+    final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
+      ..[trip.id] = updatedParty;
+    final allMemberIds = <String>{group.createdByUserId};
+    for (final p in updatedParties.values) {
+      allMemberIds.addAll(p.memberIds);
+    }
+    final updatedGroup = group.copyWith(
+      partyTrips: updatedParties,
+      memberUserIds: allMemberIds.toList(),
+      updatedAt: DateTime.now(),
+    );
+    _groups[groupId] = updatedGroup;
+    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
+        updatedGroup.toInvitePreview();
+    _getGroupController(groupId).add(updatedGroup);
   }
 
   @override
@@ -964,6 +1008,817 @@ class MockTripRepository implements TripRepository {
       if (actList.length != beforeCount) {
         _getActivitiesController(tripId).add(List.unmodifiable(actList));
       }
+    }
+  }
+
+  // --- Group Trips Implementation ---
+
+  StreamController<TripGroup?> _getGroupController(String groupId) {
+    return _groupControllers.putIfAbsent(
+      groupId,
+      () => StreamController<TripGroup?>.broadcast(),
+    );
+  }
+
+  StreamController<List<Activity>> _getGroupActivitiesController(String groupId) {
+    return _groupActivitiesControllers.putIfAbsent(
+      groupId,
+      () => StreamController<List<Activity>>.broadcast(),
+    );
+  }
+
+  StreamController<List<Stay>> _getGroupStaysController(String groupId) {
+    return _groupStaysControllers.putIfAbsent(
+      groupId,
+      () => StreamController<List<Stay>>.broadcast(),
+    );
+  }
+
+  StreamController<List<Flight>> _getGroupFlightsController(String groupId) {
+    return _groupFlightsControllers.putIfAbsent(
+      groupId,
+      () => StreamController<List<Flight>>.broadcast(),
+    );
+  }
+
+  String _detailsKey(String groupId, GroupItemType itemType, String itemId) =>
+      '$groupId|${itemType.collectionName}|$itemId';
+
+  StreamController<List<GroupPartyDetails>> _getPartyDetailsController(
+    String key,
+  ) {
+    return _groupPartyDetailsControllers.putIfAbsent(
+      key,
+      () => StreamController<List<GroupPartyDetails>>.broadcast(),
+    );
+  }
+
+  @override
+  Stream<TripGroup?> watchTripGroup(String groupId) {
+    final ctrl = _getGroupController(groupId);
+    Future.microtask(() => ctrl.add(_groups[groupId]));
+    return ctrl.stream;
+  }
+
+  @override
+  Future<TripGroup?> getTripGroup(String groupId) async => _groups[groupId];
+
+  @override
+  Future<GroupInvitePreview?> getGroupInviteByCode(String inviteCode) async {
+    final clean = inviteCode.trim().toUpperCase();
+    if (clean.isEmpty) return null;
+    return _groupInvites[clean];
+  }
+
+  @override
+  Future<TripGroup> createTripGroup({
+    required TripGroup group,
+    required Trip initialPartyTrip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  }) async {
+    final now = DateTime.now();
+    final partyMembers = <String>{
+      initialPartyTrip.ownerId,
+      ...initialPartyTrip.members.keys,
+    }.toList();
+    final summary = GroupPartySummary(
+      tripId: initialPartyTrip.id,
+      displayName: partyDisplayName.trim().isEmpty ? 'Host' : partyDisplayName.trim(),
+      colorHex: partyColorHex,
+      memberIds: partyMembers,
+      defaultVisibility: defaultVisibility,
+      joinedAt: now,
+    );
+    final updatedGroup = group.copyWith(
+      inviteCode: group.inviteCode.trim().toUpperCase(),
+      memberUserIds: <String>{group.createdByUserId, ...partyMembers}.toList(),
+      partyTrips: {initialPartyTrip.id: summary},
+      updatedAt: now,
+    );
+
+    _groups[updatedGroup.id] = updatedGroup;
+    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
+        updatedGroup.toInvitePreview();
+
+    final linkedTrip = initialPartyTrip.copyWith(
+      groupId: updatedGroup.id,
+      groupPartyName: summary.displayName,
+      groupPartyColor: summary.colorHex,
+      groupDefaultVisibility: defaultVisibility,
+      groupMemberUserIds: updatedGroup.memberUserIds,
+      updatedAt: now,
+    );
+    await createTrip(linkedTrip);
+    _getGroupController(updatedGroup.id).add(updatedGroup);
+    return updatedGroup;
+  }
+
+  @override
+  Future<TripGroup?> joinTripGroup({
+    required String inviteCode,
+    required Trip partyTrip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  }) async {
+    final clean = inviteCode.trim().toUpperCase();
+    final preview = _groupInvites[clean];
+    TripGroup? existing = preview != null ? _groups[preview.groupId] : null;
+    existing ??= _groups.values.cast<TripGroup?>().firstWhere(
+          (g) => g != null && g.inviteCode.toUpperCase() == clean,
+          orElse: () => null,
+        );
+    if (existing == null) return null;
+
+    final now = DateTime.now();
+    final partyMembers = <String>{
+      partyTrip.ownerId,
+      ...partyTrip.members.keys,
+    }.toList();
+    final summary = GroupPartySummary(
+      tripId: partyTrip.id,
+      displayName:
+          partyDisplayName.trim().isEmpty ? 'Traveler' : partyDisplayName.trim(),
+      colorHex: partyColorHex,
+      memberIds: partyMembers,
+      defaultVisibility: defaultVisibility,
+      joinedAt: now,
+    );
+
+    final updatedParties = Map<String, GroupPartySummary>.from(existing.partyTrips)
+      ..[partyTrip.id] = summary;
+    final allUserIds = <String>{
+      existing.createdByUserId,
+      ...existing.memberUserIds,
+      ...partyMembers,
+    }.toList();
+
+    final updatedGroup = existing.copyWith(
+      partyTrips: updatedParties,
+      memberUserIds: allUserIds,
+      updatedAt: now,
+    );
+
+    _groups[updatedGroup.id] = updatedGroup;
+    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
+        updatedGroup.toInvitePreview();
+
+    // Update joining trip and sync groupMemberUserIds across linked trips
+    final linkedTrip = partyTrip.copyWith(
+      groupId: updatedGroup.id,
+      groupPartyName: summary.displayName,
+      groupPartyColor: summary.colorHex,
+      groupDefaultVisibility: defaultVisibility,
+      groupMemberUserIds: allUserIds,
+      updatedAt: now,
+    );
+    await createTrip(linkedTrip);
+
+    for (int i = 0; i < _trips.length; i++) {
+      if (_trips[i].groupId == updatedGroup.id) {
+        _trips[i] = _trips[i].copyWith(groupMemberUserIds: allUserIds);
+      }
+    }
+    _tripsController.add(List.unmodifiable(_trips));
+    _getGroupController(updatedGroup.id).add(updatedGroup);
+    return updatedGroup;
+  }
+
+  @override
+  Future<void> updatePartyGroupSettings({
+    required String groupId,
+    required String tripId,
+    String? displayName,
+    String? colorHex,
+    GroupVisibilityDefault? defaultVisibility,
+  }) async {
+    final group = _groups[groupId];
+    if (group == null) return;
+    final party = group.partyTrips[tripId];
+    if (party == null) return;
+
+    final now = DateTime.now();
+    final updatedParty = party.copyWith(
+      displayName: displayName ?? party.displayName,
+      colorHex: colorHex ?? party.colorHex,
+      defaultVisibility: defaultVisibility ?? party.defaultVisibility,
+    );
+    final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
+      ..[tripId] = updatedParty;
+    final updatedGroup = group.copyWith(
+      partyTrips: updatedParties,
+      updatedAt: now,
+    );
+    _groups[groupId] = updatedGroup;
+    _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
+        updatedGroup.toInvitePreview();
+    _getGroupController(groupId).add(updatedGroup);
+
+    final idx = _trips.indexWhere((t) => t.id == tripId);
+    if (idx != -1) {
+      _trips[idx] = _trips[idx].copyWith(
+        groupPartyName: updatedParty.displayName,
+        groupPartyColor: updatedParty.colorHex,
+        groupDefaultVisibility: updatedParty.defaultVisibility,
+        updatedAt: now,
+      );
+      _tripsController.add(List.unmodifiable(_trips));
+    }
+  }
+
+  @override
+  Future<List<OwnedGroupItemRef>> getOwnedGroupItems(
+    String groupId,
+    String partyTripId,
+  ) async {
+    final refs = <OwnedGroupItemRef>[];
+    for (final a in _groupActivities[groupId] ?? const <Activity>[]) {
+      if (a.ownerTripId == partyTripId) {
+        refs.add(OwnedGroupItemRef(
+          itemType: GroupItemType.activity,
+          itemId: a.id,
+          title: a.title,
+        ));
+      }
+    }
+    for (final s in _groupStays[groupId] ?? const <Stay>[]) {
+      if (s.ownerTripId == partyTripId) {
+        refs.add(OwnedGroupItemRef(
+          itemType: GroupItemType.stay,
+          itemId: s.id,
+          title: s.name,
+        ));
+      }
+    }
+    for (final f in _groupFlights[groupId] ?? const <Flight>[]) {
+      if (f.ownerTripId == partyTripId) {
+        refs.add(OwnedGroupItemRef(
+          itemType: GroupItemType.flight,
+          itemId: f.id,
+          title: '${f.airline} ${f.flightNumber}'.trim(),
+        ));
+      }
+    }
+    return refs;
+  }
+
+  @override
+  Future<void> leaveTripGroup({
+    required String groupId,
+    required String tripId,
+  }) async {
+    final owned = await getOwnedGroupItems(groupId, tripId);
+    if (owned.isNotEmpty) {
+      throw StateError(
+        'Cannot leave group while owning ${owned.length} Group Item(s). Transfer or downgrade them first.',
+      );
+    }
+
+    final group = _groups[groupId];
+    if (group != null) {
+      final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
+        ..remove(tripId);
+      final remainingUserIds = <String>{group.createdByUserId};
+      for (final p in updatedParties.values) {
+        remainingUserIds.addAll(p.memberIds);
+      }
+      final updatedGroup = group.copyWith(
+        partyTrips: updatedParties,
+        memberUserIds: remainingUserIds.toList(),
+        updatedAt: DateTime.now(),
+      );
+      _groups[groupId] = updatedGroup;
+      _groupInvites[updatedGroup.inviteCode.toUpperCase()] =
+          updatedGroup.toInvitePreview();
+      _getGroupController(groupId).add(updatedGroup);
+    }
+
+    final idx = _trips.indexWhere((t) => t.id == tripId);
+    if (idx != -1) {
+      _trips[idx] = _trips[idx].copyWith(clearGroup: true, updatedAt: DateTime.now());
+      _tripsController.add(List.unmodifiable(_trips));
+    }
+  }
+
+  @override
+  Stream<List<Activity>> watchPeerVisibleActivities(String tripId) =>
+      watchActivities(tripId)
+          .map((items) => items.where((a) => a.isVisibleToGroup).toList());
+
+  @override
+  Stream<List<Stay>> watchPeerVisibleStays(String tripId) =>
+      watchStays(tripId)
+          .map((items) => items.where((s) => s.isVisibleToGroup).toList());
+
+  @override
+  Stream<List<Flight>> watchPeerVisibleFlights(String tripId) =>
+      watchFlights(tripId)
+          .map((items) => items.where((f) => f.isVisibleToGroup).toList());
+
+  @override
+  Future<List<Activity>> getPeerVisibleActivities(String tripId) async =>
+      (await getActivities(tripId)).where((a) => a.isVisibleToGroup).toList();
+
+  @override
+  Future<List<Stay>> getPeerVisibleStays(String tripId) async =>
+      (await getStays(tripId)).where((s) => s.isVisibleToGroup).toList();
+
+  @override
+  Future<List<Flight>> getPeerVisibleFlights(String tripId) async =>
+      (await getFlights(tripId)).where((f) => f.isVisibleToGroup).toList();
+
+  @override
+  Stream<List<Activity>> watchGroupActivities(String groupId) {
+    final ctrl = _getGroupActivitiesController(groupId);
+    Future.microtask(
+      () => ctrl.add(List.unmodifiable(_groupActivities[groupId] ?? const [])),
+    );
+    return ctrl.stream;
+  }
+
+  @override
+  Future<List<Activity>> getGroupActivities(String groupId) async =>
+      List.unmodifiable(_groupActivities[groupId] ?? const []);
+
+  @override
+  Stream<List<Stay>> watchGroupStays(String groupId) {
+    final ctrl = _getGroupStaysController(groupId);
+    Future.microtask(
+      () => ctrl.add(List.unmodifiable(_groupStays[groupId] ?? const [])),
+    );
+    return ctrl.stream;
+  }
+
+  @override
+  Future<List<Stay>> getGroupStays(String groupId) async =>
+      List.unmodifiable(_groupStays[groupId] ?? const []);
+
+  @override
+  Stream<List<Flight>> watchGroupFlights(String groupId) {
+    final ctrl = _getGroupFlightsController(groupId);
+    Future.microtask(
+      () => ctrl.add(List.unmodifiable(_groupFlights[groupId] ?? const [])),
+    );
+    return ctrl.stream;
+  }
+
+  @override
+  Future<List<Flight>> getGroupFlights(String groupId) async =>
+      List.unmodifiable(_groupFlights[groupId] ?? const []);
+
+  @override
+  Future<Activity> upgradeActivityToGroup({
+    required String groupId,
+    required Activity activity,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  }) async {
+    final now = DateTime.now();
+    final promoted = activity.copyWith(
+      isVisibleToGroup: true,
+      groupId: groupId,
+      ownerTripId: activity.tripId,
+      ownerPartyName: ownerPartyName,
+      participantTripIds: participantTripIds,
+      excludedTripIds: const [],
+      promotedAt: now,
+      lastModifiedAt: now,
+      lastModifiedSource: 'ui',
+    );
+    // Remove personal copy without unlinking stay/flight
+    final personal = _activities[activity.tripId];
+    if (personal != null) {
+      personal.removeWhere((a) => a.id == activity.id);
+      _getActivitiesController(activity.tripId).add(List.unmodifiable(personal));
+    }
+    final groupList = _groupActivities.putIfAbsent(groupId, () => []);
+    groupList.removeWhere((a) => a.id == promoted.id);
+    groupList.add(promoted);
+    _getGroupActivitiesController(groupId).add(List.unmodifiable(groupList));
+    return promoted;
+  }
+
+  @override
+  Future<Stay> upgradeStayToGroup({
+    required String groupId,
+    required Stay stay,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  }) async {
+    final now = DateTime.now();
+    // Linked check-in/out activities stay personal by design!
+    final promoted = stay.copyWith(
+      isVisibleToGroup: true,
+      groupId: groupId,
+      ownerTripId: stay.tripId,
+      ownerPartyName: ownerPartyName,
+      participantTripIds: participantTripIds,
+      excludedTripIds: const [],
+      promotedAt: now,
+      lastModifiedAt: now,
+      lastModifiedSource: 'ui',
+    );
+    final personal = _stays[stay.tripId];
+    if (personal != null) {
+      personal.removeWhere((s) => s.id == stay.id);
+      _getStaysController(stay.tripId).add(List.unmodifiable(personal));
+    }
+    final groupList = _groupStays.putIfAbsent(groupId, () => []);
+    groupList.removeWhere((s) => s.id == promoted.id);
+    groupList.add(promoted);
+    _getGroupStaysController(groupId).add(List.unmodifiable(groupList));
+    return promoted;
+  }
+
+  @override
+  Future<Flight> upgradeFlightToGroup({
+    required String groupId,
+    required Flight flight,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  }) async {
+    final now = DateTime.now();
+    // Linked airport transfers stay personal by design!
+    final promoted = flight.copyWith(
+      isVisibleToGroup: true,
+      groupId: groupId,
+      ownerTripId: flight.tripId,
+      ownerPartyName: ownerPartyName,
+      participantTripIds: participantTripIds,
+      excludedTripIds: const [],
+      promotedAt: now,
+      lastModifiedAt: now,
+      lastModifiedSource: 'ui',
+    );
+    final personal = _flights[flight.tripId];
+    if (personal != null) {
+      personal.removeWhere((f) => f.id == flight.id);
+      _getFlightsController(flight.tripId).add(List.unmodifiable(personal));
+    }
+    final groupList = _groupFlights.putIfAbsent(groupId, () => []);
+    groupList.removeWhere((f) => f.id == promoted.id);
+    groupList.add(promoted);
+    _getGroupFlightsController(groupId).add(List.unmodifiable(groupList));
+    return promoted;
+  }
+
+  @override
+  Future<void> updateGroupActivity(Activity activity) async {
+    final groupId = activity.groupId;
+    if (groupId == null) return;
+    final list = _groupActivities.putIfAbsent(groupId, () => []);
+    final stamped = activity.copyWith(
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: activity.lastModifiedSource ?? 'ui',
+    );
+    final idx = list.indexWhere((a) => a.id == stamped.id);
+    if (idx != -1) {
+      list[idx] = stamped;
+    } else {
+      list.add(stamped);
+    }
+    _getGroupActivitiesController(groupId).add(List.unmodifiable(list));
+  }
+
+  @override
+  Future<void> deleteGroupActivity(String groupId, String activityId) async {
+    final list = _groupActivities[groupId];
+    if (list != null) {
+      list.removeWhere((a) => a.id == activityId);
+      _getGroupActivitiesController(groupId).add(List.unmodifiable(list));
+    }
+    _groupPartyDetails.remove(_detailsKey(groupId, GroupItemType.activity, activityId));
+  }
+
+  @override
+  Future<void> updateGroupStay(Stay stay) async {
+    final groupId = stay.groupId;
+    if (groupId == null) return;
+    final list = _groupStays.putIfAbsent(groupId, () => []);
+    final stamped = stay.copyWith(
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: stay.lastModifiedSource ?? 'ui',
+    );
+    final idx = list.indexWhere((s) => s.id == stamped.id);
+    if (idx != -1) {
+      list[idx] = stamped;
+    } else {
+      list.add(stamped);
+    }
+    _getGroupStaysController(groupId).add(List.unmodifiable(list));
+  }
+
+  @override
+  Future<void> deleteGroupStay(String groupId, String stayId) async {
+    final list = _groupStays[groupId];
+    if (list != null) {
+      list.removeWhere((s) => s.id == stayId);
+      _getGroupStaysController(groupId).add(List.unmodifiable(list));
+    }
+    _groupPartyDetails.remove(_detailsKey(groupId, GroupItemType.stay, stayId));
+  }
+
+  @override
+  Future<void> updateGroupFlight(Flight flight) async {
+    final groupId = flight.groupId;
+    if (groupId == null) return;
+    final list = _groupFlights.putIfAbsent(groupId, () => []);
+    final stamped = flight.copyWith(
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: flight.lastModifiedSource ?? 'ui',
+    );
+    final idx = list.indexWhere((f) => f.id == stamped.id);
+    if (idx != -1) {
+      list[idx] = stamped;
+    } else {
+      list.add(stamped);
+    }
+    _getGroupFlightsController(groupId).add(List.unmodifiable(list));
+  }
+
+  @override
+  Future<void> deleteGroupFlight(String groupId, String flightId) async {
+    final list = _groupFlights[groupId];
+    if (list != null) {
+      list.removeWhere((f) => f.id == flightId);
+      _getGroupFlightsController(groupId).add(List.unmodifiable(list));
+    }
+    _groupPartyDetails.remove(_detailsKey(groupId, GroupItemType.flight, flightId));
+  }
+
+  @override
+  Future<Activity> downgradeGroupActivity({
+    required String groupId,
+    required Activity groupActivity,
+    required String targetTripId,
+  }) async {
+    final demoted = groupActivity.copyWith(
+      tripId: targetTripId,
+      isVisibleToGroup: true,
+      clearGroupItemFields: true,
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: 'ui',
+    );
+    await deleteGroupActivity(groupId, groupActivity.id);
+    await addActivity(demoted);
+    return demoted;
+  }
+
+  @override
+  Future<Stay> downgradeGroupStay({
+    required String groupId,
+    required Stay groupStay,
+    required String targetTripId,
+  }) async {
+    final demoted = groupStay.copyWith(
+      tripId: targetTripId,
+      isVisibleToGroup: true,
+      clearGroupItemFields: true,
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: 'ui',
+    );
+    await deleteGroupStay(groupId, groupStay.id);
+    await addStay(demoted);
+    // Safely unlink external parties' personal activities referencing this stay
+    for (final entry in _activities.entries) {
+      if (entry.key == targetTripId) continue;
+      bool changed = false;
+      for (int i = 0; i < entry.value.length; i++) {
+        final a = entry.value[i];
+        if (a.stayId == groupStay.id) {
+          entry.value[i] = a.copyWith(
+            clearStayId: true,
+            location: a.location ?? groupStay.address ?? groupStay.name,
+          );
+          changed = true;
+        }
+      }
+      if (changed) {
+        _getActivitiesController(entry.key).add(List.unmodifiable(entry.value));
+      }
+    }
+    return demoted;
+  }
+
+  @override
+  Future<Flight> downgradeGroupFlight({
+    required String groupId,
+    required Flight groupFlight,
+    required String targetTripId,
+  }) async {
+    final demoted = groupFlight.copyWith(
+      tripId: targetTripId,
+      isVisibleToGroup: true,
+      clearGroupItemFields: true,
+      lastModifiedAt: DateTime.now(),
+      lastModifiedSource: 'ui',
+    );
+    await deleteGroupFlight(groupId, groupFlight.id);
+    await addFlight(demoted);
+    // Safely unlink external parties' personal transfers referencing this flight
+    for (final entry in _activities.entries) {
+      if (entry.key == targetTripId) continue;
+      bool changed = false;
+      for (int i = 0; i < entry.value.length; i++) {
+        final a = entry.value[i];
+        if (a.flightId == groupFlight.id) {
+          entry.value[i] = a.copyWith(clearFlightId: true);
+          changed = true;
+        }
+      }
+      if (changed) {
+        _getActivitiesController(entry.key).add(List.unmodifiable(entry.value));
+      }
+    }
+    return demoted;
+  }
+
+  @override
+  Future<void> transferGroupItemOwnership({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String newOwnerTripId,
+    required String newOwnerPartyName,
+  }) async {
+    switch (itemType) {
+      case GroupItemType.activity:
+        final list = _groupActivities[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((a) => a.id == itemId);
+        if (idx != -1) {
+          list[idx] = list[idx].copyWith(
+            tripId: newOwnerTripId,
+            ownerTripId: newOwnerTripId,
+            ownerPartyName: newOwnerPartyName,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupActivitiesController(groupId).add(List.unmodifiable(list));
+        }
+      case GroupItemType.stay:
+        final list = _groupStays[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((s) => s.id == itemId);
+        if (idx != -1) {
+          list[idx] = list[idx].copyWith(
+            tripId: newOwnerTripId,
+            ownerTripId: newOwnerTripId,
+            ownerPartyName: newOwnerPartyName,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupStaysController(groupId).add(List.unmodifiable(list));
+        }
+      case GroupItemType.flight:
+        final list = _groupFlights[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((f) => f.id == itemId);
+        if (idx != -1) {
+          list[idx] = list[idx].copyWith(
+            tripId: newOwnerTripId,
+            ownerTripId: newOwnerTripId,
+            ownerPartyName: newOwnerPartyName,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupFlightsController(groupId).add(List.unmodifiable(list));
+        }
+    }
+  }
+
+  @override
+  Future<void> setGroupItemParticipation({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+    required bool isParticipating,
+  }) async {
+    switch (itemType) {
+      case GroupItemType.activity:
+        final list = _groupActivities[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((a) => a.id == itemId);
+        if (idx != -1) {
+          final excluded = List<String>.from(list[idx].excludedTripIds);
+          if (isParticipating) {
+            excluded.remove(partyTripId);
+          } else if (!excluded.contains(partyTripId)) {
+            excluded.add(partyTripId);
+          }
+          list[idx] = list[idx].copyWith(
+            excludedTripIds: excluded,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupActivitiesController(groupId).add(List.unmodifiable(list));
+        }
+      case GroupItemType.stay:
+        final list = _groupStays[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((s) => s.id == itemId);
+        if (idx != -1) {
+          final excluded = List<String>.from(list[idx].excludedTripIds);
+          if (isParticipating) {
+            excluded.remove(partyTripId);
+          } else if (!excluded.contains(partyTripId)) {
+            excluded.add(partyTripId);
+          }
+          list[idx] = list[idx].copyWith(
+            excludedTripIds: excluded,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupStaysController(groupId).add(List.unmodifiable(list));
+        }
+      case GroupItemType.flight:
+        final list = _groupFlights[groupId];
+        if (list == null) return;
+        final idx = list.indexWhere((f) => f.id == itemId);
+        if (idx != -1) {
+          final excluded = List<String>.from(list[idx].excludedTripIds);
+          if (isParticipating) {
+            excluded.remove(partyTripId);
+          } else if (!excluded.contains(partyTripId)) {
+            excluded.add(partyTripId);
+          }
+          list[idx] = list[idx].copyWith(
+            excludedTripIds: excluded,
+            lastModifiedAt: DateTime.now(),
+          );
+          _getGroupFlightsController(groupId).add(List.unmodifiable(list));
+        }
+    }
+  }
+
+  @override
+  Stream<GroupPartyDetails?> watchMyGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+  }) {
+    final key = _detailsKey(groupId, itemType, itemId);
+    final ctrl = _getPartyDetailsController(key);
+    Future.microtask(
+      () => ctrl.add(List.unmodifiable(_groupPartyDetails[key]?.values ?? const [])),
+    );
+    return ctrl.stream.map((all) {
+      for (final d in all) {
+        if (d.partyTripId == partyTripId) return d;
+      }
+      return null;
+    });
+  }
+
+  @override
+  Stream<List<GroupPartyDetails>> watchSharedGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+  }) {
+    final key = _detailsKey(groupId, itemType, itemId);
+    final ctrl = _getPartyDetailsController(key);
+    Future.microtask(
+      () => ctrl.add(List.unmodifiable(_groupPartyDetails[key]?.values ?? const [])),
+    );
+    return ctrl.stream
+        .map((all) => all.where((d) => d.isSharedWithGroup).toList());
+  }
+
+  @override
+  Future<List<GroupPartyDetails>> getAccessibleGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String myPartyTripId,
+  }) async {
+    final key = _detailsKey(groupId, itemType, itemId);
+    final map = _groupPartyDetails[key];
+    if (map == null) return const [];
+    return map.values
+        .where((d) => d.partyTripId == myPartyTripId || d.isSharedWithGroup)
+        .toList();
+  }
+
+  @override
+  Future<void> saveGroupPartyDetails(GroupPartyDetails details) async {
+    final key = _detailsKey(details.groupId, details.itemType, details.itemId);
+    final map = _groupPartyDetails.putIfAbsent(key, () => {});
+    map[details.partyTripId] = details.copyWith(updatedAt: DateTime.now());
+    _getPartyDetailsController(key).add(List.unmodifiable(map.values));
+  }
+
+  @override
+  Future<void> deleteGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+  }) async {
+    final key = _detailsKey(groupId, itemType, itemId);
+    final map = _groupPartyDetails[key];
+    if (map != null) {
+      map.remove(partyTripId);
+      _getPartyDetailsController(key).add(List.unmodifiable(map.values));
     }
   }
 }

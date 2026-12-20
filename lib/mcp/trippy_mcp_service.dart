@@ -121,11 +121,14 @@ class TrippyMcpService {
 
   final FirestoreRestClient _firestore;
 
-  // In-memory / local storage backing for trips
+  // In-memory / local storage backing for trips and group items
   final Map<String, Trip> _trips = {};
   final Map<String, List<Stay>> _stays = {};
   final Map<String, List<Activity>> _activities = {};
   final Map<String, List<Flight>> _flights = {};
+  final Map<String, List<Stay>> _groupStays = {};
+  final Map<String, List<Activity>> _groupActivities = {};
+  final Map<String, List<Flight>> _groupFlights = {};
 
   TripBundle? _pristineSampleBundle;
   String _sampleTripId = 'trip_sample_pnw';
@@ -253,6 +256,9 @@ class TrippyMcpService {
     _stays.clear();
     _activities.clear();
     _flights.clear();
+    _groupStays.clear();
+    _groupActivities.clear();
+    _groupFlights.clear();
 
     if (_pristineSampleBundle != null) {
       _importBundle(_pristineSampleBundle!);
@@ -302,6 +308,9 @@ class TrippyMcpService {
       _stays.clear();
       _activities.clear();
       _flights.clear();
+      _groupStays.clear();
+      _groupActivities.clear();
+      _groupFlights.clear();
     } else {
       // Revert to sample unauthenticated mode
       _isAuthenticated = false;
@@ -345,6 +354,69 @@ class TrippyMcpService {
   }
 
   void importBundle(TripBundle bundle) => _importBundle(bundle);
+
+  /// Seeds in-memory Group Trip items (primarily for testing or offline fixtures).
+  void seedGroupItems({
+    required String groupId,
+    List<Activity> activities = const [],
+    List<Stay> stays = const [],
+    List<Flight> flights = const [],
+  }) {
+    _groupActivities[groupId] = List.from(activities);
+    _groupStays[groupId] = List.from(stays);
+    _groupFlights[groupId] = List.from(flights);
+  }
+
+  Future<void> _syncGroupItemsIfNeeded(Trip trip, {bool force = false}) async {
+    if (!trip.isInGroup || !_isAuthenticated) return;
+    final groupId = trip.groupId!;
+    try {
+      if (force || !_groupActivities.containsKey(groupId)) {
+        final remote = await _firestore.getGroupActivities(groupId);
+        if (remote != null) _groupActivities[groupId] = remote;
+      }
+      if (force || !_groupStays.containsKey(groupId)) {
+        final remote = await _firestore.getGroupStays(groupId);
+        if (remote != null) _groupStays[groupId] = remote;
+      }
+      if (force || !_groupFlights.containsKey(groupId)) {
+        final remote = await _firestore.getGroupFlights(groupId);
+        if (remote != null) _groupFlights[groupId] = remote;
+      }
+    } catch (e) {
+      stderr.writeln('Firestore group sync failed for $groupId: $e');
+    }
+  }
+
+  Map<String, dynamic> _annotateItemMap(
+    Map<String, dynamic> raw, {
+    required bool isGroupItem,
+    String? ownerPartyName,
+    required bool canEdit,
+  }) {
+    return {
+      ...raw,
+      'isGroupItem': isGroupItem,
+      'ownerPartyName': ?ownerPartyName,
+      'canEdit': canEdit,
+    };
+  }
+
+  Map<String, dynamic> _ownershipDeniedError(
+    String kind,
+    String label,
+    String id,
+    String? ownerPartyName,
+    String? ownerTripId,
+  ) {
+    final owner = (ownerPartyName != null && ownerPartyName.isNotEmpty)
+        ? ownerPartyName
+        : (ownerTripId ?? 'another party');
+    return _error(
+      'Permission denied: Group $kind "$label" ($id) is owned by "$owner" '
+      'and is read-only for your party. Only the owning party can modify or delete it.',
+    );
+  }
 
   void _importBundle(TripBundle bundle) {
     _trips[bundle.trip.id] = bundle.trip;
@@ -781,23 +853,46 @@ class TrippyMcpService {
       return _error('Trip "$tripId" not found.');
     }
 
+    await _syncGroupItemsIfNeeded(trip, force: true);
+
     final dateFilter = args['date'] as String?;
     DateTime? filterDate;
     if (dateFilter != null) {
       filterDate = DateTime.tryParse(dateFilter);
     }
 
-    var acts = _activities[tripId] ?? [];
+    final personalActs = _activities[tripId] ?? const <Activity>[];
+    final groupActs = trip.isInGroup
+        ? (_groupActivities[trip.groupId!] ?? const <Activity>[])
+            .where((a) => a.appliesToParty(trip.id))
+            .toList()
+        : const <Activity>[];
+    var acts = <Activity>[...personalActs, ...groupActs];
     if (filterDate != null) {
-      acts = acts.where((a) =>
-          a.date.year == filterDate!.year &&
-          a.date.month == filterDate.month &&
-          a.date.day == filterDate.day).toList();
+      acts = acts
+          .where((a) =>
+              a.date.year == filterDate!.year &&
+              a.date.month == filterDate.month &&
+              a.date.day == filterDate.day)
+          .toList();
     }
     acts.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
 
-    final staysList = _stays[tripId] ?? [];
-    final flightsList = _flights[tripId] ?? [];
+    final personalStays = _stays[tripId] ?? const <Stay>[];
+    final groupStays = trip.isInGroup
+        ? (_groupStays[trip.groupId!] ?? const <Stay>[])
+            .where((s) => s.appliesToParty(trip.id))
+            .toList()
+        : const <Stay>[];
+    final staysList = <Stay>[...personalStays, ...groupStays];
+
+    final personalFlights = _flights[tripId] ?? const <Flight>[];
+    final groupFlights = trip.isInGroup
+        ? (_groupFlights[trip.groupId!] ?? const <Flight>[])
+            .where((f) => f.appliesToParty(trip.id))
+            .toList()
+        : const <Flight>[];
+    final flightsList = <Flight>[...personalFlights, ...groupFlights];
 
     final result = {
       'trip': {
@@ -808,12 +903,36 @@ class TrippyMcpService {
         'endDate': trip.endDate.toIso8601String().split('T').first,
         'dayLocations': trip.dayLocations,
         'ownerId': trip.ownerId,
+        'isInGroup': trip.isInGroup,
+        'groupId': ?trip.groupId,
+        'groupPartyName': ?trip.groupPartyName,
         'lastModifiedSource': trip.lastModifiedSource,
         'lastModifiedAt': trip.lastModifiedAt?.toIso8601String(),
       },
-      'activities': acts.map((a) => a.toMap()).toList(),
-      'stays': staysList.map((s) => s.toMap()).toList(),
-      'flights': flightsList.map((f) => f.toMap()).toList(),
+      'activities': acts
+          .map((a) => _annotateItemMap(
+                a.toMap(),
+                isGroupItem: a.isGroupItem,
+                ownerPartyName: a.ownerPartyName,
+                canEdit: !a.isGroupItem || a.ownerTripId == trip.id,
+              ))
+          .toList(),
+      'stays': staysList
+          .map((s) => _annotateItemMap(
+                s.toMap(),
+                isGroupItem: s.isGroupItem,
+                ownerPartyName: s.ownerPartyName,
+                canEdit: !s.isGroupItem || s.ownerTripId == trip.id,
+              ))
+          .toList(),
+      'flights': flightsList
+          .map((f) => _annotateItemMap(
+                f.toMap(),
+                isGroupItem: f.isGroupItem,
+                ownerPartyName: f.ownerPartyName,
+                canEdit: !f.isGroupItem || f.ownerTripId == trip.id,
+              ))
+          .toList(),
     };
 
     return _json(result);
@@ -979,7 +1098,8 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleCreateActivity(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
-    if (!_trips.containsKey(tripId)) return _error('Trip "$tripId" not found.');
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
 
     final actId = 'act_${_uuid.v4().substring(0, 8)}';
     final date = DateTime.parse(args['date'] as String);
@@ -1026,6 +1146,8 @@ class TrippyMcpService {
       mealType: args['mealType'] as String?,
       stayId: args['stayId'] as String?,
       flightId: args['flightId'] as String?,
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
+          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
@@ -1052,6 +1174,7 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleUpdateActivity(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_activities[tripId] == null || _activities[tripId]!.isEmpty)) {
       try {
         final remoteActs = await _firestore.getActivities(tripId);
@@ -1060,12 +1183,37 @@ class TrippyMcpService {
     }
     final activityId = args['activityId'] as String;
     final list = _activities[tripId];
-    if (list == null) return _error('No activities found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((a) => a.id == activityId) ?? -1;
 
-    final idx = list.indexWhere((a) => a.id == activityId);
-    if (idx == -1) return _error('Activity "$activityId" not found.');
+    bool isGroupTarget = false;
+    List<Activity>? groupList;
+    int groupIdx = -1;
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      groupList = _groupActivities[trip.groupId!];
+      groupIdx = groupList?.indexWhere((a) => a.id == activityId) ?? -1;
+      if (groupIdx != -1) {
+        isGroupTarget = true;
+      }
+    }
 
-    final existing = list[idx];
+    if (personalIdx == -1 && !isGroupTarget) {
+      if (list == null && (groupList == null || groupList.isEmpty)) {
+        return _error('No activities found for trip "$tripId".');
+      }
+      return _error('Activity "$activityId" not found.');
+    }
+
+    final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
+    if (isGroupTarget && existing.ownerTripId != tripId) {
+      return _ownershipDeniedError(
+        'activity',
+        existing.title,
+        existing.id,
+        existing.ownerPartyName,
+        existing.ownerTripId,
+      );
+    }
 
     ActivityCategory? category;
     if (args['category'] != null) {
@@ -1133,11 +1281,19 @@ class TrippyMcpService {
       lastModifiedSource: 'mcp',
     );
 
-    list[idx] = updated;
+    if (isGroupTarget) {
+      groupList![groupIdx] = updated;
+    } else {
+      list![personalIdx] = updated;
+    }
 
     if (_isAuthenticated) {
       try {
-        await _firestore.saveActivity(updated);
+        if (isGroupTarget && trip?.groupId != null) {
+          await _firestore.saveGroupActivity(trip!.groupId!, updated);
+        } else {
+          await _firestore.saveActivity(updated);
+        }
       } catch (e) {
         stderr.writeln('Warning: Failed to update activity in Firestore: $e');
       }
@@ -1147,13 +1303,19 @@ class TrippyMcpService {
       'message': _isAuthenticated
           ? 'Activity updated successfully via MCP and saved to Cloud Firestore.'
           : 'Activity updated in sample trip (in-memory only; not saved to Firestore).',
-      'activity': updated.toMap(),
+      'activity': _annotateItemMap(
+        updated.toMap(),
+        isGroupItem: updated.isGroupItem,
+        ownerPartyName: updated.ownerPartyName,
+        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+      ),
     });
   }
 
   Future<Map<String, dynamic>> _handleDeleteActivity(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_activities[tripId] == null || _activities[tripId]!.isEmpty)) {
       try {
         final remoteActs = await _firestore.getActivities(tripId);
@@ -1162,11 +1324,43 @@ class TrippyMcpService {
     }
     final activityId = args['activityId'] as String;
     final list = _activities[tripId];
-    if (list == null) return _error('No activities found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((a) => a.id == activityId) ?? -1;
 
-    final before = list.length;
-    list.removeWhere((a) => a.id == activityId);
-    if (list.length == before) return _error('Activity "$activityId" not found.');
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      final groupList = _groupActivities[trip.groupId!];
+      final groupIdx = groupList?.indexWhere((a) => a.id == activityId) ?? -1;
+      if (groupIdx != -1) {
+        final target = groupList![groupIdx];
+        if (target.ownerTripId != tripId) {
+          return _ownershipDeniedError(
+            'activity',
+            target.title,
+            target.id,
+            target.ownerPartyName,
+            target.ownerTripId,
+          );
+        }
+        groupList.removeAt(groupIdx);
+        if (_isAuthenticated) {
+          try {
+            await _firestore.deleteGroupActivity(trip.groupId!, activityId);
+          } catch (e) {
+            stderr.writeln('Warning: Failed to delete group activity from Firestore: $e');
+          }
+        }
+        return _json({
+          'message': _isAuthenticated
+              ? 'Group activity "$activityId" deleted via MCP and removed from Cloud Firestore.'
+              : 'Group activity "$activityId" deleted (in-memory only).',
+        });
+      }
+    }
+
+    if (list == null) return _error('No activities found for trip "$tripId".');
+    if (personalIdx == -1) return _error('Activity "$activityId" not found.');
+
+    list.removeAt(personalIdx);
 
     if (_isAuthenticated) {
       try {
@@ -1186,7 +1380,8 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleCreateStay(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
-    if (!_trips.containsKey(tripId)) return _error('Trip "$tripId" not found.');
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
 
     final stayId = 'stay_${_uuid.v4().substring(0, 8)}';
     final typeStr = (args['type'] as String?)?.toLowerCase() ?? 'hotel';
@@ -1212,6 +1407,8 @@ class TrippyMcpService {
       notes: args['notes'] as String?,
       links: links,
       attachments: attachments,
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
+          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
@@ -1238,6 +1435,7 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleUpdateStay(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_stays[tripId] == null || _stays[tripId]!.isEmpty)) {
       try {
         final remoteStays = await _firestore.getStays(tripId);
@@ -1246,12 +1444,37 @@ class TrippyMcpService {
     }
     final stayId = args['stayId'] as String;
     final list = _stays[tripId];
-    if (list == null) return _error('No stays found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((s) => s.id == stayId) ?? -1;
 
-    final idx = list.indexWhere((s) => s.id == stayId);
-    if (idx == -1) return _error('Stay "$stayId" not found.');
+    bool isGroupTarget = false;
+    List<Stay>? groupList;
+    int groupIdx = -1;
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      groupList = _groupStays[trip.groupId!];
+      groupIdx = groupList?.indexWhere((s) => s.id == stayId) ?? -1;
+      if (groupIdx != -1) {
+        isGroupTarget = true;
+      }
+    }
 
-    final existing = list[idx];
+    if (personalIdx == -1 && !isGroupTarget) {
+      if (list == null && (groupList == null || groupList.isEmpty)) {
+        return _error('No stays found for trip "$tripId".');
+      }
+      return _error('Stay "$stayId" not found.');
+    }
+
+    final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
+    if (isGroupTarget && existing.ownerTripId != tripId) {
+      return _ownershipDeniedError(
+        'stay',
+        existing.name,
+        existing.id,
+        existing.ownerPartyName,
+        existing.ownerTripId,
+      );
+    }
 
     List<String>? updatedLinks;
     if (args.containsKey('links')) {
@@ -1286,11 +1509,19 @@ class TrippyMcpService {
       lastModifiedSource: 'mcp',
     );
 
-    list[idx] = updated;
+    if (isGroupTarget) {
+      groupList![groupIdx] = updated;
+    } else {
+      list![personalIdx] = updated;
+    }
 
     if (_isAuthenticated) {
       try {
-        await _firestore.saveStay(updated);
+        if (isGroupTarget && trip?.groupId != null) {
+          await _firestore.saveGroupStay(trip!.groupId!, updated);
+        } else {
+          await _firestore.saveStay(updated);
+        }
       } catch (e) {
         stderr.writeln('Warning: Failed to update stay in Firestore: $e');
       }
@@ -1300,13 +1531,19 @@ class TrippyMcpService {
       'message': _isAuthenticated
           ? 'Stay updated successfully via MCP and saved to Firestore.'
           : 'Stay updated in sample trip (in-memory only; not saved to Firestore).',
-      'stay': updated.toMap(),
+      'stay': _annotateItemMap(
+        updated.toMap(),
+        isGroupItem: updated.isGroupItem,
+        ownerPartyName: updated.ownerPartyName,
+        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+      ),
     });
   }
 
   Future<Map<String, dynamic>> _handleDeleteStay(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_stays[tripId] == null || _stays[tripId]!.isEmpty)) {
       try {
         final remoteStays = await _firestore.getStays(tripId);
@@ -1315,11 +1552,43 @@ class TrippyMcpService {
     }
     final stayId = args['stayId'] as String;
     final list = _stays[tripId];
-    if (list == null) return _error('No stays found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((s) => s.id == stayId) ?? -1;
 
-    final before = list.length;
-    list.removeWhere((s) => s.id == stayId);
-    if (list.length == before) return _error('Stay "$stayId" not found.');
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      final groupList = _groupStays[trip.groupId!];
+      final groupIdx = groupList?.indexWhere((s) => s.id == stayId) ?? -1;
+      if (groupIdx != -1) {
+        final target = groupList![groupIdx];
+        if (target.ownerTripId != tripId) {
+          return _ownershipDeniedError(
+            'stay',
+            target.name,
+            target.id,
+            target.ownerPartyName,
+            target.ownerTripId,
+          );
+        }
+        groupList.removeAt(groupIdx);
+        if (_isAuthenticated) {
+          try {
+            await _firestore.deleteGroupStay(trip.groupId!, stayId);
+          } catch (e) {
+            stderr.writeln('Warning: Failed to delete group stay from Firestore: $e');
+          }
+        }
+        return _json({
+          'message': _isAuthenticated
+              ? 'Group stay "$stayId" deleted via MCP and removed from Firestore.'
+              : 'Group stay "$stayId" deleted (in-memory only).',
+        });
+      }
+    }
+
+    if (list == null) return _error('No stays found for trip "$tripId".');
+    if (personalIdx == -1) return _error('Stay "$stayId" not found.');
+
+    list.removeAt(personalIdx);
 
     if (_isAuthenticated) {
       try {
@@ -1339,7 +1608,8 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleCreateFlight(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
-    if (!_trips.containsKey(tripId)) return _error('Trip "$tripId" not found.');
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
 
     final flightId = 'fl_${_uuid.v4().substring(0, 8)}';
     final links = _parseStringList(args['links']);
@@ -1363,6 +1633,8 @@ class TrippyMcpService {
       attachments: attachments,
       isOvernight: args['isOvernight'] as bool? ?? false,
       isNightStay: args['isNightStay'] as bool? ?? false,
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
+          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
@@ -1389,6 +1661,7 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleUpdateFlight(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_flights[tripId] == null || _flights[tripId]!.isEmpty)) {
       try {
         final remoteFlights = await _firestore.getFlights(tripId);
@@ -1397,12 +1670,37 @@ class TrippyMcpService {
     }
     final flightId = args['flightId'] as String;
     final list = _flights[tripId];
-    if (list == null) return _error('No flights found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((f) => f.id == flightId) ?? -1;
 
-    final idx = list.indexWhere((f) => f.id == flightId);
-    if (idx == -1) return _error('Flight "$flightId" not found.');
+    bool isGroupTarget = false;
+    List<Flight>? groupList;
+    int groupIdx = -1;
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      groupList = _groupFlights[trip.groupId!];
+      groupIdx = groupList?.indexWhere((f) => f.id == flightId) ?? -1;
+      if (groupIdx != -1) {
+        isGroupTarget = true;
+      }
+    }
 
-    final existing = list[idx];
+    if (personalIdx == -1 && !isGroupTarget) {
+      if (list == null && (groupList == null || groupList.isEmpty)) {
+        return _error('No flights found for trip "$tripId".');
+      }
+      return _error('Flight "$flightId" not found.');
+    }
+
+    final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
+    if (isGroupTarget && existing.ownerTripId != tripId) {
+      return _ownershipDeniedError(
+        'flight',
+        '${existing.airline} ${existing.flightNumber}',
+        existing.id,
+        existing.ownerPartyName,
+        existing.ownerTripId,
+      );
+    }
 
     List<String>? updatedLinks;
     if (args.containsKey('links')) {
@@ -1440,11 +1738,19 @@ class TrippyMcpService {
       lastModifiedSource: 'mcp',
     );
 
-    list[idx] = updated;
+    if (isGroupTarget) {
+      groupList![groupIdx] = updated;
+    } else {
+      list![personalIdx] = updated;
+    }
 
     if (_isAuthenticated) {
       try {
-        await _firestore.saveFlight(updated);
+        if (isGroupTarget && trip?.groupId != null) {
+          await _firestore.saveGroupFlight(trip!.groupId!, updated);
+        } else {
+          await _firestore.saveFlight(updated);
+        }
       } catch (e) {
         stderr.writeln('Warning: Failed to update flight in Firestore: $e');
       }
@@ -1454,13 +1760,19 @@ class TrippyMcpService {
       'message': _isAuthenticated
           ? 'Flight updated successfully via MCP and saved to Firestore.'
           : 'Flight updated in sample trip (in-memory only; not saved to Firestore).',
-      'flight': updated.toMap(),
+      'flight': _annotateItemMap(
+        updated.toMap(),
+        isGroupItem: updated.isGroupItem,
+        ownerPartyName: updated.ownerPartyName,
+        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+      ),
     });
   }
 
   Future<Map<String, dynamic>> _handleDeleteFlight(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     if (_isAuthenticated && (_flights[tripId] == null || _flights[tripId]!.isEmpty)) {
       try {
         final remoteFlights = await _firestore.getFlights(tripId);
@@ -1469,11 +1781,43 @@ class TrippyMcpService {
     }
     final flightId = args['flightId'] as String;
     final list = _flights[tripId];
-    if (list == null) return _error('No flights found for trip "$tripId".');
+    final personalIdx = list?.indexWhere((f) => f.id == flightId) ?? -1;
 
-    final before = list.length;
-    list.removeWhere((f) => f.id == flightId);
-    if (list.length == before) return _error('Flight "$flightId" not found.');
+    if (personalIdx == -1 && trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+      final groupList = _groupFlights[trip.groupId!];
+      final groupIdx = groupList?.indexWhere((f) => f.id == flightId) ?? -1;
+      if (groupIdx != -1) {
+        final target = groupList![groupIdx];
+        if (target.ownerTripId != tripId) {
+          return _ownershipDeniedError(
+            'flight',
+            '${target.airline} ${target.flightNumber}',
+            target.id,
+            target.ownerPartyName,
+            target.ownerTripId,
+          );
+        }
+        groupList.removeAt(groupIdx);
+        if (_isAuthenticated) {
+          try {
+            await _firestore.deleteGroupFlight(trip.groupId!, flightId);
+          } catch (e) {
+            stderr.writeln('Warning: Failed to delete group flight from Firestore: $e');
+          }
+        }
+        return _json({
+          'message': _isAuthenticated
+              ? 'Group flight "$flightId" deleted via MCP and removed from Firestore.'
+              : 'Group flight "$flightId" deleted (in-memory only).',
+        });
+      }
+    }
+
+    if (list == null) return _error('No flights found for trip "$tripId".');
+    if (personalIdx == -1) return _error('Flight "$flightId" not found.');
+
+    list.removeAt(personalIdx);
 
     if (_isAuthenticated) {
       try {
@@ -2093,6 +2437,7 @@ class TrippyMcpService {
   Future<Map<String, dynamic>> _handleAddLink(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
     final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
     final targetType = (args['targetType'] as String? ?? 'stay').toLowerCase().trim();
     final targetId = (args['targetId'] as String?)?.trim();
     final targetName = (args['targetName'] as String?)?.trim();
@@ -2106,6 +2451,10 @@ class TrippyMcpService {
 
     final formattedLink = (label != null && label.isNotEmpty) ? '$label|$rawUrl' : rawUrl;
 
+    if (trip != null && trip.isInGroup) {
+      await _syncGroupItemsIfNeeded(trip);
+    }
+
     if (targetType == 'stay') {
       if (_isAuthenticated && (_stays[tripId] == null || _stays[tripId]!.isEmpty)) {
         try {
@@ -2114,11 +2463,7 @@ class TrippyMcpService {
         } catch (_) {}
       }
 
-      final list = _stays[tripId];
-      if (list == null || list.isEmpty) {
-        return _error('No stays found for trip "$tripId".');
-      }
-
+      final list = _stays[tripId] ?? const <Stay>[];
       int idx = -1;
       if (targetId != null && targetId.isNotEmpty) {
         idx = list.indexWhere((s) => s.id == targetId);
@@ -2127,6 +2472,57 @@ class TrippyMcpService {
         idx = list.indexWhere((s) => s.name.toLowerCase().contains(query));
       } else if (list.length == 1) {
         idx = 0;
+      }
+
+      if (idx == -1 && trip != null && trip.isInGroup) {
+        final groupList = _groupStays[trip.groupId!] ?? <Stay>[];
+        int gIdx = -1;
+        if (targetId != null && targetId.isNotEmpty) {
+          gIdx = groupList.indexWhere((s) => s.id == targetId);
+        } else if (targetName != null && targetName.isNotEmpty) {
+          final query = targetName.toLowerCase();
+          gIdx = groupList.indexWhere((s) => s.name.toLowerCase().contains(query));
+        }
+        if (gIdx != -1) {
+          final existing = groupList[gIdx];
+          if (existing.ownerTripId != tripId) {
+            return _ownershipDeniedError(
+              'stay',
+              existing.name,
+              existing.id,
+              existing.ownerPartyName,
+              existing.ownerTripId,
+            );
+          }
+          final currentList = isAttachment ? existing.attachments : existing.links;
+          final updatedList = List<String>.from(currentList)..add(formattedLink);
+          final updated = existing.copyWith(
+            links: isAttachment ? null : updatedList,
+            attachments: isAttachment ? updatedList : null,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          );
+          groupList[gIdx] = updated;
+          if (_isAuthenticated) {
+            final ok = await _firestore.saveGroupStay(trip.groupId!, updated);
+            if (!ok) {
+              return _error('Failed to save group stay link to Firestore. Please check permissions.');
+            }
+          }
+          return _json({
+            'message': 'Link added successfully to group stay "${updated.name}"!',
+            'targetType': 'stay',
+            'targetId': updated.id,
+            'targetName': updated.name,
+            'linkAdded': formattedLink,
+            'links': updated.links,
+            'attachments': updated.attachments,
+          });
+        }
+      }
+
+      if (list.isEmpty) {
+        return _error('No stays found for trip "$tripId".');
       }
 
       if (idx == -1) {
@@ -2146,7 +2542,7 @@ class TrippyMcpService {
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );
-      list[idx] = updated;
+      _stays[tripId]![idx] = updated;
 
       if (_isAuthenticated) {
         final ok = await _firestore.saveStay(updated);
@@ -2172,11 +2568,7 @@ class TrippyMcpService {
         } catch (_) {}
       }
 
-      final list = _activities[tripId];
-      if (list == null || list.isEmpty) {
-        return _error('No activities found for trip "$tripId".');
-      }
-
+      final list = _activities[tripId] ?? const <Activity>[];
       int idx = -1;
       if (targetId != null && targetId.isNotEmpty) {
         idx = list.indexWhere((a) => a.id == targetId);
@@ -2185,6 +2577,57 @@ class TrippyMcpService {
         idx = list.indexWhere((a) => a.title.toLowerCase().contains(query));
       } else if (list.length == 1) {
         idx = 0;
+      }
+
+      if (idx == -1 && trip != null && trip.isInGroup) {
+        final groupList = _groupActivities[trip.groupId!] ?? <Activity>[];
+        int gIdx = -1;
+        if (targetId != null && targetId.isNotEmpty) {
+          gIdx = groupList.indexWhere((a) => a.id == targetId);
+        } else if (targetName != null && targetName.isNotEmpty) {
+          final query = targetName.toLowerCase();
+          gIdx = groupList.indexWhere((a) => a.title.toLowerCase().contains(query));
+        }
+        if (gIdx != -1) {
+          final existing = groupList[gIdx];
+          if (existing.ownerTripId != tripId) {
+            return _ownershipDeniedError(
+              'activity',
+              existing.title,
+              existing.id,
+              existing.ownerPartyName,
+              existing.ownerTripId,
+            );
+          }
+          final currentList = isAttachment ? existing.attachments : existing.links;
+          final updatedList = List<String>.from(currentList)..add(formattedLink);
+          final updated = existing.copyWith(
+            links: isAttachment ? null : updatedList,
+            attachments: isAttachment ? updatedList : null,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          );
+          groupList[gIdx] = updated;
+          if (_isAuthenticated) {
+            final ok = await _firestore.saveGroupActivity(trip.groupId!, updated);
+            if (!ok) {
+              return _error('Failed to save group activity link to Firestore. Please check permissions.');
+            }
+          }
+          return _json({
+            'message': 'Link added successfully to group activity "${updated.title}"!',
+            'targetType': 'activity',
+            'targetId': updated.id,
+            'targetName': updated.title,
+            'linkAdded': formattedLink,
+            'links': updated.links,
+            'attachments': updated.attachments,
+          });
+        }
+      }
+
+      if (list.isEmpty) {
+        return _error('No activities found for trip "$tripId".');
       }
 
       if (idx == -1) {
@@ -2203,7 +2646,7 @@ class TrippyMcpService {
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );
-      list[idx] = updated;
+      _activities[tripId]![idx] = updated;
 
       if (_isAuthenticated) {
         final ok = await _firestore.saveActivity(updated);
@@ -2229,11 +2672,7 @@ class TrippyMcpService {
         } catch (_) {}
       }
 
-      final list = _flights[tripId];
-      if (list == null || list.isEmpty) {
-        return _error('No flights found for trip "$tripId".');
-      }
-
+      final list = _flights[tripId] ?? const <Flight>[];
       int idx = -1;
       if (targetId != null && targetId.isNotEmpty) {
         idx = list.indexWhere((f) => f.id == targetId);
@@ -2244,6 +2683,59 @@ class TrippyMcpService {
             f.flightNumber.toLowerCase().contains(query));
       } else if (list.length == 1) {
         idx = 0;
+      }
+
+      if (idx == -1 && trip != null && trip.isInGroup) {
+        final groupList = _groupFlights[trip.groupId!] ?? <Flight>[];
+        int gIdx = -1;
+        if (targetId != null && targetId.isNotEmpty) {
+          gIdx = groupList.indexWhere((f) => f.id == targetId);
+        } else if (targetName != null && targetName.isNotEmpty) {
+          final query = targetName.toLowerCase();
+          gIdx = groupList.indexWhere((f) =>
+              f.airline.toLowerCase().contains(query) ||
+              f.flightNumber.toLowerCase().contains(query));
+        }
+        if (gIdx != -1) {
+          final existing = groupList[gIdx];
+          if (existing.ownerTripId != tripId) {
+            return _ownershipDeniedError(
+              'flight',
+              '${existing.airline} ${existing.flightNumber}',
+              existing.id,
+              existing.ownerPartyName,
+              existing.ownerTripId,
+            );
+          }
+          final currentList = isAttachment ? existing.attachments : existing.links;
+          final updatedList = List<String>.from(currentList)..add(formattedLink);
+          final updated = existing.copyWith(
+            links: isAttachment ? null : updatedList,
+            attachments: isAttachment ? updatedList : null,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          );
+          groupList[gIdx] = updated;
+          if (_isAuthenticated) {
+            final ok = await _firestore.saveGroupFlight(trip.groupId!, updated);
+            if (!ok) {
+              return _error('Failed to save group flight link to Firestore. Please check permissions.');
+            }
+          }
+          return _json({
+            'message': 'Link added successfully to group flight "${updated.airline} ${updated.flightNumber}"!',
+            'targetType': 'flight',
+            'targetId': updated.id,
+            'targetName': '${updated.airline} ${updated.flightNumber}',
+            'linkAdded': formattedLink,
+            'links': updated.links,
+            'attachments': updated.attachments,
+          });
+        }
+      }
+
+      if (list.isEmpty) {
+        return _error('No flights found for trip "$tripId".');
       }
 
       if (idx == -1) {
@@ -2262,7 +2754,7 @@ class TrippyMcpService {
         lastModifiedAt: DateTime.now(),
         lastModifiedSource: 'mcp',
       );
-      list[idx] = updated;
+      _flights[tripId]![idx] = updated;
 
       if (_isAuthenticated) {
         final ok = await _firestore.saveFlight(updated);

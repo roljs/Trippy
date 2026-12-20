@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/add_flight_sheet.dart';
 import '../common/add_stay_sheet.dart';
 import '../common/modification_source_badge.dart';
+import '../common/participant_lens_bar.dart';
 
 enum ActivityGrouping {
   day,
@@ -95,10 +97,15 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
   @override
   Widget build(BuildContext context) {
     final activitiesAsync = ref.watch(activeTripActivitiesProvider);
+    final scopedActivities = ref.watch(lensScopedActivitiesProvider);
     final activeTrip = ref.watch(activeTripProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
+    final lens = ref.watch(participantLensProvider);
+    final canEdit = ref.watch(canEditActiveTripProvider) && !lens.isPeek;
     final repo = ref.watch(tripRepositoryProvider);
-    final tripFlights = ref.watch(activeTripFlightsProvider).value ?? [];
+    final tripFlights = ref.watch(lensFlightsProvider);
+    final scopedById = <String, ScopedItem<Activity>>{
+      for (final sa in scopedActivities) sa.item.id: sa,
+    };
 
     return Scaffold(
       floatingActionButton: canEdit
@@ -283,7 +290,9 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
           // Activity List Content
           Expanded(
             child: activitiesAsync.when(
-              data: (allActivities) {
+              data: (_) {
+                final allActivities =
+                    scopedActivities.map((s) => s.item).toList();
                 // Apply Filters
                 final filtered = allActivities.where((a) {
                   // Only include real activities (exclude stays, check-in/out, and flight entries)
@@ -408,7 +417,8 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
                           ),
 
                           // Activity Cards
-                          ...dayActs.map((act) => _buildActivityCard(context, act, canEdit, repo)),
+                          ...dayActs.map((act) => _buildActivityCard(
+                              context, act, scopedById[act.id]?.isEditable ?? canEdit, repo)),
                         ],
                       );
                     },
@@ -472,7 +482,8 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
                         ),
 
                         // Activity Cards
-                        ...catActs.map((act) => _buildActivityCard(context, act, canEdit, repo)),
+                        ...catActs.map((act) => _buildActivityCard(
+                            context, act, scopedById[act.id]?.isEditable ?? canEdit, repo)),
                       ],
                     );
                   },
@@ -635,6 +646,27 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Builder(
+              builder: (context) {
+                final scoped = ref
+                    .watch(lensScopedActivitiesProvider)
+                    .where((s) => s.item.id == act.id)
+                    .firstOrNull;
+                if (scoped == null || (!scoped.isGroupItem && scoped.isOwnParty)) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 2),
+                  child: PartyAttributionBadge(
+                    key: ValueKey('activity_list_party_badge_${act.id}'),
+                    label: scoped.partyName,
+                    color: scoped.color,
+                    isGroupItem: scoped.isGroupItem,
+                    compact: true,
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 4),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -794,7 +826,11 @@ class _AttractionsViewState extends ConsumerState<AttractionsView> {
                       ),
                     );
                     if (confirm == true && activeTrip != null) {
-                      await repo.deleteActivity(activeTrip.id, act.id);
+                      if (act.isGroupItem && act.groupId != null) {
+                        await repo.deleteGroupActivity(act.groupId!, act.id);
+                      } else {
+                        await repo.deleteActivity(activeTrip.id, act.id);
+                      }
                     }
                   }
                 },
