@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import 'widgets/day_column_widget.dart';
 import 'widgets/manage_day_locations_dialog.dart';
@@ -17,6 +18,7 @@ import '../../core/utils/location_inference_helper.dart';
 
 import '../common/add_flight_sheet.dart';
 import '../common/add_stay_sheet.dart';
+import '../onboarding/no_trip_view.dart';
 
 class AppHorizontalScrollBehavior extends MaterialScrollBehavior {
   const AppHorizontalScrollBehavior();
@@ -186,28 +188,43 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
   @override
   Widget build(BuildContext context) {
     final trip = ref.watch(activeTripProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
-    final activitiesByDay = ref.watch(activitiesByDayProvider);
-    final staysAsync = ref.watch(sortedActiveTripStaysProvider);
-    final flightsAsync = ref.watch(activeTripFlightsProvider);
-    final activitiesAsync = ref.watch(activeTripActivitiesProvider);
+    final baseCanEdit = ref.watch(canEditActiveTripProvider);
+    final lens = ref.watch(participantLensProvider);
+    final canEdit = baseCanEdit && !lens.isPeek;
+    final effectiveWindow = ref.watch(lensEffectiveDateWindowProvider);
+    final lensScopedActivities = ref.watch(lensScopedActivitiesProvider);
+    final lensScopedStays = ref.watch(lensScopedStaysProvider);
+    final lensScopedFlights = ref.watch(lensScopedFlightsProvider);
+    final lensActivitiesByDay = ref.watch(lensActivitiesByDayProvider);
     final repo = ref.watch(tripRepositoryProvider);
     final viewMode = ref.watch(itineraryViewModeProvider);
 
     if (trip == null) {
-      return const Center(
-        child: Text('No trip selected. Select or create a trip to start.'),
-      );
+      return const NoTripView();
     }
 
-    final days = trip.daysList;
+    final days = effectiveWindow?.daysList ?? trip.daysList;
     if (days.isEmpty) {
       return const Center(
         child: Text('This trip has no days configured.'),
       );
     }
 
-    final stays = staysAsync.value ?? [];
+    final displayTrip = effectiveWindow != null
+        ? trip.copyWith(
+            startDate: effectiveWindow.startDate,
+            endDate: effectiveWindow.endDate,
+          )
+        : trip;
+    final stays = lensScopedStays.map((s) => s.item).toList();
+    final flights = lensScopedFlights.map((s) => s.item).toList();
+    final allActivities = lensScopedActivities.map((s) => s.item).toList();
+    final activitiesByDay = <DateTime, List<Activity>>{
+      for (final entry in lensActivitiesByDay.entries)
+        entry.key: entry.value.map((s) => s.item).toList(),
+    };
+    final flightsAsync = AsyncValue.data(flights);
+    final activitiesAsync = AsyncValue.data(allActivities);
 
     final focusedDate = ref.watch(focusedTripDateProvider);
     final currentDayIndex = (focusedDate != null && days.isNotEmpty)
@@ -659,7 +676,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
             if (viewMode == ItineraryViewMode.compact)
               Expanded(
                 child: CompactItineraryView(
-                  trip: trip,
+                  trip: displayTrip,
                   stays: stays,
                   flights: flightsAsync.value ?? [],
                   activitiesByDay: activitiesByDay,
@@ -673,7 +690,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
             else if (viewMode == ItineraryViewMode.map)
               Expanded(
                 child: MapItineraryView(
-                  trip: trip,
+                  trip: displayTrip,
                   stays: stays,
                   flights: flightsAsync.value ?? [],
                   activitiesByDay: activitiesByDay,
@@ -686,11 +703,13 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
             else if (viewMode == ItineraryViewMode.calendar)
               Expanded(
                 child: CalendarItineraryView(
-                  trip: trip,
+                  trip: displayTrip,
                   stays: stays,
                   flights: flightsAsync.value ?? [],
                   activitiesByDay: activitiesByDay,
                   canEdit: canEdit,
+                  expandedGroupDateKeys:
+                      effectiveWindow?.expandedGroupDateKeys ?? const {},
                   onStayTap: widget.onStayTap,
                   onFlightTap: widget.onFlightTap,
                   onAddStayForDates: widget.onAddStayForDates,
@@ -786,6 +805,9 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
                                           flights: dayFlights,
                                           locations: effectiveLocations,
                                           canEdit: canEdit,
+                                          isExpandedGroupDate: effectiveWindow
+                                                  ?.isExpandedGroupDate(dayDate) ??
+                                              false,
                                           onAddActivity: (d) =>
                                               widget.onOpenAddActivity?.call(d),
                                           onActivityTap: widget.onActivityTap,

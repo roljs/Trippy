@@ -89,5 +89,81 @@ void main() {
       // Verify completion
       expect(find.text('Ready for Offline Travel'), findsOneWidget);
     });
+
+    testWidgets('Shows Group Shared Items breakdown for group-linked trip', (tester) async {
+      final repo = MockTripRepository();
+      final now = DateTime(2026, 4, 1);
+      final baseTrip = Trip(
+        id: 'trip_group_dialog',
+        title: 'Group Kyoto Adventure',
+        destination: 'Kyoto',
+        startDate: DateTime(2026, 4, 1),
+        endDate: DateTime(2026, 4, 5),
+        inviteCode: 'KYOT-26',
+        ownerId: 'user_current',
+        members: const {'user_current': MemberRole.owner},
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repo.createTrip(baseTrip);
+      await repo.createTripGroup(
+        group: TripGroup(
+          id: 'grp_dialog_1',
+          title: 'Kyoto Crew',
+          destination: 'Kyoto',
+          startDate: DateTime(2026, 4, 1),
+          endDate: DateTime(2026, 4, 5),
+          inviteCode: 'GRP-KYO1',
+          createdByUserId: 'user_current',
+          memberUserIds: const ['user_current'],
+          partyTrips: const {},
+          createdAt: now,
+          updatedAt: now,
+        ),
+        initialPartyTrip: baseTrip,
+        partyDisplayName: 'Alex',
+        partyColorHex: '#3B82F6',
+      );
+      final groupAct = Activity(
+        id: 'act_grp_dialog',
+        tripId: 'trip_group_dialog',
+        title: 'Group Ramen Tour',
+        date: DateTime(2026, 4, 2),
+        startTime: '18:00',
+      );
+      await repo.addActivity(groupAct);
+      await repo.upgradeActivityToGroup(
+        groupId: 'grp_dialog_1',
+        activity: groupAct,
+        ownerPartyName: 'Alex',
+      );
+      final linkedTrip = (await repo.getTripById('trip_group_dialog'))!;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tripRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () =>
+                      OfflineSyncDialog.show(context, trip: linkedTrip),
+                  child: const Text('Open Group Sync'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Group Sync'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Group Shared Items'), findsOneWidget);
+      expect(find.text('1 active group items included'), findsOneWidget);
+    });
   });
 }

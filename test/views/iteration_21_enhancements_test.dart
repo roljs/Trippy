@@ -29,7 +29,7 @@ void main() {
     setUp(() {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
 
     Widget createProviderScope({
@@ -93,8 +93,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Booking Status section should be hidden
-        expect(find.text('Booking Status'), findsNothing);
+        // 1. Booking details are kept on the stay itself
+        expect(find.text('Linked to Stay'), findsWidgets);
         expect(find.text('Confirmation / Booking Reference'), findsNothing);
 
         // 2. Redundant "Location / Address (Linked Stay)" field should NOT be displayed
@@ -132,7 +132,7 @@ void main() {
         // Plain URL
         expect(AttachmentUploadHelper.extractFriendlyName('https://example.com'), isNull);
         expect(AttachmentUploadHelper.extractUrlOrPath('https://example.com'), 'https://example.com');
-        expect(AttachmentUploadHelper.formatLinkLabel('https://example.com'), 'https://example.com');
+        expect(AttachmentUploadHelper.formatLinkLabel('https://example.com'), 'example.com');
 
         // Encoded Friendly Name + URL
         final encodedLink = AttachmentUploadHelper.encodeNamedEntry(

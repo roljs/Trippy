@@ -7,19 +7,48 @@ import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../services/export_import/file_upload_helper.dart';
 import '../../services/export_import/trip_export_service.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../../data/samples/thailandia_sample_trip.dart';
 import '../../data/repositories/firestore_trip_repository.dart';
+import '../common/details_docs_tabs.dart';
 import '../common/notes_and_attachments_section.dart';
 import '../common/offline_sync_dialog.dart';
 import '../common/user_account_button.dart';
+import 'group_trip_detail_screen.dart';
+import 'group_trip_dialogs.dart';
+import 'group_trips_tab.dart';
+import '../../state/group_trip_providers.dart';
 import '../logistics/widgets/transport_header_bridge_widget.dart';
 import '../../services/offline/offline_sync_service.dart';
 
-class TripDashboardScreen extends ConsumerWidget {
+class TripDashboardScreen extends ConsumerStatefulWidget {
   final VoidCallback? onTripSelected;
 
   const TripDashboardScreen({super.key, this.onTripSelected});
+
+  @override
+  ConsumerState<TripDashboardScreen> createState() =>
+      _TripDashboardScreenState();
+}
+
+class _TripDashboardScreenState extends ConsumerState<TripDashboardScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this)
+    ..addListener(_onTabChanged);
+  int _tabIndex = 0;
+
+  VoidCallback? get onTripSelected => widget.onTripSelected;
+
+  void _onTabChanged() {
+    if (_tabs.index != _tabIndex) setState(() => _tabIndex = _tabs.index);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   void _showCreateTripDialog(BuildContext context, WidgetRef ref) {
     showDialog(
@@ -192,13 +221,15 @@ class TripDashboardScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tripsAsync = ref.watch(userTripsProvider);
     final activeTrip = ref.watch(activeTripProvider);
     final currentUserId = ref.watch(currentUserIdProvider);
 
     return Scaffold(
-      floatingActionButton: MediaQuery.sizeOf(context).width < 600
+      floatingActionButton: _tabIndex == 1
+          ? null
+          : MediaQuery.sizeOf(context).width < 600
           ? FloatingActionButton(
               key: const ValueKey('create_trip_fab'),
               heroTag: 'create_trip_fab',
@@ -225,14 +256,25 @@ class TripDashboardScreen extends ConsumerWidget {
               ),
             ),
       appBar: AppBar(
-        title: const Text('My Trips'),
+        title: const Text('Trips'),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(key: ValueKey('my_trips_tab'), text: 'My Trips'),
+            Tab(key: ValueKey('group_trips_tab'), text: 'Group Trips'),
+          ],
+        ),
         actions: [
           PopupMenuButton<String>(
             key: const ValueKey('dashboard_more_menu'),
             tooltip: 'Trip Options',
             icon: const Icon(Icons.more_vert_rounded),
             onSelected: (value) {
-              if (value == 'join') {
+              if (value == 'create_group') {
+                GroupTripDetailScreen.createAndOpen(context);
+              } else if (value == 'join_group') {
+                JoinGroupTripDialog.show(context);
+              } else if (value == 'join') {
                 _showJoinTripDialog(context, ref);
               } else if (value == 'import') {
                 _showImportDialog(context, ref);
@@ -244,6 +286,27 @@ class TripDashboardScreen extends ConsumerWidget {
             },
             constraints: const BoxConstraints(minWidth: 230, maxWidth: 300),
             itemBuilder: (ctx) => [
+              const PopupMenuItem(
+                value: 'create_group',
+                child: Row(
+                  children: [
+                    Icon(Icons.groups_rounded, size: 18, color: AppColors.primary),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Create Group Trip')),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'join_group',
+                child: Row(
+                  children: [
+                    Icon(Icons.group_add_outlined, size: 18, color: AppColors.primary),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Join Group Trip')),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
               const PopupMenuItem(
                 value: 'join',
                 child: Row(
@@ -291,7 +354,10 @@ class TripDashboardScreen extends ConsumerWidget {
           const SizedBox(width: 8),
         ],
       ),
-      body: tripsAsync.when(
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          tripsAsync.when(
         data: (trips) {
           if (trips.isEmpty) {
             return Center(
@@ -647,6 +713,49 @@ class TripDashboardScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            if (ref.watch(tripShowsGroupProvider(trip.groupId))) ...[
+                              const SizedBox(width: 8),
+                              InkWell(
+                                key: ValueKey('trip_group_badge_${trip.id}'),
+                                onTap: () {
+                                  ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
+                                  GroupSettingsDialog.show(context, trip);
+                                },
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: parsePartyColor(trip.groupPartyColor)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: parsePartyColor(trip.groupPartyColor)
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.groups_rounded,
+                                        size: 12,
+                                        color: parsePartyColor(trip.groupPartyColor),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        trip.groupPartyName ?? 'Group',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: parsePartyColor(trip.groupPartyColor),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
 
@@ -656,6 +765,22 @@ class TripDashboardScreen extends ConsumerWidget {
                           key: ValueKey('trip_card_actions_${trip.id}'),
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
+                            if (ref.watch(tripShowsGroupProvider(trip.groupId))) ...[
+                              IconButton(
+                                key: ValueKey('trip_group_settings_btn_${trip.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(5),
+                                constraints: const BoxConstraints(),
+                                icon: const Icon(Icons.groups_rounded,
+                                    size: 20, color: AppColors.primary),
+                                tooltip: 'Group Trip Settings',
+                                onPressed: () {
+                                  ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
+                                  GroupSettingsDialog.show(context, trip);
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             if (role.canEdit)
                               IconButton(
                                 key: ValueKey('trip_edit_btn_${trip.id}'),
@@ -784,6 +909,9 @@ class TripDashboardScreen extends ConsumerWidget {
             ),
           );
         },
+          ),
+          const GroupTripsTab(),
+        ],
       ),
     );
   }
@@ -1168,24 +1296,23 @@ class _CreateTripDialogState extends State<_CreateTripDialog> {
   }
 }
 
-class EditTripDialog extends StatefulWidget {
-  final WidgetRef ref;
+class EditTripDialog extends ConsumerStatefulWidget {
   final Trip trip;
 
-  const EditTripDialog({super.key, required this.ref, required this.trip});
+  const EditTripDialog({super.key, required this.trip});
 
   static Future<void> show(BuildContext context, WidgetRef ref, Trip trip) {
     return showDialog(
       context: context,
-      builder: (ctx) => EditTripDialog(ref: ref, trip: trip),
+      builder: (ctx) => EditTripDialog(trip: trip),
     );
   }
 
   @override
-  State<EditTripDialog> createState() => _EditTripDialogState();
+  ConsumerState<EditTripDialog> createState() => _EditTripDialogState();
 }
 
-class _EditTripDialogState extends State<EditTripDialog> {
+class _EditTripDialogState extends ConsumerState<EditTripDialog> {
   late final TextEditingController _titleController;
   late final TextEditingController _destinationController;
   late final TextEditingController _startLocationController;
@@ -1195,7 +1322,13 @@ class _EditTripDialogState extends State<EditTripDialog> {
   late DateTime _endDate;
   late List<String> _links;
   late List<String> _attachments;
+  late Map<String, AttachmentMeta> _attachmentMeta;
+  bool _showDocs = false;
   bool _isSaving = false;
+
+  /// The trip as it is stored now.
+  Trip _latestTrip(List<Trip>? trips) =>
+      trips?.where((t) => t.id == widget.trip.id).firstOrNull ?? widget.trip;
 
   @override
   void initState() {
@@ -1211,6 +1344,7 @@ class _EditTripDialogState extends State<EditTripDialog> {
     _endDate = widget.trip.endDate;
     _links = List<String>.from(widget.trip.links);
     _attachments = List<String>.from(widget.trip.attachments);
+    _attachmentMeta = widget.trip.attachmentMeta;
   }
 
   @override
@@ -1226,6 +1360,9 @@ class _EditTripDialogState extends State<EditTripDialog> {
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final trip = _latestTrip(ref.watch(userTripsProvider).value);
+    final canEdit =
+        trip.getRole(ref.watch(currentUserIdProvider))?.canEdit ?? false;
     return AlertDialog(
       insetPadding: EdgeInsets.symmetric(
         horizontal: isMobile ? 12 : 40,
@@ -1253,91 +1390,132 @@ class _EditTripDialogState extends State<EditTripDialog> {
         ],
       ),
       content: SizedBox(
-        width: isMobile ? double.infinity : 540,
+        // Finite, as the document cards cannot be measured by the dialog.
+        width: isMobile ? MediaQuery.sizeOf(context).width : 540,
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Trip Name',
-                  hintText: 'e.g. Summer in Italy',
+              DetailsDocsTabs(
+                showDocs: _showDocs,
+                docsCount: _links.length + _attachments.length,
+                onChanged: (docs) => setState(() => _showDocs = docs),
+              ),
+              const SizedBox(height: 14),
+              // Kept alive behind the other tab, so nothing typed gets lost.
+              Visibility(
+                visible: !_showDocs,
+                maintainState: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _titleController,
+                      decoration: const InputDecoration(
+                        labelText: 'Trip Name',
+                        hintText: 'e.g. Summer in Italy',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _destinationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Destination',
+                        hintText: 'e.g. Rome & Florence, Italy',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _startLocationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Starting Location',
+                        hintText: 'e.g. San Francisco or Origin City',
+                        helperText: 'Where does your journey begin?',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _endLocationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Finishing Location',
+                        hintText: 'e.g. San Francisco or Return City',
+                        helperText: 'Where does your journey end?',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Trip Dates',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final range = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime(2025),
+                          lastDate: DateTime(2030),
+                          initialDateRange:
+                              DateTimeRange(start: _startDate, end: _endDate),
+                        );
+                        if (range != null) {
+                          setState(() {
+                            _startDate = range.start;
+                            _endDate = range.end;
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.date_range_rounded, size: 18),
+                      label: Text(
+                        DateFormatters.formatTripDateRange(_startDate, _endDate),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      key: const ValueKey('trip_notes_field'),
+                      controller: _notesController,
+                      minLines: 4,
+                      maxLines: 10,
+                      decoration: const InputDecoration(
+                        labelText: 'Trip Notes & Overview',
+                        hintText:
+                            'Add packing lists, overall trip notes, guidance, or tips...',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _destinationController,
-                decoration: const InputDecoration(
-                  labelText: 'Destination',
-                  hintText: 'e.g. Rome & Florence, Italy',
+              if (_showDocs)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 260),
+                  child: NotesAndAttachmentsSection(
+                    notesController: _notesController,
+                    showNotes: false,
+                    links: _links,
+                    attachments: _attachments,
+                    attachmentMeta: _attachmentMeta,
+                    tripId: widget.trip.id,
+                    canUpload: canEdit,
+                    onSaveAttachment: !canEdit
+                        ? null
+                        : (attachment, {replaces, meta}) => saveAttachment(
+                              ref.read(tripRepositoryProvider),
+                              _latestTrip(ref.read(userTripsProvider).value),
+                              attachment,
+                              replaces: replaces,
+                              meta: meta,
+                            ),
+                    onLinksChanged: (updated) =>
+                        setState(() => _links = updated),
+                    onAttachmentsChanged: (updated) =>
+                        setState(() => _attachments = updated),
+                    onAttachmentMetaChanged: (updated) =>
+                        setState(() => _attachmentMeta = updated),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _startLocationController,
-                decoration: const InputDecoration(
-                  labelText: 'Starting Location',
-                  hintText: 'e.g. San Francisco or Origin City',
-                  helperText: 'Where does your journey begin?',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _endLocationController,
-                decoration: const InputDecoration(
-                  labelText: 'Finishing Location',
-                  hintText: 'e.g. San Francisco or Return City',
-                  helperText: 'Where does your journey end?',
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Trip Dates',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final range = await showDateRangePicker(
-                    context: context,
-                    firstDate: DateTime(2025),
-                    lastDate: DateTime(2030),
-                    initialDateRange:
-                        DateTimeRange(start: _startDate, end: _endDate),
-                  );
-                  if (range != null) {
-                    setState(() {
-                      _startDate = range.start;
-                      _endDate = range.end;
-                    });
-                  }
-                },
-                icon: const Icon(Icons.date_range_rounded, size: 18),
-                label: Text(
-                  DateFormatters.formatTripDateRange(_startDate, _endDate),
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
-
-              // Trip-level Notes, Links and Attachments Section
-              NotesAndAttachmentsSection(
-                notesController: _notesController,
-                notesLabel: 'Trip Notes & Overview',
-                notesHint:
-                    'Add packing lists, overall trip notes, guidance, or tips...',
-                links: _links,
-                onLinksChanged: (updated) => setState(() => _links = updated),
-                attachments: _attachments,
-                onAttachmentsChanged: (updated) =>
-                    setState(() => _attachments = updated),
-                tripId: widget.trip.id,
-              ),
             ],
           ),
         ),
@@ -1354,9 +1532,9 @@ class _EditTripDialogState extends State<EditTripDialog> {
                   if (_titleController.text.trim().isEmpty) return;
 
                   setState(() => _isSaving = true);
-                  final repo = widget.ref.read(tripRepositoryProvider);
+                  final repo = ref.read(tripRepositoryProvider);
 
-                  final updated = widget.trip.copyWith(
+                  final updated = trip.copyWith(
                     title: _titleController.text.trim(),
                     destination: _destinationController.text.trim().isEmpty
                         ? _titleController.text.trim()
@@ -1370,11 +1548,11 @@ class _EditTripDialogState extends State<EditTripDialog> {
                         : null,
                     startDate: _startDate,
                     endDate: _endDate,
-                    notes: _notesController.text.trim().isNotEmpty
-                        ? _notesController.text.trim()
-                        : null,
+                    // Empty rather than null, which would keep the old notes.
+                    notes: _notesController.text.trim(),
                     links: _links,
                     attachments: _attachments,
+                    attachmentMeta: _attachmentMeta.keepFor(_attachments),
                     updatedAt: DateTime.now(),
                     lastModifiedAt: DateTime.now(),
                     lastModifiedSource: 'ui',
@@ -1444,7 +1622,7 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Enter the 6-character invitation code provided by the trip owner:',
+            'Enter the invite code you got from the trip owner:',
             style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 14),
@@ -1464,6 +1642,7 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
               labelText: 'Invite Code',
               hintText: 'e.g. TYO-8821',
               errorText: _error,
+              errorMaxLines: 3,
             ),
           ),
         ],
@@ -1488,20 +1667,32 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
                   final repo = widget.ref.read(tripRepositoryProvider);
                   final userId = widget.ref.read(currentUserIdProvider);
 
-                  final success = await repo.joinTripWithCode(code, userId);
-
-                  if (success) {
-                    final joinedTrip = await repo.getTripByInviteCode(code);
-                    if (joinedTrip != null) {
-                      widget.ref.read(activeTripIdProvider.notifier).selectTrip(joinedTrip.id);
+                  final activeTrip =
+                      widget.ref.read(activeTripIdProvider.notifier);
+                  String error;
+                  try {
+                    if (await repo
+                        .joinTripWithCode(code, userId)
+                        .timeout(const Duration(seconds: 20))) {
+                      final joinedTrip = await repo.getTripByInviteCode(code);
+                      if (joinedTrip != null) {
+                        activeTrip.selectTrip(joinedTrip.id);
+                      }
+                      if (context.mounted) Navigator.pop(context);
+                      return;
                     }
-                    if (context.mounted) Navigator.pop(context);
-                  } else {
-                    setState(() {
-                      _isLoading = false;
-                      _error = 'Invalid invite code. Please check and try again.';
-                    });
+                    error = 'This code does not work. Check it, or ask the '
+                        'trip owner to open Trippy and send it again.';
+                  } catch (e) {
+                    debugPrint('Could not join a trip: $e');
+                    error = 'Could not join. Check your connection and try '
+                        'again.';
                   }
+                  if (!mounted) return;
+                  setState(() {
+                    _isLoading = false;
+                    _error = error;
+                  });
                 },
           child: _isLoading
               ? const SizedBox(
@@ -1526,12 +1717,27 @@ class _ShareTripSheet extends StatefulWidget {
 }
 
 class _ShareTripSheetState extends State<_ShareTripSheet> {
-  late MemberRole _currentRole;
+  late Trip _trip = widget.trip;
+  late MemberRole _currentRole = widget.trip.defaultInviteRole;
+  bool _replacing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _currentRole = widget.trip.defaultInviteRole;
+  Future<void> _replaceCode() async {
+    if (!await confirmNewInviteCode(context)) return;
+    setState(() => _replacing = true);
+    var message = 'New invite code ready to share';
+    try {
+      _trip = await widget.ref
+          .read(tripRepositoryProvider)
+          .resetTripInviteCode(_trip, CodeGenerator.generateInviteCode())
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('Could not replace the invite code: $e');
+      message = 'The code could not be replaced. Check your connection.';
+    }
+    if (!mounted) return;
+    setState(() => _replacing = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -1583,7 +1789,8 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
@@ -1596,21 +1803,27 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      widget.trip.inviteCode,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        fontFamily: 'monospace',
-                        letterSpacing: 2,
-                        color: AppColors.textPrimary,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _trip.inviteCode,
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          fontFamily: 'monospace',
+                          letterSpacing: 2,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
                 ),
+                ),
+                const SizedBox(width: 12),
                 ElevatedButton.icon(
                   onPressed: () {
-                    Clipboard.setData(ClipboardData(text: widget.trip.inviteCode));
+                    Clipboard.setData(ClipboardData(text: _trip.inviteCode));
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('Invite code copied to clipboard!'),
@@ -1624,7 +1837,14 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          if (_trip.ownerId == widget.ref.read(currentUserIdProvider))
+            TextButton.icon(
+              key: const ValueKey('replace_trip_code'),
+              onPressed: _replacing ? null : _replaceCode,
+              icon: const Icon(Icons.autorenew_rounded, size: 16),
+              label: const Text('Replace this code'),
+            ),
+          const SizedBox(height: 16),
 
           // Owner Configures the Default Joining Role (Single Code with configurable role!)
           const Text(
@@ -1652,7 +1872,7 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
             selected: {_currentRole},
             onSelectionChanged: (set) async {
               setState(() => _currentRole = set.first);
-              final updated = widget.trip.copyWith(
+              final updated = _trip = _trip.copyWith(
                 defaultInviteRole: _currentRole,
                 updatedAt: DateTime.now(),
               );

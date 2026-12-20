@@ -21,7 +21,7 @@ void main() {
     setUp(() async {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
 
       repo = MockTripRepository();
       await repo.createTrip(thaiBundle.trip);

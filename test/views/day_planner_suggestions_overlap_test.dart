@@ -88,6 +88,15 @@ void main() {
       expect(find.byKey(const ValueKey('suggestions_pane')), findsOneWidget);
       expect(find.text('SUGGESTIONS FOR TODAY'), findsOneWidget);
 
+      // The header is compact until it is double-tapped.
+      final header =
+          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
+      await tester.tap(header);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+
       // Day header shows start time of first activity (9:00 AM) and end time of last activity (9:00 PM) as Start and End
       expect(find.textContaining('Start: 9:00 AM • End: 9:00 PM'), findsOneWidget);
     });
@@ -115,6 +124,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      // The header is compact until it is double-tapped.
+      final header =
+          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
+      await tester.tap(header);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.textContaining('No activities scheduled'), findsOneWidget);
     });

@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../state/trip_providers.dart';
+import '../onboarding/mcp_setup_wizard.dart';
 
 /// Interactive, non-intrusive welcome experience and feature tour
 /// showcasing Trippy's core capabilities.
 class WelcomeTourDialog extends ConsumerStatefulWidget {
   final bool isRevisit;
 
-  const WelcomeTourDialog({
-    super.key,
-    this.isRevisit = false,
-  });
+  const WelcomeTourDialog({super.key, this.isRevisit = false});
 
   /// Presents the welcome tour dialog.
   static Future<void> show(
@@ -34,7 +33,7 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
-  static const int _totalPages = 5;
+  static const int _totalPages = 6;
 
   @override
   void dispose() {
@@ -45,6 +44,12 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
   void _onSkip() {
     ref.read(welcomeTourCompletedProvider.notifier).setCompleted(true);
     Navigator.of(context).pop();
+  }
+
+  void _onConnectAssistant() {
+    ref.read(welcomeTourCompletedProvider.notifier).setCompleted(true);
+    final navigator = Navigator.of(context)..pop();
+    McpSetupWizard.show(navigator.context);
   }
 
   void _onNext() {
@@ -138,12 +143,18 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     onPressed: _onSkip,
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.textSecondary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       visualDensity: VisualDensity.compact,
                     ),
                     child: Text(
                       widget.isRevisit ? 'Close' : 'Skip',
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -167,26 +178,22 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     badgeColor: AppColors.primary,
                     icon: Icons.view_agenda_rounded,
                     title: 'Visual 24-Hour Day Planner',
-                    description:
-                        'Organize each day visually with an hourly proportional timeline that adapts in real-time.',
+                    description: 'Organize each day visually with an hourly proportional timeline that adapts in real-time.',
                     highlights: const [
                       _HighlightItem(
                         icon: Icons.touch_app_rounded,
                         title: 'Drag & Resize',
-                        subtitle:
-                            'Long-press bottom handles to arm resize mode without interrupting smooth timeline scrolling.',
+                        subtitle: 'Long-press bottom handles to arm resize mode without interrupting smooth timeline scrolling.',
                       ),
                       _HighlightItem(
                         icon: Icons.expand_more_rounded,
                         title: 'Compact Header by Default',
-                        subtitle:
-                            'Maximizes timeline space on mobile. Double-tap the date or tap the down arrow to view wake-up & stay details.',
+                        subtitle: 'Maximizes timeline space on mobile. Double-tap the date or tap the down arrow to view wake-up & stay details.',
                       ),
                       _HighlightItem(
                         icon: Icons.add_circle_outline_rounded,
                         title: 'Smart Activity Sheet',
-                        subtitle:
-                            'Auto-suggests transit to and from airports and infers stay locations.',
+                        subtitle: 'Auto-suggests transit to and from airports and infers stay locations.',
                       ),
                     ],
                   ),
@@ -196,26 +203,22 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     badgeColor: AppColors.stay,
                     icon: Icons.map_rounded,
                     title: 'Multi-Day Overview & Route Maps',
-                    description:
-                        'Seamlessly transition between day schedules, calendar overviews, and interactive geographic maps.',
+                    description: 'Seamlessly transition between day schedules, calendar overviews, and interactive geographic maps.',
                     highlights: const [
                       _HighlightItem(
                         icon: Icons.calendar_view_week_rounded,
                         title: 'Multi-View Itinerary',
-                        subtitle:
-                            'Toggle between Full multi-day cards, Compact summary view, and the Month Calendar.',
+                        subtitle: 'Toggle between Full multi-day cards, Compact summary view, and the Month Calendar.',
                       ),
                       _HighlightItem(
                         icon: Icons.pin_drop_rounded,
                         title: 'Interactive Map Route',
-                        subtitle:
-                            'Visualize sequenced city nodes with transit times, arrival badges, and stay markers.',
+                        subtitle: 'Visualize sequenced city nodes with transit times, arrival badges, and stay markers.',
                       ),
                       _HighlightItem(
                         icon: Icons.timeline_rounded,
                         title: 'Timeline Breadcrumbs',
-                        subtitle:
-                            'Tap any destination along the bottom timeline to center and explore on Google Maps.',
+                        subtitle: 'Tap any destination along the bottom timeline to center and explore on Google Maps.',
                       ),
                     ],
                   ),
@@ -225,55 +228,51 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     badgeColor: AppColors.flight,
                     icon: Icons.flight_takeoff_rounded,
                     title: 'Logistics, Accommodations & Air Travel',
-                    description:
-                        'Keep all hotel reservations, flight numbers, terminals, and gap warnings perfectly organized.',
+                    description: 'Keep all hotel reservations, flight numbers, terminals, and gap warnings perfectly organized.',
                     highlights: const [
                       _HighlightItem(
                         icon: Icons.hotel_rounded,
                         title: 'Multi-Day Stays',
-                        subtitle:
-                            'Track check-in/out dates, addresses, and confirmation codes with automatic stay continuity checks.',
+                        subtitle: 'Track check-in/out dates, addresses, and confirmation codes with automatic stay continuity checks.',
                       ),
                       _HighlightItem(
                         icon: Icons.airplane_ticket_rounded,
                         title: 'Flight Tracking',
-                        subtitle:
-                            'Store flight times, departure/arrival airports, and night flight lodging transitions.',
+                        subtitle: 'Store flight times, departure/arrival airports, and night flight lodging transitions.',
                       ),
                       _HighlightItem(
                         icon: Icons.directions_car_rounded,
                         title: 'Airport Transfers',
-                        subtitle:
-                            'Directly link to/from airport ground transport activities with a single tap.',
+                        subtitle: 'Directly link to/from airport ground transport activities with a single tap.',
                       ),
                     ],
                   ),
                   _buildSlide(
                     stepNumber: 4,
-                    badgeText: 'AI & COLLABORATION',
+                    badgeText: 'TRAVEL TOGETHER',
                     badgeColor: AppColors.transport,
-                    icon: Icons.auto_awesome_rounded,
-                    title: 'Model Context Protocol & Trip Sharing',
+                    icon: Icons.groups_rounded,
+                    title: 'Plan With Friends and Family',
                     description:
-                        'Supercharge travel planning with external AI assistants and real-time multiplayer sharing.',
+                        'Share one trip with your travel party, or link the trips of several parties into a group trip.',
                     highlights: const [
                       _HighlightItem(
                         icon: Icons.group_add_rounded,
-                        title: 'Instant Trip Sharing',
+                        title: 'Invite with a link or code',
                         subtitle:
-                            'Invite companions via 6-character codes with customizable Owner, Editor, or Viewer roles.',
+                            'You choose who can edit and who can only look.',
                       ),
                       _HighlightItem(
-                        icon: Icons.key_rounded,
-                        title: 'Personal Access Tokens (PAT)',
+                        icon: Icons.layers_outlined,
+                        title: 'See the whole group',
                         subtitle:
-                            'Generate cryptographically secure tokens in Settings to connect external tools.',
+                            'Look at your own plan, another party\'s, or everything combined. Private items stay private.',
                       ),
                       _HighlightItem(
-                        icon: Icons.smart_toy_rounded,
-                        title: 'AI Assistants via MCP',
+                        icon: Icons.photo_library_outlined,
+                        title: 'Photos in one place',
                         subtitle:
-                            'Connect Grok Bot, Gemini, or Claude Desktop to add reservations or query your trip.',
+                            'Link everyone\'s photo albums to the trip.',
                       ),
                     ],
                   ),
@@ -283,28 +282,50 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     badgeColor: AppColors.attraction,
                     icon: Icons.offline_pin_rounded,
                     title: 'Travel Without Limits — 100% Offline',
-                    description:
-                        'Never worry about losing signal abroad. All itinerary data and files can be cached locally.',
+                    description: 'Never worry about losing signal abroad. All itinerary data and files can be cached locally.',
                     highlights: const [
                       _HighlightItem(
                         icon: Icons.cloud_download_rounded,
                         title: 'One-Click Trip Cache',
-                        subtitle:
-                            'Download stays, flights, activities, and notes directly to local storage.',
+                        subtitle: 'Download stays, flights, activities, and notes directly to local storage.',
                       ),
                       _HighlightItem(
-                        icon: Icons.attach_file_rounded,
-                        title: 'In-App Attachment Preview',
-                        subtitle:
-                            'Open tickets, boarding passes, and PDF vouchers instantly even in airplane mode.',
+                        icon: Icons.wallet_rounded,
+                        title: 'Travel Wallet',
+                        subtitle: 'Boarding passes, visas, and vouchers in one place. Its button appears at the top the day before you leave; until then, find it in the ⋮ menu.',
                       ),
                       _HighlightItem(
                         icon: Icons.sync_rounded,
                         title: 'Automatic Sync',
-                        subtitle:
-                            'Changes made offline automatically reconcile when internet access is restored.',
+                        subtitle: 'Changes made offline automatically reconcile when internet access is restored.',
                       ),
                     ],
+                  ),
+                  _buildSlide(
+                    stepNumber: 6,
+                    badgeText: 'YOUR AI ASSISTANT',
+                    badgeColor: AppColors.primary,
+                    icon: Icons.auto_awesome_rounded,
+                    title: 'Trippy works best with your AI assistant',
+                    description: 'Connect the assistant you already use, such as ChatGPT or Claude, and it can plan and update your trips for you. Just ask in your own words.',
+                    highlights: const [
+                      _HighlightItem(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        title: 'Ask instead of typing it all in',
+                        subtitle: '"Add dinner on Friday at 8" or "What is missing on day 3?"',
+                      ),
+                      _HighlightItem(
+                        icon: Icons.mail_outline_rounded,
+                        title: 'Add Gmail too',
+                        subtitle: 'With Gmail connected, your assistant finds flight, hotel and booking confirmations and adds them to your trip.',
+                      ),
+                    ],
+                    action: FilledButton.icon(
+                      key: const ValueKey('welcome_tour_connect_ai'),
+                      onPressed: _onConnectAssistant,
+                      icon: const Icon(Icons.link_rounded, size: 18),
+                      label: const Text('Connect my assistant'),
+                    ),
                   ),
                 ],
               ),
@@ -318,24 +339,30 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
               child: Row(
                 children: [
                   // Page Indicators (Dots)
-                  Row(
-                    children: List.generate(_totalPages, (index) {
-                      final isActive = index == _currentPage;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        margin: const EdgeInsets.only(right: 6),
-                        width: isActive ? 22 : 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? AppColors.primary
-                              : Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      );
-                    }),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(_totalPages, (index) {
+                          final isActive = index == _currentPage;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            margin: const EdgeInsets.only(right: 6),
+                            width: isActive ? 22 : 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? AppColors.primary
+                                  : Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
                   ),
-                  const Spacer(),
 
                   // Back Button
                   if (_currentPage > 0)
@@ -344,7 +371,9 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                       onPressed: _onBack,
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                       ),
                       child: const Text('Back'),
                     ),
@@ -363,7 +392,7 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
                     ),
                     label: Text(
                       _currentPage == _totalPages - 1
-                          ? (widget.isRevisit ? 'Done' : "Get Started")
+                          ? (widget.isRevisit ? 'Done' : 'Not now')
                           : 'Next',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
@@ -385,6 +414,7 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
     required String title,
     required String description,
     required List<_HighlightItem> highlights,
+    Widget? action,
   }) {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -393,27 +423,35 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: badgeColor.withValues(alpha: 0.3),
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: badgeColor,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.3),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      badgeText,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: badgeColor,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 'Step $stepNumber of $_totalPages',
                 style: const TextStyle(
@@ -459,55 +497,58 @@ class _WelcomeTourDialogState extends ConsumerState<WelcomeTourDialog> {
           ),
           const SizedBox(height: 16),
           // Highlights List
-          ...highlights.map((h) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(h.icon, size: 16, color: badgeColor),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              h.title,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              h.subtitle,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                                height: 1.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+          ...highlights.map(
+            (h) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200),
                 ),
-              )),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(h.icon, size: 16, color: badgeColor),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            h.title,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            h.subtitle,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ?action,
         ],
       ),
     );

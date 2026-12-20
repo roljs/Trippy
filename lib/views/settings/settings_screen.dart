@@ -1,15 +1,14 @@
-import 'dart:convert';
-import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../core/theme/app_colors.dart';
 import '../../services/offline/attachment_cache_service.dart';
+import '../../state/onboarding_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/welcome_tour_dialog.dart';
+import '../onboarding/mcp_setup_wizard.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -44,16 +43,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (_) {
       return null;
     }
-  }
-
-  String _hashPat(String rawToken) {
-    return sha256.convert(utf8.encode(rawToken.trim())).toString();
-  }
-
-  String _generateSecurePat() {
-    final randomBytes = List<int>.generate(24, (_) => Random.secure().nextInt(256));
-    final tokenHex = randomBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return 'trippy_pat_$tokenHex';
   }
 
   Future<void> _showCreateTokenDialog(BuildContext context, String userId, String? userEmail) async {
@@ -136,33 +125,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                         setDialogState(() => isGenerating = true);
 
-                        final rawToken = _generateSecurePat();
-                        final tokenHash = _hashPat(rawToken);
-                        final prefix = rawToken.length > 15
-                            ? '${rawToken.substring(0, 14)}...'
-                            : rawToken;
-                        final nowIso = DateTime.now().toUtc().toIso8601String();
-
                         try {
-                          await FirebaseFirestore.instance
-                              .collection('mcp_api_keys')
-                              .doc(tokenHash)
-                              .set({
-                            'userId': userId,
-                            'userEmail': userEmail ?? '',
-                            'name': tokenName,
-                            'tokenPrefix': prefix,
-                            'createdAt': nowIso,
-                            'lastUsedAt': nowIso,
-                            'enabled': true,
-                          });
+                          final created = await ref
+                              .read(mcpTokenServiceProvider)
+                              .create(
+                                userId: userId,
+                                userEmail: userEmail,
+                                name: tokenName,
+                              );
 
                           if (dialogCtx.mounted) {
                             Navigator.pop(dialogCtx);
                           }
 
                           if (context.mounted) {
-                            _showTokenGeneratedSuccessDialog(context, tokenName, rawToken);
+                            _showTokenGeneratedSuccessDialog(
+                                context, tokenName, created.token);
                           }
                         } catch (e) {
                           setDialogState(() => isGenerating = false);
@@ -506,6 +484,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 24),
 
           // Section 3: AI Assistant Setup Guides
+          _buildAssistantWizardCard(context),
+          const SizedBox(height: 12),
           _buildAssistantGuideCard(context),
           const SizedBox(height: 24),
 
@@ -1146,6 +1126,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildAssistantWizardCard(BuildContext context) {
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: const ValueKey('settings_mcp_wizard'),
+        leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
+        title: const Text(
+          'Connect your AI assistant',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+        ),
+        subtitle: const Text(
+          'Step by step for ChatGPT, Claude, Gemini, Grok and others',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => McpSetupWizard.show(context),
       ),
     );
   }

@@ -1,35 +1,67 @@
 rules_version = '2';
+
+// Who may use a file follows from the trip it belongs to, so these rules read that
+// trip from Firestore. The Storage service agent needs the "Firebase Rules Firestore
+// Service Agent" role for this; without it, every request for a trip file is denied.
+//
+// Files opened through their download URL (with its token) bypass these rules. Group
+// peers open shared attachments that way, and have no access here: these rules cannot
+// tell a trip's shared files from its private ones.
 service firebase.storage {
   match /b/{bucket}/o {
-    // Helper function to check if user is authenticated
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Trips attachments: allows authenticated users to read and upload attachments
-    // File size limit: 25 MB
+    function isUser(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Denies (by error) when the trip does not exist
+    function tripData(tripId) {
+      return firestore.get(/databases/(default)/documents/trips/$(tripId)).data;
+    }
+
+    function isTripMember(trip) {
+      return request.auth.uid == trip.ownerId ||
+             request.auth.uid in trip.members ||
+             request.auth.uid in trip.get('memberIds', []);
+    }
+
+    function canEditTrip(trip) {
+      return request.auth.uid == trip.ownerId ||
+             trip.members.get(request.auth.uid, '') in ['owner', 'editor'];
+    }
+
+    // A new file under 25 MB, of a type the app uploads (AttachmentUploadHelper
+    // sends application/octet-stream for anything but images and PDFs)
+    function isNewAttachment() {
+      return resource == null &&
+             request.resource.size < 25 * 1024 * 1024 &&
+             (request.resource.contentType.matches('image/.*') ||
+              request.resource.contentType in ['application/pdf', 'application/octet-stream']);
+    }
+
+    // Trip attachments: read by the trip's members, added and deleted by its editors.
+    // Files are never overwritten or changed. The trip must exist before the upload.
     match /trips/{tripId}/attachments/{fileName} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated()
-                   && request.resource.size < 25 * 1024 * 1024;
-      allow delete: if isAuthenticated();
+      allow read: if isAuthenticated() && isTripMember(tripData(tripId));
+      allow create: if isAuthenticated() && isNewAttachment() && canEditTrip(tripData(tripId));
+      allow delete: if isAuthenticated() && canEditTrip(tripData(tripId));
     }
 
-    // User-specific attachments
+    // Private files of one user
     match /users/{userId}/attachments/{fileName} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated()
-                   && (request.auth.uid == userId || request.auth != null)
-                   && request.resource.size < 25 * 1024 * 1024;
-      allow delete: if isAuthenticated();
+      allow read, delete: if isUser(userId);
+      allow create, update: if isUser(userId) && request.resource.size < 25 * 1024 * 1024;
     }
 
-    // General attachments folder
+    // Attachments uploaded before their trip exists. Custom metadata "owner" holds the
+    // uploader's uid; files from before that can only be opened by download URL.
     match /attachments/{fileName} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated()
-                   && request.resource.size < 25 * 1024 * 1024;
-      allow delete: if isAuthenticated();
+      allow get: if isUser(resource.metadata.owner);
+      allow create: if isUser(request.resource.metadata.owner) && isNewAttachment();
+      allow delete: if isUser(resource.metadata.owner);
     }
   }
 }

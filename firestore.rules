@@ -7,44 +7,81 @@ rules_version = '2';
 // Collection: trips
 // Document ID: {tripId} (e.g. trip_japan_2026 or auto-generated UUID)
 // Fields:
-//   - id: string (required, 1-100 chars) - unique trip identifier
+//   - id: string (required, 1-100 chars, immutable) - unique trip identifier
 //   - title: string (required, 1-200 chars) - display title of the trip
 //   - destination: string (required, 1-200 chars) - primary destination(s)
 //   - startDate: string or timestamp (required) - start date of the trip
 //   - endDate: string or timestamp (required) - end date of the trip
-//   - coverImageUrl: string (optional, URL, <= 1000 chars) - cover banner image
+//   - coverImageUrl: string (optional, URL, <= 2000 chars) - cover banner image
 //   - ownerId: string (required, 1-128 chars, immutable for non-owners) - creator user UID
 //   - inviteCode: string (required, 4-20 chars) - alphanumeric join code
 //   - defaultInviteRole: string (required, 'editor' or 'viewer') - role given on join
-//   - members: map (required, userId -> 'owner' | 'editor' | 'viewer')
+//   - members: map (required, <= 100 entries, userId -> 'owner' | 'editor' | 'viewer')
 //   - memberIds: list of strings (optional, <= 100 items) - indexed user UIDs for queries
-//   - dayLocations: map (optional, date string -> list of location strings)
+//   - dayLocations: map (optional, <= 500 entries, date string -> list of location strings)
 //   - startLocation: string (optional, <= 200 chars) - trip origin city
 //   - endLocation: string (optional, <= 200 chars) - trip return city
+//   - notes: string (optional, <= 5000 chars)
+//   - links: list of strings (optional, <= 100 items)
+//   - attachments: list of strings (optional, <= 100 items)
+//   - attachmentMeta: map (optional, <= 500 entries, see isValidAttachmentMeta)
+//   - groupId: string (optional, <= 100 chars) - linked TripGroup ID
+//   - groupPartyName: string (optional, <= 100 chars) - party display name within group
+//   - groupPartyColor: string (optional, <= 20 chars) - hex color for party pill
+//   - groupDefaultVisibility: string (optional, 'shared' or 'private') - default for new items
+//   - groupMemberUserIds: list of strings (optional, <= 200 items) - synced group member UIDs
 //   - createdAt: string or timestamp (required, immutable)
 //   - updatedAt: string or timestamp (required)
+//   - lastModifiedAt: string or timestamp (optional)
+//   - lastModifiedSource: string (optional, 'ui' or 'mcp')
+//   - joinCode: string (optional, <= 150 chars) - "{CODE}:{uid}" of the last user who
+//     joined by code; it proves that this user had the code
+// Read: trip members, and members of the linked group. Others use trip_invites.
+// Join: a user with the code adds only themselves, without reading the trip.
+//
+// Collection: trip_invites
+// Document ID: {CODE} (the trip's inviteCode, trimmed and upper-cased)
+// Lets a signed-in user with the code find the trip to join (get only; no list).
+// Fields:
+//   - inviteCode: string (required, matches {CODE})
+//   - tripId: string (required, 1-100 chars, immutable)
+//   - defaultInviteRole: string (required, same as on the trip)
+//   - updatedAt: string or timestamp (required)
+// Create/Update/Delete: the trip's owner.
 //
 // Collection: trips/{tripId}/stays
 // Document ID: {stayId} (e.g. stay_01 or stay_flight_101)
 // Fields:
-//   - id: string (required, 1-100 chars)
+//   - id: string (required, 1-100 chars, immutable)
 //   - tripId: string (required, matches parent {tripId})
 //   - type: string (required: 'hotel', 'rental', 'overnightFlight', 'nightTrain')
-//   - name: string (required, 1-200 chars)
-//   - address: string (optional, <= 500 chars)
+//   - name: string (required, 1-500 chars)
+//   - address: string (optional, <= 1000 chars)
 //   - checkInDate: string or timestamp (required)
 //   - checkInTime: string (optional, <= 20 chars)
 //   - checkOutDate: string or timestamp (required)
 //   - checkOutTime: string (optional, <= 20 chars)
-//   - confirmationCode: string (optional, <= 100 chars)
-//   - notes: string (optional, <= 2000 chars)
-//   - overnightFlight: map (optional flight backing overnight stay)
+//   - confirmationCode: string (optional, <= 200 chars)
+//   - notes: string (optional, <= 5000 chars)
+//   - links: list of strings (optional, <= 100 items)
+//   - attachments: list of strings (optional, <= 100 items)
+//   - attachmentMeta: map (optional, <= 500 entries, see isValidAttachmentMeta)
+//   - overnightFlight: map (optional, <= 35 entries)
 //   - linkedActivityIds: list of strings (optional, <= 100 items)
+//   - isVisibleToGroup: bool (optional) - peer visibility flag
+//   - groupId: string (optional, <= 100 chars)
+//   - ownerTripId: string (optional, <= 100 chars)
+//   - ownerPartyName: string (optional, <= 100 chars)
+//   - participantTripIds: list of strings (optional, <= 100 items)
+//   - excludedTripIds: list of strings (optional, <= 100 items)
+//   - promotedAt: string or timestamp (optional)
+//   - lastModifiedAt: string or timestamp (optional)
+//   - lastModifiedSource: string (optional, 'ui' or 'mcp')
 //
 // Collection: trips/{tripId}/flights
 // Document ID: {flightId} (e.g. fl_01)
 // Fields:
-//   - id: string (required, 1-100 chars)
+//   - id: string (required, 1-100 chars, immutable)
 //   - tripId: string (required, matches parent {tripId})
 //   - airline: string (required, 1-100 chars)
 //   - flightNumber: string (required, 1-50 chars)
@@ -59,36 +96,173 @@ rules_version = '2';
 //   - terminal: string (optional, <= 50 chars)
 //   - gate: string (optional, <= 50 chars)
 //   - seat: string (optional, <= 50 chars)
-//   - bookingRef: string (optional, <= 100 chars)
-//   - notes: string (optional, <= 2000 chars)
+//   - bookingRef: string (optional, <= 200 chars)
+//   - notes: string (optional, <= 5000 chars)
+//   - links: list of strings (optional, <= 100 items)
+//   - attachments: list of strings (optional, <= 100 items)
+//   - attachmentMeta: map (optional, <= 500 entries, see isValidAttachmentMeta)
 //   - linkedActivityIds: list of strings (optional, <= 100 items)
+//   - isVisibleToGroup: bool (optional)
+//   - groupId: string (optional, <= 100 chars)
+//   - ownerTripId: string (optional, <= 100 chars)
+//   - ownerPartyName: string (optional, <= 100 chars)
+//   - participantTripIds: list of strings (optional, <= 100 items)
+//   - excludedTripIds: list of strings (optional, <= 100 items)
+//   - promotedAt: string or timestamp (optional)
+//   - lastModifiedAt: string or timestamp (optional)
+//   - lastModifiedSource: string (optional, 'ui' or 'mcp')
 //
 // Collection: trips/{tripId}/activities
 // Document ID: {activityId} (e.g. act_101)
 // Fields:
-//   - id: string (required, 1-100 chars)
+//   - id: string (required, 1-100 chars, immutable)
 //   - tripId: string (required, matches parent {tripId})
 //   - date: string or timestamp (required)
-//   - startTime: string (required, <= 20 chars)
+//   - startTime: string (required, 1-20 chars)
 //   - endTime: string (optional, <= 20 chars)
-//   - title: string (required, 1-200 chars)
+//   - title: string (required, 1-500 chars)
 //   - category: string (required: 'attraction', 'dining', 'transport', 'entertainment', 'stay', 'custom')
-//   - location: string (optional, <= 500 chars)
+//   - location: string (optional, <= 1000 chars)
 //   - locations: list of strings (optional, <= 100 items)
 //   - bookingStatus: string (required: 'planned', 'booked', 'ticketed')
-//   - confirmationRef: string (optional, <= 100 chars)
-//   - ticketUrl: string (optional, <= 1000 chars)
-//   - notes: string (optional, <= 2000 chars)
-//   - cost: number (optional, >= 0)
+//   - confirmationRef: string (optional, <= 200 chars)
+//   - ticketUrl: string (optional, <= 2000 chars)
+//   - notes: string (optional, <= 5000 chars)
+//   - links: list of strings (optional, <= 100 items)
+//   - attachments: list of strings (optional, <= 100 items)
+//   - attachmentMeta: map (optional, <= 500 entries, see isValidAttachmentMeta)
+//   - cost: number (optional, >= 0, <= 1000000000)
 //   - isCompleted: bool (required)
 //   - stayId: string (optional, <= 100 chars)
 //   - flightId: string (optional, <= 100 chars)
 //   - mealType: string (optional, <= 50 chars)
-//   - fromLocation: string (optional, <= 500 chars)
-//   - toLocation: string (optional, <= 500 chars)
+//   - fromLocation: string (optional, <= 1000 chars)
+//   - toLocation: string (optional, <= 1000 chars)
 //   - transportDirection: string (optional: 'to_airport', 'from_airport')
 //   - fromStayId: string (optional, <= 100 chars)
 //   - toStayId: string (optional, <= 100 chars)
+//   - isVisibleToGroup: bool (optional)
+//   - groupId: string (optional, <= 100 chars)
+//   - ownerTripId: string (optional, <= 100 chars)
+//   - ownerPartyName: string (optional, <= 100 chars)
+//   - participantTripIds: list of strings (optional, <= 100 items)
+//   - excludedTripIds: list of strings (optional, <= 100 items)
+//   - promotedAt: string or timestamp (optional)
+//   - lastModifiedAt: string or timestamp (optional)
+//   - lastModifiedSource: string (optional, 'ui' or 'mcp')
+//
+// Collection: group_invites
+// Document ID: {inviteCode} (e.g. GRP-8821)
+// Safe public preview lookup (get only; no list; contains zero PII).
+// Fields:
+//   - inviteCode: string (required, matches {inviteCode}, 4-20 chars, immutable)
+//   - groupId: string (required, 1-100 chars, immutable)
+//   - title: string (required, 1-200 chars)
+//   - destination: string (required, 1-200 chars)
+//   - startDate: string or timestamp (required)
+//   - endDate: string or timestamp (required)
+//   - hostPartyName: string (required, 1-100 chars)
+//   - partyCount: int (required, 0-100)
+//   - updatedAt: string or timestamp (required)
+//   - status: string (optional, 'active' | 'dissolved'; missing means 'active')
+// Create/Update: group member, only while the group is active after the commit.
+// A user joining with a trip updates it in the same commit, to prove they have the code.
+// Delete: effective owner of the group.
+//
+// Collection: trip_groups
+// Document ID: {groupId}
+// Fields:
+//   - id: string (required, matches {groupId}, 1-100 chars, immutable)
+//   - title: string (required, 1-200 chars)
+//   - destination: string (required, 1-200 chars)
+//   - startDate: string or timestamp (required)
+//   - endDate: string or timestamp (required)
+//   - inviteCode: string (required, 4-20 chars) - only the owner may change it, in
+//     one commit that also replaces the group_invites document
+//   - createdByUserId: string (required, 1-128 chars, immutable)
+//   - ownerUserId: string (optional, 1-128 chars) - group owner; missing means
+//     createdByUserId ("effective owner"). Always listed in memberUserIds.
+//   - status: string (optional, 'active' | 'dissolved'; missing means 'active')
+//     Only the owner may dissolve a group, and it can never be re-activated.
+//   - memberUserIds: list of strings (required, <= 200 items)
+//   - partyTrips: map (required, 0-50 entries, tripId -> GroupPartySummary)
+//   - createdAt: string or timestamp (required, immutable)
+//   - updatedAt: string or timestamp (required)
+// Read: group members only. Others see just the group_invites preview.
+// Update: the owner manages everything; other members (and users joining with a
+// trip) may only touch the one partyTrips entry of a trip they can edit. They
+// cannot remove a user from memberUserIds while a remaining party lists them, nor
+// add a group member who is in no party to their own party (and then remove them).
+// Joining with a trip requires the invite code: the same commit must change
+// group_invites/{inviteCode, upper-cased}. A user who joins a trip that is
+// already in the group, in any role, may add only their own uid to that party's
+// memberIds and to memberUserIds, and needs no code.
+// Delete: effective owner only.
+//
+// Subcollections: trip_groups/{groupId}/{activities|stays|flights}/{itemId}
+//   - Standard Activity/Stay/Flight schema with required groupId == {groupId}
+//     and ownerTripId (party trip ID in group.partyTrips).
+//   - Read: any member of trip_groups/{groupId}.
+//   - Create/Delete: group member who can edit ownerTripId (create requires an
+//     active group).
+//   - Update: ownerTripId editor (including ownership transfer to another
+//     party in group.partyTrips), OR non-owner group member modifying ONLY
+//     excludedTripIds (and optional lastModifiedAt / lastModifiedSource).
+//
+// Subcollection: trip_groups/{groupId}/{activities|stays|flights}/{itemId}/party_details/{partyTripId}
+// Fields:
+//   - partyTripId: string (required, matches {partyTripId}, 1-100 chars)
+//   - partyDisplayName: string (required, 1-100 chars)
+//   - groupId: string (required, matches {groupId}, 1-100 chars)
+//   - itemType: string (required, matches parent collection: 'activity' | 'stay' | 'flight')
+//   - itemId: string (required, matches {itemId}, 1-100 chars)
+//   - isSharedWithGroup: bool (required)
+//   - seat: string (optional, <= 50 chars)
+//   - confirmationRef: string (optional, <= 200 chars)
+//   - notes: string (optional, <= 5000 chars)
+//   - links: list of strings (optional, <= 100 items)
+//   - attachments: list of strings (optional, <= 100 items)
+//   - attachmentMeta: map (optional, <= 500 entries, see isValidAttachmentMeta)
+//   - updatedAt: string or timestamp (required)
+// Delete: group member who can edit partyTripId or the parent item's ownerTripId.
+//
+// Subcollections: trips/{tripId}/photo_albums/{albumId} (private to the trip)
+//                 trip_groups/{groupId}/photo_albums/{albumId} (shared with the group)
+// Links to albums at external photo services; no photos are stored.
+// Fields:
+//   - id: string (required, matches {albumId}, 1-100 chars)
+//   - title: string (required, 1-200 chars)
+//   - provider: string (required, 'lightroom' | 'onedrive' | 'google_drive' |
+//     'google_photos' | 'amazon_photos' | 'icloud' | 'other')
+//   - webUrl: string (required, https:// only, <= 2000 chars)
+//   - externalAlbumId: string (optional, <= 500 chars)
+//   - ownerTripId: string (required, immutable; {tripId} for a trip album)
+//   - ownerUserId: string (required, 1-128 chars, immutable) - who linked it
+//   - ownerPartyName: string (optional, <= 200 chars)
+//   - isPrimary: bool (required)
+//   - isSharedWithGroup: bool (required; false on a trip, true on a group)
+//   - createdAt: string or timestamp (required)
+//   - updatedAt: string or timestamp (required)
+// Sharing an album, or taking it back, moves it between the two in one commit.
+// Trip albums: read by trip members, written by trip editors. A moved album keeps
+// its ownerUserId, so that may be someone other than the caller.
+// Group albums:
+//   - Read: any member of trip_groups/{groupId}.
+//   - Create: group member who can edit ownerTripId, a party of the active group.
+//     ownerUserId is the caller or a traveller of that party.
+//   - Update: ownerTripId editor; or the group owner, only isPrimary and updatedAt.
+//   - Delete: ownerTripId editor, or the group owner.
+//
+// Collection: mcp_api_keys
+// Document ID: {keyHash}
+// Fields:
+//   - userId: string (required, 1-128 chars, immutable)
+//   - userEmail: string (optional, <= 320 chars)
+//   - name: string (optional, <= 200 chars)
+//   - tokenPrefix: string (optional, <= 100 chars)
+//   - createdAt: string or timestamp (optional)
+//   - lastUsedAt: string or timestamp (optional)
+//   - enabled: bool (required)
 //
 // ===============================================================
 
@@ -103,12 +277,21 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
     function isValidString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
     function isValidOptionalString(map, key, maxLen) {
-      return !(key in map) || map[key] == null || (map[key] is string && map[key].size() <= maxLen);
+      let val = map.get(key, null);
+      return val == null || (val is string && val.size() <= maxLen);
     }
 
     function isValidDate(val) {
@@ -116,15 +299,31 @@ service cloud.firestore {
              (val is string && val.size() >= 10 && val.size() <= 50);
     }
 
+    function isValidOptionalDate(map, key) {
+      let val = map.get(key, null);
+      return val == null || isValidDate(val);
+    }
+
     function isValidUrl(url) {
-      return url == null || (url is string && (url.matches("^https?://.*") || url.size() == 0));
+      return url == null ||
+             (url is string &&
+              url.size() <= 2000 &&
+              (url.matches("^https?://.*") || url.size() == 0));
     }
 
     function isValidStringList(listVal, maxItems) {
       return listVal == null || (listVal is list && listVal.size() <= maxItems);
     }
 
-    // --- Role-Based Access Helpers ---
+    // Extras for the attachments: sha256 of the URL -> {category?, isPinned, mimeType?}.
+    // Saves are merged, so entries of removed attachments stay behind; hence the room
+    // above the 100 attachments. Rules cannot loop, so the entries are not validated.
+    function isValidAttachmentMeta(data) {
+      let meta = data.get('attachmentMeta', null);
+      return meta == null || (meta is map && meta.size() <= 500);
+    }
+
+    // --- Role-Based Access Helpers (Trips) ---
 
     function isDocTripMember(tripData) {
       return isAuthenticated() && (
@@ -136,41 +335,155 @@ service cloud.firestore {
 
     function isParentTripMember(tripId) {
       return isAuthenticated() &&
+             tripId is string && tripId.size() > 0 &&
              exists(/databases/$(database)/documents/trips/$(tripId)) &&
              isDocTripMember(get(/databases/$(database)/documents/trips/$(tripId)).data);
     }
 
     function isDocTripOwner(tripData) {
-      return isAuthenticated() && tripData.ownerId == request.auth.uid;
+      return isOwner(tripData.ownerId);
     }
 
     function canDocEditTrip(tripData) {
       return isAuthenticated() && (
         tripData.ownerId == request.auth.uid ||
-        ('members' in tripData &&
-         request.auth.uid in tripData.members &&
-         (tripData.members[request.auth.uid] == 'owner' ||
-          tripData.members[request.auth.uid] == 'editor'))
+        tripData.members.get(request.auth.uid, '') in ['owner', 'editor']
       );
     }
 
     function canEditParentTrip(tripId) {
-      return isAuthenticated() &&
-             exists(/databases/$(database)/documents/trips/$(tripId)) &&
+      return tripId is string && tripId.size() > 0 &&
              canDocEditTrip(get(/databases/$(database)/documents/trips/$(tripId)).data);
+    }
+
+    // --- Role-Based Access Helpers (Trip Groups) ---
+
+    function isDocGroupMember(groupData) {
+      return isAuthenticated() && request.auth.uid in groupData.memberUserIds;
+    }
+
+    function isGroupMember(groupId) {
+      return isAuthenticated() &&
+             groupId is string && groupId.size() > 0 &&
+             isDocGroupMember(get(/databases/$(database)/documents/trip_groups/$(groupId)).data);
+    }
+
+    function isGroupMemberAfter(groupId) {
+      return isAuthenticated() &&
+             groupId is string && groupId.size() > 0 &&
+             existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)) &&
+             isDocGroupMember(getAfter(/databases/$(database)/documents/trip_groups/$(groupId)).data);
+    }
+
+    function isPartyInGroup(groupId, partyTripId) {
+      return groupId is string && groupId.size() > 0 &&
+             partyTripId is string && partyTripId.size() > 0 &&
+             partyTripId in get(/databases/$(database)/documents/trip_groups/$(groupId)).data.partyTrips;
+    }
+
+    // Same as canEditParentTrip, but sees a trip created in the same atomic commit
+    function canEditTripAfter(tripId) {
+      return isAuthenticated() &&
+             tripId is string && tripId.size() > 0 &&
+             existsAfter(/databases/$(database)/documents/trips/$(tripId)) &&
+             canDocEditTrip(getAfter(/databases/$(database)/documents/trips/$(tripId)).data);
+    }
+
+    // Effective owner / status: legacy docs lack both fields, and clients backfill
+    // the defaults. Always compare these values, never the raw fields.
+    function groupOwnerId(groupData) {
+      return 'ownerUserId' in groupData ? groupData.ownerUserId : groupData.createdByUserId;
+    }
+
+    function groupStatus(data) {
+      return 'status' in data ? data.status : 'active';
+    }
+
+    function isGroupOwner(groupId) {
+      return isAuthenticated() &&
+             groupId is string && groupId.size() > 0 &&
+             exists(/databases/$(database)/documents/trip_groups/$(groupId)) &&
+             request.auth.uid == groupOwnerId(get(/databases/$(database)/documents/trip_groups/$(groupId)).data);
+    }
+
+    function isGroupActiveAfter(groupId) {
+      return existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)) &&
+             groupStatus(getAfter(/databases/$(database)/documents/trip_groups/$(groupId)).data) == 'active';
+    }
+
+    // A new Group Item needs an active group, and an owning party in that group
+    // whose trip the user can edit. Denies (by error) when the group is missing.
+    function canCreateGroupItem(groupId, ownerTripId) {
+      let group = get(/databases/$(database)/documents/trip_groups/$(groupId)).data;
+      return isDocGroupMember(group) &&
+             groupStatus(group) == 'active' &&
+             ownerTripId in group.partyTrips &&
+             canEditParentTrip(ownerTripId);
+    }
+
+    // Whether the user can edit the trip that owns a Group Item. Uses the
+    // pre-commit item, so it still works when the item is deleted in the same batch.
+    function canEditGroupItemOwnerTrip(groupId, collectionName, itemId) {
+      return exists(/databases/$(database)/documents/trip_groups/$(groupId)/$(collectionName)/$(itemId)) &&
+             canEditParentTrip(get(/databases/$(database)/documents/trip_groups/$(groupId)/$(collectionName)/$(itemId)).data.ownerTripId);
+    }
+
+    // Delete of a party_details overlay. The item owner's path comes first so a
+    // batch purging many overlays never has to fetch the peers' trips.
+    // Must not use resource.data: deleting a missing overlay is allowed.
+    function canDeletePartyDetails(groupId, collectionName, itemId, partyTripId) {
+      return isGroupMember(groupId) && (
+        canEditGroupItemOwnerTrip(groupId, collectionName, itemId) ||
+        canEditParentTrip(partyTripId)
+      );
+    }
+
+    // Authoritative check for peer subcollection reads (uses TripGroup as source of truth)
+    function isParentTripGroupMember(tripId) {
+      return isAuthenticated() &&
+             tripId is string && tripId.size() > 0 &&
+             exists(/databases/$(database)/documents/trips/$(tripId)) &&
+             'groupId' in get(/databases/$(database)/documents/trips/$(tripId)).data &&
+             isGroupMember(get(/databases/$(database)/documents/trips/$(tripId)).data.groupId);
+    }
+
+    // Read-only peer check for /trips/{tripId} document get
+    function isDocTripPeerGroupMember(tripData) {
+      return isAuthenticated() &&
+             'groupId' in tripData &&
+             tripData.groupId is string &&
+             tripData.groupId.size() > 0 && (
+               isGroupMember(tripData.groupId) ||
+               ('groupMemberUserIds' in tripData &&
+                tripData.groupMemberUserIds is list &&
+                request.auth.uid in tripData.groupMemberUserIds)
+             );
     }
 
     // ===============================================================
     // Domain Validators
     // ===============================================================
 
+    function hasValidGroupItemOptionalFields(data) {
+      return data.get('isVisibleToGroup', null) in [null, true, false] &&
+             isValidOptionalString(data, 'groupId', 100) &&
+             isValidOptionalString(data, 'ownerTripId', 100) &&
+             isValidOptionalString(data, 'ownerPartyName', 100) &&
+             isValidStringList(data.get('participantTripIds', null), 100) &&
+             isValidStringList(data.get('excludedTripIds', null), 100) &&
+             isValidOptionalDate(data, 'promotedAt');
+    }
+
     function isValidTrip(data) {
       let allowed = [
         'id', 'title', 'destination', 'startDate', 'endDate',
         'coverImageUrl', 'ownerId', 'inviteCode', 'defaultInviteRole',
         'members', 'memberIds', 'dayLocations', 'startLocation',
-        'endLocation', 'notes', 'links', 'attachments', 'createdAt', 'updatedAt',
-        'lastModifiedAt', 'lastModifiedSource'
+        'endLocation', 'notes', 'links', 'attachments', 'attachmentMeta',
+        'groupId', 'groupPartyName', 'groupPartyColor',
+        'groupDefaultVisibility', 'groupMemberUserIds',
+        'createdAt', 'updatedAt',
+        'lastModifiedAt', 'lastModifiedSource', 'joinCode'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.id, 1, 100) &&
@@ -181,31 +494,69 @@ service cloud.firestore {
              isValidString(data.ownerId, 1, 128) &&
              isValidString(data.inviteCode, 4, 20) &&
              data.defaultInviteRole in ['editor', 'viewer'] &&
-             data.members is map &&
+             data.members is map && data.members.size() <= 100 &&
              isValidDate(data.createdAt) &&
              isValidDate(data.updatedAt) &&
              (!('coverImageUrl' in data) || isValidUrl(data.coverImageUrl)) &&
              isValidOptionalString(data, 'startLocation', 200) &&
              isValidOptionalString(data, 'endLocation', 200) &&
              isValidOptionalString(data, 'notes', 5000) &&
-             (!('links' in data) || isValidStringList(data.links, 100)) &&
-             (!('attachments' in data) || isValidStringList(data.attachments, 100)) &&
-             (!('memberIds' in data) || isValidStringList(data.memberIds, 100)) &&
-             (!('dayLocations' in data) || data.dayLocations == null || data.dayLocations is map) &&
-             (!('lastModifiedAt' in data) || isValidDate(data.lastModifiedAt)) &&
-             (!('lastModifiedSource' in data) || data.lastModifiedSource == null || data.lastModifiedSource in ['ui', 'mcp']);
+             isValidStringList(data.get('links', null), 100) &&
+             isValidStringList(data.get('attachments', null), 100) &&
+             isValidAttachmentMeta(data) &&
+             isValidStringList(data.get('memberIds', null), 100) &&
+             (!('dayLocations' in data) || data.dayLocations == null || (data.dayLocations is map && data.dayLocations.size() <= 500)) &&
+             isValidOptionalString(data, 'groupId', 100) &&
+             isValidOptionalString(data, 'groupPartyName', 100) &&
+             isValidOptionalString(data, 'groupPartyColor', 20) &&
+             isValidOptionalString(data, 'joinCode', 150) &&
+             (!('groupDefaultVisibility' in data) || data.groupDefaultVisibility == null || data.groupDefaultVisibility in ['shared', 'private']) &&
+             isValidStringList(data.get('groupMemberUserIds', null), 200) &&
+             isValidOptionalDate(data, 'lastModifiedAt') &&
+             data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
     }
 
-    function isValidStay(data, tripId) {
+    // The joiner cannot read the trip, so this is a blind update. joinCode stays on the
+    // trip afterwards; with the uid in it, the code of one joiner proves nothing for the
+    // next user, who must therefore know the code to write their own.
+    function isJoiningTripWithCode(oldTrip, newTrip) {
+      let uid = request.auth.uid;
+      let oldIds = oldTrip.get('memberIds', []);
+      return newTrip.joinCode == oldTrip.inviteCode.trim().upper() + ':' + uid &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly([
+               'members', 'memberIds', 'joinCode',
+               'updatedAt', 'lastModifiedAt', 'lastModifiedSource'
+             ]) &&
+             !(uid in oldTrip.members) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly([uid]) &&
+             newTrip.members[uid] == oldTrip.defaultInviteRole &&
+             newTrip.memberIds == (uid in oldIds ? oldIds : oldIds.concat([uid]));
+    }
+
+    // Must match the trip as it is after the commit
+    function isValidTripInvite(data, code) {
+      let trip = getAfter(/databases/$(database)/documents/trips/$(data.tripId)).data;
+      return data.keys().hasOnly(['inviteCode', 'tripId', 'defaultInviteRole', 'updatedAt']) &&
+             data.inviteCode == code &&
+             isValidString(data.tripId, 1, 100) &&
+             isValidDate(data.updatedAt) &&
+             isOwner(trip.ownerId) &&
+             trip.inviteCode.trim().upper() == code &&
+             data.defaultInviteRole == trip.defaultInviteRole;
+    }
+
+    function isValidStayFields(data) {
       let allowed = [
         'id', 'tripId', 'type', 'name', 'address', 'checkInDate',
         'checkInTime', 'checkOutDate', 'checkOutTime', 'confirmationCode',
-        'notes', 'overnightFlight', 'linkedActivityIds', 'links', 'attachments',
+        'notes', 'overnightFlight', 'linkedActivityIds', 'links', 'attachments', 'attachmentMeta',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.id, 1, 100) &&
-             data.tripId == tripId &&
+             isValidString(data.tripId, 1, 100) &&
              data.type in ['hotel', 'rental', 'overnightFlight', 'nightTrain'] &&
              isValidString(data.name, 1, 500) &&
              isValidDate(data.checkInDate) &&
@@ -215,26 +566,40 @@ service cloud.firestore {
              isValidOptionalString(data, 'checkOutTime', 20) &&
              isValidOptionalString(data, 'confirmationCode', 200) &&
              isValidOptionalString(data, 'notes', 5000) &&
-             (!('overnightFlight' in data) || data.overnightFlight == null || data.overnightFlight is map) &&
-             (!('linkedActivityIds' in data) || isValidStringList(data.linkedActivityIds, 100)) &&
-             (!('links' in data) || isValidStringList(data.links, 100)) &&
-             (!('attachments' in data) || isValidStringList(data.attachments, 100)) &&
-             (!('lastModifiedAt' in data) || isValidDate(data.lastModifiedAt)) &&
-             (!('lastModifiedSource' in data) || data.lastModifiedSource == null || data.lastModifiedSource in ['ui', 'mcp']);
+             (!('overnightFlight' in data) || data.overnightFlight == null || (data.overnightFlight is map && data.overnightFlight.size() <= 35)) &&
+             isValidStringList(data.get('linkedActivityIds', null), 100) &&
+             isValidStringList(data.get('links', null), 100) &&
+             isValidStringList(data.get('attachments', null), 100) &&
+             isValidAttachmentMeta(data) &&
+             hasValidGroupItemOptionalFields(data) &&
+             isValidOptionalDate(data, 'lastModifiedAt') &&
+             data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
     }
 
-    function isValidFlight(data, tripId) {
+    function isValidStay(data, tripId) {
+      return isValidStayFields(data) && data.tripId == tripId;
+    }
+
+    function isValidGroupStay(data, groupId) {
+      return isValidStayFields(data) &&
+             data.groupId == groupId &&
+             data.ownerTripId.size() > 0;
+    }
+
+    function isValidFlightFields(data) {
       let allowed = [
         'id', 'tripId', 'airline', 'flightNumber', 'departureAirport',
         'arrivalAirport', 'departureTime', 'arrivalTime', 'isOvernight',
         'isNightStay', 'isMainArrival', 'isMainDeparture', 'terminal',
         'gate', 'seat', 'bookingRef', 'notes', 'linkedActivityIds',
-        'links', 'attachments',
+        'links', 'attachments', 'attachmentMeta',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.id, 1, 100) &&
-             data.tripId == tripId &&
+             isValidString(data.tripId, 1, 100) &&
              isValidString(data.airline, 1, 100) &&
              isValidString(data.flightNumber, 1, 50) &&
              isValidString(data.departureAirport, 1, 100) &&
@@ -250,26 +615,40 @@ service cloud.firestore {
              isValidOptionalString(data, 'seat', 50) &&
              isValidOptionalString(data, 'bookingRef', 200) &&
              isValidOptionalString(data, 'notes', 5000) &&
-             (!('linkedActivityIds' in data) || isValidStringList(data.linkedActivityIds, 100)) &&
-             (!('links' in data) || isValidStringList(data.links, 100)) &&
-             (!('attachments' in data) || isValidStringList(data.attachments, 100)) &&
-             (!('lastModifiedAt' in data) || isValidDate(data.lastModifiedAt)) &&
-             (!('lastModifiedSource' in data) || data.lastModifiedSource == null || data.lastModifiedSource in ['ui', 'mcp']);
+             isValidStringList(data.get('linkedActivityIds', null), 100) &&
+             isValidStringList(data.get('links', null), 100) &&
+             isValidStringList(data.get('attachments', null), 100) &&
+             isValidAttachmentMeta(data) &&
+             hasValidGroupItemOptionalFields(data) &&
+             isValidOptionalDate(data, 'lastModifiedAt') &&
+             data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
     }
 
-    function isValidActivity(data, tripId) {
+    function isValidFlight(data, tripId) {
+      return isValidFlightFields(data) && data.tripId == tripId;
+    }
+
+    function isValidGroupFlight(data, groupId) {
+      return isValidFlightFields(data) &&
+             data.groupId == groupId &&
+             data.ownerTripId.size() > 0;
+    }
+
+    function isValidActivityFields(data) {
       let allowed = [
         'id', 'tripId', 'date', 'startTime', 'endTime', 'title',
         'category', 'location', 'locations', 'bookingStatus', 'confirmationRef',
         'ticketUrl', 'notes', 'cost', 'isCompleted', 'stayId',
         'flightId', 'mealType', 'fromLocation', 'toLocation',
         'transportDirection', 'fromStayId', 'toStayId',
-        'links', 'attachments',
+        'links', 'attachments', 'attachmentMeta',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.id, 1, 100) &&
-             data.tripId == tripId &&
+             isValidString(data.tripId, 1, 100) &&
              isValidDate(data.date) &&
              isValidString(data.startTime, 1, 20) &&
              isValidString(data.title, 1, 500) &&
@@ -278,7 +657,7 @@ service cloud.firestore {
              data.isCompleted is bool &&
              isValidOptionalString(data, 'endTime', 20) &&
              isValidOptionalString(data, 'location', 1000) &&
-             (!('locations' in data) || isValidStringList(data.locations, 100)) &&
+             isValidStringList(data.get('locations', null), 100) &&
              isValidOptionalString(data, 'confirmationRef', 200) &&
              isValidOptionalString(data, 'ticketUrl', 2000) &&
              isValidOptionalString(data, 'notes', 5000) &&
@@ -289,12 +668,353 @@ service cloud.firestore {
              isValidOptionalString(data, 'toLocation', 1000) &&
              isValidOptionalString(data, 'fromStayId', 100) &&
              isValidOptionalString(data, 'toStayId', 100) &&
-             (!('transportDirection' in data) || data.transportDirection == null || data.transportDirection in ['to_airport', 'from_airport']) &&
-             (!('cost' in data) || data.cost == null || (data.cost is number && data.cost >= 0)) &&
-             (!('links' in data) || isValidStringList(data.links, 100)) &&
-             (!('attachments' in data) || isValidStringList(data.attachments, 100)) &&
-             (!('lastModifiedAt' in data) || isValidDate(data.lastModifiedAt)) &&
-             (!('lastModifiedSource' in data) || data.lastModifiedSource == null || data.lastModifiedSource in ['ui', 'mcp']);
+             data.get('transportDirection', null) in [null, 'to_airport', 'from_airport'] &&
+             (!('cost' in data) || data.cost == null || (data.cost is number && data.cost >= 0 && data.cost <= 1000000000)) &&
+             isValidStringList(data.get('links', null), 100) &&
+             isValidStringList(data.get('attachments', null), 100) &&
+             isValidAttachmentMeta(data) &&
+             hasValidGroupItemOptionalFields(data) &&
+             isValidOptionalDate(data, 'lastModifiedAt') &&
+             data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
+    }
+
+    function isValidActivity(data, tripId) {
+      return isValidActivityFields(data) && data.tripId == tripId;
+    }
+
+    function isValidGroupActivity(data, groupId) {
+      return isValidActivityFields(data) &&
+             data.groupId == groupId &&
+             data.ownerTripId.size() > 0;
+    }
+
+    function isValidGroupInvitePreview(data, inviteCode) {
+      let required = [
+        'inviteCode', 'groupId', 'title', 'destination',
+        'startDate', 'endDate', 'hostPartyName', 'partyCount', 'updatedAt'
+      ];
+      return data.keys().hasOnly(required.concat(['status'])) &&
+             data.keys().hasAll(required) &&
+             groupStatus(data) in ['active', 'dissolved'] &&
+             data.inviteCode == inviteCode &&
+             isValidString(data.inviteCode, 4, 20) &&
+             isValidString(data.groupId, 1, 100) &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.destination, 1, 200) &&
+             isValidDate(data.startDate) &&
+             isValidDate(data.endDate) &&
+             isValidString(data.hostPartyName, 1, 100) &&
+             data.partyCount is int && data.partyCount >= 0 && data.partyCount <= 100 &&
+             isValidDate(data.updatedAt);
+    }
+
+    function isValidTripGroup(data, groupId) {
+      let required = [
+        'id', 'title', 'destination', 'startDate', 'endDate',
+        'inviteCode', 'createdByUserId', 'memberUserIds',
+        'partyTrips', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(required.concat(['ownerUserId', 'status'])) &&
+             data.keys().hasAll(required) &&
+             isValidString(groupOwnerId(data), 1, 128) &&
+             groupStatus(data) in ['active', 'dissolved'] &&
+             data.id == groupId &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.destination, 1, 200) &&
+             isValidDate(data.startDate) &&
+             isValidDate(data.endDate) &&
+             isValidString(data.inviteCode, 4, 20) &&
+             isValidString(data.createdByUserId, 1, 128) &&
+             data.memberUserIds is list && data.memberUserIds.size() <= 200 &&
+             data.partyTrips is map && data.partyTrips.size() <= 50 &&
+             isValidDate(data.createdAt) &&
+             isValidDate(data.updatedAt);
+    }
+
+    // --- Trip Group Update Authorization ---
+
+    // The half of keys that holds the one changed key; a single key is kept as is
+    function changedHalf(keys, changed) {
+      let mid = (keys.size() + 1) / 2;
+      return changed.hasAny(keys[0:mid]) ? keys[0:mid] : keys[mid:keys.size()];
+    }
+
+    // Searches for the key of the one modified partyTrips entry. Rules cannot turn a
+    // Set into a List, so this halves the keys until one is left: 6 times covers up
+    // to 64, and a group has at most 50. Checking keys one by one would exceed the limit of
+    // 1000 expressions per request. Only call it when exactly one key changed.
+    function searchChangedPartyKey(keys, changed) {
+      let upTo16 = changedHalf(changedHalf(keys, changed), changed);
+      let upTo4 = changedHalf(changedHalf(upTo16, changed), changed);
+      return changedHalf(changedHalf(upTo4, changed), changed)[0];
+    }
+
+    // Key of the one modified partyTrips entry. Normally that entry's own tripId,
+    // trusted only if it is the changed key; the search costs far more expressions.
+    function changedPartyKey(oldParties, newParties, changed) {
+      let tripId = newParties.values().removeAll(oldParties.values()).concat([{}])[0].get('tripId', '');
+      return changed.hasOnly([tripId]) ? tripId : searchChangedPartyKey(newParties.keys(), changed);
+    }
+
+    // memberUserIds may only gain uids from mayAdd and lose uids from mayRemove
+    function isMemberChangeWithin(oldIds, newIds, mayAdd, mayRemove) {
+      return newIds.removeAll(oldIds).removeAll(mayAdd).size() == 0 &&
+             oldIds.removeAll(newIds).removeAll(mayRemove).size() == 0;
+    }
+
+    // The uids that none of these ten parties lists
+    function unlistedInTen(uids, p) {
+      return uids.removeAll(p[0].memberIds).removeAll(p[1].memberIds)
+                 .removeAll(p[2].memberIds).removeAll(p[3].memberIds)
+                 .removeAll(p[4].memberIds).removeAll(p[5].memberIds)
+                 .removeAll(p[6].memberIds).removeAll(p[7].memberIds)
+                 .removeAll(p[8].memberIds).removeAll(p[9].memberIds);
+    }
+
+    // The uids that no party lists, for up to the maximum of 50 parties. Nine empty
+    // parties are appended, so that every real one is in a full ten.
+    function unlisted(uids, parties) {
+      let none = {'memberIds': []};
+      let p = parties.concat([none, none, none, none, none, none, none, none, none]);
+      let a = p.size() < 10 ? uids : unlistedInTen(uids, p[0:10]);
+      let b = p.size() < 20 ? a : unlistedInTen(a, p[10:20]);
+      let c = p.size() < 30 ? b : unlistedInTen(b, p[20:30]);
+      let d = p.size() < 40 ? c : unlistedInTen(c, p[30:40]);
+      return p.size() < 50 ? d : unlistedInTen(d, p[40:50]);
+    }
+
+    // Stops a member from removing someone else's traveller, in one step or by first
+    // adding them to their own party:
+    // - users who leave the group may not be listed by any remaining party;
+    // - group members who are added to the party must already be in another party
+    //   (or be the caller or the group owner, who can never be dropped).
+    // ownParty is the entry after the update, or an empty one when it was removed.
+    function areOtherMembersRespected(oldGroup, newGroup, oldPartyIds, ownParty) {
+      let dropped = oldGroup.memberUserIds.removeAll(newGroup.memberUserIds);
+      let added = ownParty.memberIds.removeAll(oldPartyIds);
+      let claimed = added.removeAll(added.removeAll(oldGroup.memberUserIds))
+                         .removeAll([request.auth.uid, groupOwnerId(oldGroup)]);
+      return (dropped.size() == 0 && claimed.size() == 0) ||
+             (dropped.removeAll(ownParty.memberIds) == dropped &&
+              unlisted(dropped.concat(claimed), newGroup.partyTrips.values().removeAll([ownParty])) == dropped);
+    }
+
+    // Proof that the user has the group's invite code: the same commit changes the
+    // invite, whose ID is the code. Denies (by error) when the invite is missing
+    // before or after the commit.
+    function isInviteCodeProven(group) {
+      let invite = /databases/$(database)/documents/group_invites/$(group.inviteCode.trim().upper());
+      return get(invite).data != getAfter(invite).data;
+    }
+
+    function canAddParty(oldGroup, newGroup, tripId) {
+      return groupStatus(newGroup) == 'active' &&
+             canEditTripAfter(tripId) &&
+             isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
+                                  newGroup.partyTrips[tripId].memberIds, []) &&
+             areOtherMembersRespected(oldGroup, newGroup, [], newGroup.partyTrips[tripId]);
+    }
+
+    function canRemoveParty(oldGroup, newGroup, tripId) {
+      return canEditParentTrip(tripId) &&
+             isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
+                                  [], oldGroup.partyTrips[tripId].memberIds) &&
+             areOtherMembersRespected(oldGroup, newGroup, [], {'memberIds': []});
+    }
+
+    function canChangeParty(oldGroup, newGroup, tripId) {
+      return canEditParentTrip(tripId) &&
+             isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds,
+                                  newGroup.partyTrips[tripId].memberIds,
+                                  oldGroup.partyTrips[tripId].memberIds) &&
+             areOtherMembersRespected(oldGroup, newGroup, oldGroup.partyTrips[tripId].memberIds,
+                                      newGroup.partyTrips[tripId]);
+    }
+
+    // Owner: manages metadata, parties and members, hands ownership to an existing
+    // member, and dissolves (never re-activates). Linking a trip still requires
+    // edit rights on it and an active group.
+    function isOwnerGroupUpdate(oldGroup, newGroup) {
+      let added = newGroup.partyTrips.keys().removeAll(oldGroup.partyTrips.keys());
+      return (groupOwnerId(newGroup) == groupOwnerId(oldGroup) ||
+              groupOwnerId(newGroup) in oldGroup.memberUserIds) &&
+             (groupStatus(newGroup) == groupStatus(oldGroup) ||
+              groupStatus(newGroup) == 'dissolved') &&
+             (added.size() == 0 ||
+              (added.size() == 1 &&
+               groupStatus(newGroup) == 'active' &&
+               canEditTripAfter(added[0])));
+    }
+
+    // New invite code: changes nothing else, and replaces the invite document in the
+    // same commit, so that the old code stops working. If two groups ever shared the
+    // old code, its invite may belong to the other one, and then stays.
+    function isGroupCodeRotation(oldGroup, newGroup, groupId) {
+      let oldInvite = /databases/$(database)/documents/group_invites/$(oldGroup.inviteCode.trim().upper());
+      return newGroup.diff(oldGroup).affectedKeys().hasOnly(['inviteCode', 'updatedAt']) &&
+             newGroup.inviteCode == newGroup.inviteCode.trim().upper() &&
+             (!existsAfter(oldInvite) || getAfter(oldInvite).data.groupId != groupId) &&
+             getAfter(/databases/$(database)/documents/group_invites/$(newGroup.inviteCode)).data.groupId == groupId;
+    }
+
+    // Validates what anyone but the owner may write. All other fields must stay as
+    // they are, so checking them again with isValidTripGroup would only use up the
+    // expression limit. isPartyGroupUpdate also compares the owner and status,
+    // which are listed here because clients backfill them on legacy groups.
+    function isValidNonOwnerGroupUpdate(oldGroup, newGroup) {
+      return newGroup.diff(oldGroup).affectedKeys().hasOnly(
+               ['partyTrips', 'memberUserIds', 'updatedAt', 'ownerUserId', 'status']) &&
+             newGroup.memberUserIds is list && newGroup.memberUserIds.size() <= 200 &&
+             newGroup.partyTrips is map && newGroup.partyTrips.size() <= 50 &&
+             isValidDate(newGroup.updatedAt);
+    }
+
+    // Other members: add, change or remove at most one party, for a trip they can
+    // edit. Non-members can join here by adding a party that brings them in, if
+    // they have the invite code.
+    function isPartyGroupUpdate(oldGroup, newGroup) {
+      let affected = newGroup.partyTrips.diff(oldGroup.partyTrips).affectedKeys();
+      let added = newGroup.partyTrips.keys().removeAll(oldGroup.partyTrips.keys());
+      let removed = oldGroup.partyTrips.keys().removeAll(newGroup.partyTrips.keys());
+      return groupOwnerId(newGroup) == groupOwnerId(oldGroup) &&
+             groupStatus(newGroup) == groupStatus(oldGroup) &&
+             affected.size() <= 1 &&
+             (request.auth.uid in oldGroup.memberUserIds ||
+              (added.size() == 1 && request.auth.uid in newGroup.memberUserIds &&
+               isInviteCodeProven(oldGroup))) &&
+             (added.size() == 1 ? canAddParty(oldGroup, newGroup, added[0]) :
+              removed.size() == 1 ? canRemoveParty(oldGroup, newGroup, removed[0]) :
+              affected.size() == 1 ? canChangeParty(oldGroup, newGroup,
+                changedPartyKey(oldGroup.partyTrips, newGroup.partyTrips, affected)) :
+              isMemberChangeWithin(oldGroup.memberUserIds, newGroup.memberUserIds, [], []));
+    }
+
+    // A non-member who is in a linked trip (any role, possibly joined in the same
+    // commit) appends only their own uid to that party and to the group.
+    function isTripMemberJoiningGroup(oldGroup, newGroup, groupId) {
+      let affected = newGroup.partyTrips.diff(oldGroup.partyTrips).affectedKeys();
+      return !(request.auth.uid in oldGroup.memberUserIds) &&
+             groupStatus(oldGroup) == 'active' &&
+             newGroup.diff(oldGroup).affectedKeys().hasOnly(['partyTrips', 'memberUserIds', 'updatedAt']) &&
+             newGroup.memberUserIds == oldGroup.memberUserIds.concat([request.auth.uid]) &&
+             affected.size() == 1 &&
+             isOwnUidAddedToParty(oldGroup.partyTrips, newGroup.partyTrips, groupId,
+                                  changedPartyKey(oldGroup.partyTrips, newGroup.partyTrips, affected));
+    }
+
+    // Denies (by error) when the party is missing before or after the update
+    function isOwnUidAddedToParty(oldParties, newParties, groupId, tripId) {
+      let tripAfter = getAfter(/databases/$(database)/documents/trips/$(tripId)).data;
+      return newParties[tripId].diff(oldParties[tripId]).affectedKeys().hasOnly(['memberIds']) &&
+             newParties[tripId].memberIds == oldParties[tripId].memberIds.concat([request.auth.uid]) &&
+             tripAfter.groupId == groupId &&
+             request.auth.uid in tripAfter.members;
+    }
+
+    function isValidGroupPartyDetails(data, groupId, expectedItemType, itemId, partyTripId) {
+      let allowed = [
+        'partyTripId', 'partyDisplayName', 'groupId', 'itemType',
+        'itemId', 'isSharedWithGroup', 'seat', 'confirmationRef',
+        'notes', 'links', 'attachments', 'attachmentMeta', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowed) &&
+             data.partyTripId == partyTripId &&
+             isValidString(data.partyTripId, 1, 100) &&
+             isValidString(data.partyDisplayName, 1, 100) &&
+             data.groupId == groupId &&
+             isValidString(data.groupId, 1, 100) &&
+             data.itemType == expectedItemType &&
+             data.itemId == itemId &&
+             isValidString(data.itemId, 1, 100) &&
+             data.isSharedWithGroup is bool &&
+             isValidOptionalString(data, 'seat', 50) &&
+             isValidOptionalString(data, 'confirmationRef', 200) &&
+             isValidOptionalString(data, 'notes', 5000) &&
+             isValidStringList(data.get('links', null), 100) &&
+             isValidStringList(data.get('attachments', null), 100) &&
+             isValidAttachmentMeta(data) &&
+             isValidDate(data.updatedAt);
+    }
+
+    // Any group member may opt a party out of an item, or back in. Nothing else
+    // changes, so only these fields are validated.
+    function isGroupItemOptOut(groupId) {
+      let data = request.resource.data;
+      return data.diff(resource.data).affectedKeys().hasOnly([
+               'excludedTripIds', 'lastModifiedAt', 'lastModifiedSource'
+             ]) &&
+             data.groupId == groupId &&
+             isValidStringList(data.get('excludedTripIds', null), 100) &&
+             isValidOptionalDate(data, 'lastModifiedAt') &&
+             data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
+    }
+
+    // The owning party edits the item, or hands it to another party in the group.
+    // Denies (by error) when the group is missing.
+    function canUpdateGroupItem(groupId) {
+      let group = get(/databases/$(database)/documents/trip_groups/$(groupId)).data;
+      let data = request.resource.data;
+      return isDocGroupMember(group) &&
+             data.id == resource.data.id &&
+             resource.data.groupId == groupId &&
+             (data.ownerTripId == resource.data.ownerTripId ||
+              data.ownerTripId in group.partyTrips) &&
+             canEditParentTrip(resource.data.ownerTripId);
+    }
+
+    function isValidPhotoAlbum(data, albumId) {
+      let required = [
+        'id', 'title', 'provider', 'webUrl', 'ownerTripId', 'ownerUserId',
+        'isPrimary', 'isSharedWithGroup', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(required.concat(['externalAlbumId', 'ownerPartyName'])) &&
+             data.id == albumId &&
+             isValidString(data.id, 1, 100) &&
+             isValidString(data.title, 1, 200) &&
+             data.provider in ['lightroom', 'onedrive', 'google_drive', 'google_photos',
+                               'amazon_photos', 'icloud', 'other'] &&
+             isValidString(data.webUrl, 1, 2000) &&
+             data.webUrl.matches("^https://.+$") &&
+             isValidString(data.ownerTripId, 1, 100) &&
+             isValidString(data.ownerUserId, 1, 128) &&
+             data.isPrimary is bool &&
+             isValidOptionalString(data, 'externalAlbumId', 500) &&
+             isValidOptionalString(data, 'ownerPartyName', 200) &&
+             isValidDate(data.createdAt) &&
+             isValidDate(data.updatedAt);
+    }
+
+    function isValidTripPhotoAlbum(data, tripId, albumId) {
+      return isValidPhotoAlbum(data, albumId) &&
+             data.ownerTripId == tripId &&
+             data.isSharedWithGroup == false;
+    }
+
+    function isValidGroupPhotoAlbum(data, albumId) {
+      return isValidPhotoAlbum(data, albumId) && data.isSharedWithGroup == true;
+    }
+
+    // The caller, or a traveller of the party that the album belongs to
+    function isPhotoAlbumOwnerInParty(groupId, data) {
+      return data.ownerUserId == request.auth.uid ||
+             data.ownerUserId in get(/databases/$(database)/documents/trip_groups/$(groupId))
+               .data.partyTrips[data.ownerTripId].memberIds;
+    }
+
+    function isValidMcpApiKey(data) {
+      let allowed = [
+        'userId', 'userEmail', 'name', 'tokenPrefix',
+        'createdAt', 'lastUsedAt', 'enabled'
+      ];
+      return data.keys().hasOnly(allowed) &&
+             isValidString(data.userId, 1, 128) &&
+             data.enabled is bool &&
+             isValidOptionalString(data, 'userEmail', 320) &&
+             isValidOptionalString(data, 'name', 200) &&
+             isValidOptionalString(data, 'tokenPrefix', 100) &&
+             isValidOptionalDate(data, 'createdAt') &&
+             isValidOptionalDate(data, 'lastUsedAt');
     }
 
     // ===============================================================
@@ -303,40 +1023,43 @@ service cloud.firestore {
 
     match /trips/{tripId} {
       // Members can read their trips.
-      // Non-members querying via invite code with limit(1) can find the trip to join.
+      // Peer group members can read linked Party Trip documents read-only.
+      // Anyone else needs the invite code, and finds the trip through trip_invites.
       allow get: if isAuthenticated() && (
         resource == null ||
         isDocTripMember(resource.data) ||
-        ('inviteCode' in resource.data && resource.data.inviteCode.size() > 0)
+        isDocTripPeerGroupMember(resource.data)
       );
 
+      // Must stay provable for the app's memberIds and ownerId queries
       allow list: if isAuthenticated() && (
-        isDocTripMember(resource.data) ||
-        ('limit' in request.query && request.query.limit <= 1 && 'inviteCode' in resource.data)
+        resource.data.ownerId == request.auth.uid ||
+        request.auth.uid in resource.data.memberIds
       );
 
       // Creating a trip:
       // Creator must be authenticated, assign themselves as owner, and provide valid schema.
       allow create: if isAuthenticated() &&
         isValidTrip(request.resource.data) &&
-        request.resource.data.ownerId == request.auth.uid &&
+        isOwner(request.resource.data.ownerId) &&
         request.resource.data.members[request.auth.uid] == 'owner';
 
       // Updating a trip:
       // 1. Owner: Full edit rights (cannot change trip id or createdAt).
-      // 2. Editor: Can edit itinerary details, locations, and dates (cannot change ownerId, members, inviteCode, or defaultInviteRole).
-      // 3. Joining User: Can add only their own UID to members map with defaultInviteRole.
+      // 2. Editor: Can edit itinerary details, locations, dates, and group settings
+      //    (cannot change ownerId, members, inviteCode, or defaultInviteRole).
+      // 3. Joining User: Can add only themselves, with the invite code and
+      //    defaultInviteRole (cannot change anything else).
       allow update: if isAuthenticated() &&
         isValidTrip(request.resource.data) &&
-        request.resource.data.id == resource.data.id &&
-        request.resource.data.createdAt == resource.data.createdAt &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
         (
           // Case 1: Owner updates
           (
             isDocTripOwner(resource.data) &&
             request.resource.data.members[request.resource.data.ownerId] == 'owner'
           ) ||
-          // Case 2: Existing editor updates trip itinerary/dates
+          // Case 2: Existing editor updates trip itinerary/dates/group settings
           (
             canDocEditTrip(resource.data) &&
             request.resource.data.ownerId == resource.data.ownerId &&
@@ -345,18 +1068,7 @@ service cloud.firestore {
             request.resource.data.members == resource.data.members
           ) ||
           // Case 3: Co-traveler joining with invite code
-          (
-            request.resource.data.ownerId == resource.data.ownerId &&
-            request.resource.data.inviteCode == resource.data.inviteCode &&
-            request.resource.data.defaultInviteRole == resource.data.defaultInviteRole &&
-            request.resource.data.title == resource.data.title &&
-            request.resource.data.destination == resource.data.destination &&
-            request.resource.data.startDate == resource.data.startDate &&
-            request.resource.data.endDate == resource.data.endDate &&
-            !(request.auth.uid in resource.data.members) &&
-            request.resource.data.members[request.auth.uid] == resource.data.defaultInviteRole &&
-            request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-          )
+          isJoiningTripWithCode(resource.data, request.resource.data)
         );
 
       // Only the trip owner can delete the trip
@@ -366,9 +1078,14 @@ service cloud.firestore {
       // Subcollection Rules: Stays
       // =============================================================
       match /stays/{stayId} {
-        allow read: if isParentTripMember(tripId);
-        allow create: if canEditParentTrip(tripId) && isValidStay(request.resource.data, tripId);
-        allow update: if canEditParentTrip(tripId) && isValidStay(request.resource.data, tripId);
+        allow read: if isParentTripMember(tripId) ||
+                       (isParentTripGroupMember(tripId) &&
+                        resource.data.isVisibleToGroup == true);
+        allow create: if canEditParentTrip(tripId) &&
+                         isValidStay(request.resource.data, tripId);
+        allow update: if canEditParentTrip(tripId) &&
+                         request.resource.data.id == resource.data.id &&
+                         isValidStay(request.resource.data, tripId);
         allow delete: if canEditParentTrip(tripId);
       }
 
@@ -376,9 +1093,14 @@ service cloud.firestore {
       // Subcollection Rules: Flights
       // =============================================================
       match /flights/{flightId} {
-        allow read: if isParentTripMember(tripId);
-        allow create: if canEditParentTrip(tripId) && isValidFlight(request.resource.data, tripId);
-        allow update: if canEditParentTrip(tripId) && isValidFlight(request.resource.data, tripId);
+        allow read: if isParentTripMember(tripId) ||
+                       (isParentTripGroupMember(tripId) &&
+                        resource.data.isVisibleToGroup == true);
+        allow create: if canEditParentTrip(tripId) &&
+                         isValidFlight(request.resource.data, tripId);
+        allow update: if canEditParentTrip(tripId) &&
+                         request.resource.data.id == resource.data.id &&
+                         isValidFlight(request.resource.data, tripId);
         allow delete: if canEditParentTrip(tripId);
       }
 
@@ -386,10 +1108,240 @@ service cloud.firestore {
       // Subcollection Rules: Activities
       // =============================================================
       match /activities/{activityId} {
-        allow read: if isParentTripMember(tripId);
-        allow create: if canEditParentTrip(tripId) && isValidActivity(request.resource.data, tripId);
-        allow update: if canEditParentTrip(tripId) && isValidActivity(request.resource.data, tripId);
+        allow read: if isParentTripMember(tripId) ||
+                       (isParentTripGroupMember(tripId) &&
+                        resource.data.isVisibleToGroup == true);
+        allow create: if canEditParentTrip(tripId) &&
+                         isValidActivity(request.resource.data, tripId);
+        allow update: if canEditParentTrip(tripId) &&
+                         request.resource.data.id == resource.data.id &&
+                         isValidActivity(request.resource.data, tripId);
         allow delete: if canEditParentTrip(tripId);
+      }
+
+      // =============================================================
+      // Subcollection Rules: Photo Albums (private to the trip)
+      // =============================================================
+      match /photo_albums/{albumId} {
+        allow read: if isParentTripMember(tripId);
+        allow create: if canEditParentTrip(tripId) &&
+                         isValidTripPhotoAlbum(request.resource.data, tripId, albumId);
+        allow update: if canEditParentTrip(tripId) &&
+                         areImmutableFieldsUnchanged(['ownerTripId', 'ownerUserId']) &&
+                         isValidTripPhotoAlbum(request.resource.data, tripId, albumId);
+        allow delete: if canEditParentTrip(tripId);
+      }
+    }
+
+    // ===============================================================
+    // Collection Rules: Trip Invites (Get by Code, No List)
+    // ===============================================================
+
+    match /trip_invites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated() &&
+        isValidTripInvite(request.resource.data, code);
+
+      // A code that is in use cannot be taken over for another trip
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['tripId']) &&
+        isValidTripInvite(request.resource.data, code);
+
+      // Uses the pre-commit trip, which may be deleted in the same batch. Deleting a
+      // missing invite is allowed, so that it cannot fail a batch.
+      allow delete: if isAuthenticated() && (
+        resource == null ||
+        isDocTripOwner(get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data)
+      );
+    }
+
+    // ===============================================================
+    // Collection Rules: Group Invite Previews (Public Get, No List)
+    // ===============================================================
+
+    match /group_invites/{inviteCode} {
+      // Public non-PII preview by exact invite code (supports pre-sign-in landing preview).
+      // Listing is strictly denied to prevent scraping invite codes.
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isAuthenticated() &&
+        isValidGroupInvitePreview(request.resource.data, inviteCode) &&
+        (isGroupMember(request.resource.data.groupId) ||
+         isGroupMemberAfter(request.resource.data.groupId)) &&
+        existsAfter(/databases/$(database)/documents/trip_groups/$(request.resource.data.groupId)) &&
+        getAfter(/databases/$(database)/documents/trip_groups/$(request.resource.data.groupId)).data.inviteCode == inviteCode &&
+        isGroupActiveAfter(request.resource.data.groupId) &&
+        groupStatus(request.resource.data) == 'active';
+
+      allow update: if isAuthenticated() &&
+        isValidGroupInvitePreview(request.resource.data, inviteCode) &&
+        areImmutableFieldsUnchanged(['groupId', 'inviteCode']) &&
+        (isGroupMember(resource.data.groupId) ||
+         isGroupMemberAfter(resource.data.groupId)) &&
+        isGroupActiveAfter(resource.data.groupId) &&
+        groupStatus(request.resource.data) == 'active';
+
+      // Uses the pre-commit group, which may be deleted in the same batch. Deleting a
+      // missing invite is allowed, so that it cannot fail a batch.
+      allow delete: if isAuthenticated() &&
+        (resource == null || isGroupOwner(resource.data.groupId));
+    }
+
+    // ===============================================================
+    // Collection Rules: Trip Groups & Group Items
+    // ===============================================================
+
+    match /trip_groups/{groupId} {
+      // Members only. A deleted group reads as missing, so clients notice it is gone.
+      allow get: if isAuthenticated() &&
+        (resource == null || isDocGroupMember(resource.data));
+
+      // Must stay provable for where('memberUserIds', arrayContains: uid):
+      // no type guards or helper wrappers around the membership test.
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.memberUserIds;
+
+      // partyTrips may be empty (standalone group)
+      allow create: if isAuthenticated() &&
+        isValidTripGroup(request.resource.data, groupId) &&
+        isOwner(request.resource.data.createdByUserId) &&
+        isOwner(groupOwnerId(request.resource.data)) &&
+        groupStatus(request.resource.data) == 'active' &&
+        request.auth.uid in request.resource.data.memberUserIds;
+
+      // The effective owner must always remain a member
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['id', 'createdAt', 'createdByUserId']) &&
+        groupOwnerId(request.resource.data) in request.resource.data.memberUserIds &&
+        (isOwner(groupOwnerId(resource.data))
+          ? (isValidTripGroup(request.resource.data, groupId) &&
+             isOwnerGroupUpdate(resource.data, request.resource.data) &&
+             (request.resource.data.inviteCode == resource.data.inviteCode ||
+              isGroupCodeRotation(resource.data, request.resource.data, groupId)))
+          : isValidNonOwnerGroupUpdate(resource.data, request.resource.data) &&
+            (isPartyGroupUpdate(resource.data, request.resource.data) ||
+             isTripMemberJoiningGroup(resource.data, request.resource.data, groupId)));
+
+      allow delete: if isOwner(groupOwnerId(resource.data));
+
+      // =============================================================
+      // Subcollection Rules: Group Activities
+      // =============================================================
+      match /activities/{activityId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+                         isValidGroupActivity(request.resource.data, groupId);
+        allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
+                         (canUpdateGroupItem(groupId) &&
+                          isValidGroupActivity(request.resource.data, groupId));
+        allow delete: if isGroupMember(groupId) &&
+                         canEditParentTrip(resource.data.ownerTripId);
+
+        match /party_details/{partyTripId} {
+          allow read: if isAuthenticated() && (
+            isParentTripMember(partyTripId) ||
+            (isGroupMember(groupId) && resource.data.isSharedWithGroup == true)
+          );
+          allow create: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/activities/$(activityId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'activity', activityId, partyTripId);
+          allow update: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/activities/$(activityId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'activity', activityId, partyTripId);
+          allow delete: if canDeletePartyDetails(groupId, 'activities', activityId, partyTripId);
+        }
+      }
+
+      // =============================================================
+      // Subcollection Rules: Group Stays
+      // =============================================================
+      match /stays/{stayId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+                         isValidGroupStay(request.resource.data, groupId);
+        allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
+                         (canUpdateGroupItem(groupId) &&
+                          isValidGroupStay(request.resource.data, groupId));
+        allow delete: if isGroupMember(groupId) &&
+                         canEditParentTrip(resource.data.ownerTripId);
+
+        match /party_details/{partyTripId} {
+          allow read: if isAuthenticated() && (
+            isParentTripMember(partyTripId) ||
+            (isGroupMember(groupId) && resource.data.isSharedWithGroup == true)
+          );
+          allow create: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/stays/$(stayId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'stay', stayId, partyTripId);
+          allow update: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/stays/$(stayId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'stay', stayId, partyTripId);
+          allow delete: if canDeletePartyDetails(groupId, 'stays', stayId, partyTripId);
+        }
+      }
+
+      // =============================================================
+      // Subcollection Rules: Group Flights
+      // =============================================================
+      match /flights/{flightId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+                         isValidGroupFlight(request.resource.data, groupId);
+        allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
+                         (canUpdateGroupItem(groupId) &&
+                          isValidGroupFlight(request.resource.data, groupId));
+        allow delete: if isGroupMember(groupId) &&
+                         canEditParentTrip(resource.data.ownerTripId);
+
+        match /party_details/{partyTripId} {
+          allow read: if isAuthenticated() && (
+            isParentTripMember(partyTripId) ||
+            (isGroupMember(groupId) && resource.data.isSharedWithGroup == true)
+          );
+          allow create: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/flights/$(flightId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'flight', flightId, partyTripId);
+          allow update: if isGroupMember(groupId) &&
+                           isPartyInGroup(groupId, partyTripId) &&
+                           canEditParentTrip(partyTripId) &&
+                           existsAfter(/databases/$(database)/documents/trip_groups/$(groupId)/flights/$(flightId)) &&
+                           isValidGroupPartyDetails(request.resource.data, groupId, 'flight', flightId, partyTripId);
+          allow delete: if canDeletePartyDetails(groupId, 'flights', flightId, partyTripId);
+        }
+      }
+
+      // =============================================================
+      // Subcollection Rules: Group Photo Albums
+      // =============================================================
+      match /photo_albums/{albumId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+                         isPhotoAlbumOwnerInParty(groupId, request.resource.data) &&
+                         isValidGroupPhotoAlbum(request.resource.data, albumId);
+        // The group owner may choose the primary album, but not edit a party's album
+        allow update: if isGroupMember(groupId) &&
+                         areImmutableFieldsUnchanged(['ownerTripId', 'ownerUserId']) &&
+                         isValidGroupPhotoAlbum(request.resource.data, albumId) &&
+                         ((isGroupOwner(groupId) &&
+                           request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['isPrimary', 'updatedAt'])) ||
+                          canEditParentTrip(resource.data.ownerTripId));
+        // Also while dissolved, and by the owner when the party's trip is gone
+        allow delete: if isGroupMember(groupId) &&
+                         (isGroupOwner(groupId) ||
+                          canEditParentTrip(resource.data.ownerTripId));
       }
     }
 
@@ -397,11 +1349,12 @@ service cloud.firestore {
     // Collection Rules: MCP API Keys (Personal Access Tokens)
     // ===============================================================
     match /mcp_api_keys/{keyHash} {
-      allow read, delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow create: if isAuthenticated() &&
-                    request.resource.data.userId == request.auth.uid &&
-                    request.resource.data.enabled is bool;
-      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow read, delete: if isOwner(resource.data.userId);
+      allow create: if isOwner(request.resource.data.userId) &&
+                    isValidMcpApiKey(request.resource.data);
+      allow update: if isOwner(resource.data.userId) &&
+                    areImmutableFieldsUnchanged(['userId']) &&
+                    isValidMcpApiKey(request.resource.data);
     }
 
     // Default deny all other paths

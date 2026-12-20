@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:firebase_core/firebase_core.dart';
+import '../../core/utils/code_generator.dart';
 import '../../data/repositories/trip_repository.dart';
 import '../../models/models.dart';
 import 'file_download_helper.dart';
@@ -133,16 +135,28 @@ class TripExportService {
       );
 
       // Save trip (create or update)
-      final existingTrip = await repo.getTripById(tripToSave.id);
-      if (existingTrip != null) {
-        if (currentUserId.isNotEmpty && existingTrip.ownerId != currentUserId) {
+      Trip? existingTrip;
+      var isSomeoneElses = false;
+      try {
+        existingTrip = await repo.getTripById(tripToSave.id);
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+        isSomeoneElses = true;
+      }
+      if (existingTrip != null || isSomeoneElses) {
+        if (isSomeoneElses ||
+            (currentUserId.isNotEmpty &&
+                existingTrip!.ownerId != currentUserId)) {
           // If existing trip belongs to another user, import as a new copy with a unique ID
           final newTripId = 'trip_${DateTime.now().millisecondsSinceEpoch}';
-          tripToSave = tripToSave.copyWith(id: newTripId);
+          tripToSave = tripToSave.copyWith(
+            id: newTripId,
+            inviteCode: CodeGenerator.generateInviteCode(),
+          );
           await repo.createTrip(tripToSave);
         } else {
           // Preserve createdAt to avoid tripping Firestore createdAt immutability rule
-          tripToSave = tripToSave.copyWith(createdAt: existingTrip.createdAt);
+          tripToSave = tripToSave.copyWith(createdAt: existingTrip!.createdAt);
           await repo.updateTrip(tripToSave);
         }
       } else {

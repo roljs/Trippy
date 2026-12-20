@@ -294,19 +294,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Verify all 6 section headers are present
+      // 1. Verify the section headers are present
       expect(find.byKey(const ValueKey('section_header_category')), findsOneWidget);
       expect(find.byKey(const ValueKey('section_header_date_time')), findsOneWidget);
       expect(find.byKey(const ValueKey('section_header_locations')), findsOneWidget);
       expect(find.byKey(const ValueKey('section_header_booking_status')), findsOneWidget);
 
-      // Scroll down to reveal Notes and Tips and Links sections
+      // Scroll down to reveal the Notes and Tips section
       final scrollView = find.byKey(const ValueKey('add_activity_sheet_scroll_view'));
       await tester.drag(scrollView, const Offset(0, -500));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('section_header_notes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('section_header_links_attachments')), findsOneWidget);
+      // Links and attachments moved to the Docs & Links tab
+      expect(find.byKey(const ValueKey('sheet_tab_docs')), findsOneWidget);
 
       // 2. Verify Req 2: Subtle toggle on top right of Notes and Tips section
       final fullscreenToggle = find.byKey(const ValueKey('notes_fullscreen_toggle'));

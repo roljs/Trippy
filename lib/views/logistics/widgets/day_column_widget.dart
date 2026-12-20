@@ -12,6 +12,7 @@ class DayColumnWidget extends StatelessWidget {
   final List<Flight> flights;
   final List<String> locations;
   final bool canEdit;
+  final bool isExpandedGroupDate;
   final void Function(DateTime date)? onAddActivity;
   final ValueChanged<Activity>? onActivityTap;
   final ValueChanged<Flight>? onFlightTap;
@@ -26,6 +27,7 @@ class DayColumnWidget extends StatelessWidget {
     this.flights = const [],
     this.locations = const [],
     this.canEdit = true,
+    this.isExpandedGroupDate = false,
     this.onAddActivity,
     this.onActivityTap,
     this.onFlightTap,
@@ -41,11 +43,19 @@ class DayColumnWidget extends StatelessWidget {
       width: 290,
       margin: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: isToday ? Colors.blue.shade50.withValues(alpha: 0.3) : Colors.white,
+        color: isToday
+            ? Colors.blue.shade50.withValues(alpha: 0.3)
+            : (isExpandedGroupDate
+                ? AppColors.primaryContainer.withValues(alpha: 0.16)
+                : Colors.white),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isToday ? AppColors.primary : AppColors.border,
-          width: isToday ? 2 : 1,
+          color: isToday
+              ? AppColors.primary
+              : (isExpandedGroupDate
+                  ? AppColors.primary.withValues(alpha: 0.45)
+                  : AppColors.border),
+          width: isToday ? 2 : (isExpandedGroupDate ? 1.4 : 1),
         ),
         boxShadow: [
           BoxShadow(
@@ -109,6 +119,26 @@ class DayColumnWidget extends StatelessWidget {
                                   fontSize: 9,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          if (isExpandedGroupDate)
+                            Container(
+                              key: ValueKey('itinerary_group_day_badge_${Trip.dateToKey(date)}'),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: isToday
+                                    ? Colors.white.withValues(alpha: 0.25)
+                                    : AppColors.primaryContainer,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                'GROUP',
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isToday ? Colors.white : AppColors.primary,
                                 ),
                               ),
                             ),

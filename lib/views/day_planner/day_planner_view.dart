@@ -6,15 +6,18 @@ import '../../core/utils/city_color_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/location_inference_helper.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/add_activity_sheet.dart';
 import '../common/add_flight_sheet.dart';
 import '../common/add_stay_sheet.dart';
+import '../common/participant_lens_bar.dart';
 import '../logistics/widgets/manage_day_locations_dialog.dart';
 import '../common/modification_source_badge.dart';
 import '../common/welcome_tour_dialog.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../common/activity_directions_dialog.dart';
+import '../onboarding/no_trip_view.dart';
 import 'widgets/day_route_directions_dialog.dart';
 
 class DayPlannerView extends ConsumerStatefulWidget {
@@ -93,7 +96,12 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
       final updated = actToUpdate.copyWith(endTime: newEndStr);
       final messenger = ScaffoldMessenger.of(context);
       try {
-        await ref.read(tripRepositoryProvider).updateActivity(updated);
+        final repo = ref.read(tripRepositoryProvider);
+        if (updated.isGroupItem) {
+          await repo.updateGroupActivity(updated);
+        } else {
+          await repo.updateActivity(updated);
+        }
         if (mounted) {
           messenger.showSnackBar(
             SnackBar(
@@ -661,20 +669,21 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
   @override
   Widget build(BuildContext context) {
     final trip = ref.watch(activeTripProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
-    final activitiesByDay = ref.watch(activitiesByDayProvider);
-    final staysAsync = ref.watch(sortedActiveTripStaysProvider);
-    final flightsAsync = ref.watch(activeTripFlightsProvider);
-    final activitiesAsync = ref.watch(activeTripActivitiesProvider);
+    final baseCanEdit = ref.watch(canEditActiveTripProvider);
+    final lens = ref.watch(participantLensProvider);
+    final canEdit = baseCanEdit && !lens.isPeek;
+    final effectiveWindow = ref.watch(lensEffectiveDateWindowProvider);
+    final lensScopedActivities = ref.watch(lensScopedActivitiesProvider);
+    final lensScopedStays = ref.watch(lensScopedStaysProvider);
+    final lensScopedFlights = ref.watch(lensScopedFlightsProvider);
+    final lensActivitiesByDay = ref.watch(lensActivitiesByDayProvider);
     final repo = ref.watch(tripRepositoryProvider);
 
     if (trip == null) {
-      return const Center(
-        child: Text('No trip selected. Select or create a trip to start.'),
-      );
+      return const NoTripView();
     }
 
-    final days = trip.daysList;
+    final days = effectiveWindow?.daysList ?? trip.daysList;
     if (days.isEmpty) {
       return const Center(
         child: Text('This trip has no days configured.'),
@@ -697,11 +706,20 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     final currentDate = _selectedDate!;
     final currentDayIndex = days.indexWhere((d) => _isSameDay(d, currentDate));
     final dayNumber = currentDayIndex != -1 ? currentDayIndex + 1 : 1;
+    final isExpandedGroupDate =
+        effectiveWindow?.isExpandedGroupDate(currentDate) ?? false;
 
-    final stays = staysAsync.value ?? [];
-    final allFlights = flightsAsync.value ?? [];
-    final allActivities = activitiesAsync.value ?? [];
-    final dayActivities = activitiesByDay[currentDate] ?? [];
+    final stays = lensScopedStays.map((s) => s.item).toList();
+    final allFlights = lensScopedFlights.map((s) => s.item).toList();
+    final allActivities = lensScopedActivities.map((s) => s.item).toList();
+    final scopedDayActivities = lensActivitiesByDay[currentDate] ?? const [];
+    final dayActivities = scopedDayActivities.map((s) => s.item).toList();
+    final scopedActivityMap = <String, ScopedItem<Activity>>{
+      for (final sa in scopedDayActivities) sa.item.id: sa,
+    };
+    final scopedFlightMap = <String, ScopedItem<Flight>>{
+      for (final sf in lensScopedFlights) sf.item.id: sf,
+    };
     final dayFlights = allFlights.where((f) {
       final dep = DateTime(
           f.departureTime.year, f.departureTime.month, f.departureTime.day);
@@ -784,7 +802,13 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
       allFlights: allFlights,
       repo: repo,
     );
-    final overlapGroups = _detectOverlapGroups(dayActivities);
+    final ownOrGroupDayActivities = scopedDayActivities
+        .where((sa) => sa.isOwnParty || sa.isGroupItem)
+        .map((sa) => sa.item)
+        .toList();
+    final overlapGroups = lens.isCombine
+        ? _detectOverlapGroups(ownOrGroupDayActivities)
+        : _detectOverlapGroups(dayActivities);
     // Requirement 2:
     final routeStopsCount = 1 +
         dayActivities.fold<int>(
@@ -1172,6 +1196,9 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                       dayNumber: dayNumber,
                                       isToday: isToday,
                                       canEdit: canEdit,
+                                      isExpandedGroupDate: isExpandedGroupDate,
+                                      scopedActivityMap: scopedActivityMap,
+                                      scopedFlightMap: scopedFlightMap,
                                       effectiveLocations: effectiveLocations,
                                       defaultCountry: defaultCountry,
                                       dayActivities: dayActivities,
@@ -1245,6 +1272,9 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                 isToday: isToday,
                                 canEdit: canEdit,
                                 isWide: false,
+                                isExpandedGroupDate: isExpandedGroupDate,
+                                scopedActivityMap: scopedActivityMap,
+                                scopedFlightMap: scopedFlightMap,
                                 effectiveLocations: effectiveLocations,
                                 defaultCountry: defaultCountry,
                                 dayActivities: dayActivities,
@@ -1286,6 +1316,9 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     required bool isToday,
     required bool canEdit,
     bool isWide = true,
+    bool isExpandedGroupDate = false,
+    Map<String, ScopedItem<Activity>> scopedActivityMap = const {},
+    Map<String, ScopedItem<Flight>> scopedFlightMap = const {},
     required List<String> effectiveLocations,
     required String defaultCountry,
     required List<Activity> dayActivities,
@@ -1388,6 +1421,28 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              if (isExpandedGroupDate) ...[
+                                Container(
+                                  key: const ValueKey('day_planner_group_day_badge'),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: isToday
+                                        ? Colors.white.withValues(alpha: 0.25)
+                                        : AppColors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Group Day',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isToday ? Colors.white : AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 4),
@@ -1707,6 +1762,38 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
           if (!_isHeaderCompact)
             _buildWakeUpSubHeader(wakeUpInfo, trip, date),
 
+          // Expanded Group Day explanation banner
+          if (isExpandedGroupDate)
+            Container(
+              key: const ValueKey('day_planner_group_day_banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer.withValues(alpha: 0.35),
+                border: Border(
+                  bottom: BorderSide(
+                    color: AppColors.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.groups_rounded, size: 14, color: AppColors.primary),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Outside your personal trip dates • Extended by Group Trip',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Welcome Tour Banner (optional, non-intrusive, dismissible)
           if (!ref.watch(welcomeTourCompletedProvider))
             _buildWelcomeTourBanner(),
@@ -1719,6 +1806,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
               flights: dayFlights,
               date: date,
               canEdit: canEdit,
+              scopedActivityMap: scopedActivityMap,
+              scopedFlightMap: scopedFlightMap,
             ),
           ),
 
@@ -2105,6 +2194,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     required List<Flight> flights,
     required DateTime date,
     required bool canEdit,
+    Map<String, ScopedItem<Activity>> scopedActivityMap = const {},
+    Map<String, ScopedItem<Flight>> scopedFlightMap = const {},
   }) {
     final bool isMobile = MediaQuery.sizeOf(context).width < 600;
     const double hourHeight = 60.0;
@@ -2181,7 +2272,12 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
           );
           final messenger = ScaffoldMessenger.of(context);
           try {
-            await ref.read(tripRepositoryProvider).updateActivity(updated);
+            final repo = ref.read(tripRepositoryProvider);
+            if (updated.isGroupItem) {
+              await repo.updateGroupActivity(updated);
+            } else {
+              await repo.updateActivity(updated);
+            }
             if (mounted) {
               messenger.showSnackBar(
                 SnackBar(
@@ -2555,7 +2651,14 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                       : (availableTimelineWidth - (totalLanes - 1) * laneGap) / totalLanes;
                   final double leftPos = 56 + lane * (laneWidth + laneGap);
 
+                  final scopedAct = scopedActivityMap[act.id];
+                  final bool isItemEditable = scopedAct?.isEditable ?? canEdit;
+                  final bool showPartyAttribution =
+                      scopedAct != null && (scopedAct.isGroupItem || !scopedAct.isOwnParty);
                   final catColor = _getCategoryColor(act.category);
+                  final accentBarColor = showPartyAttribution
+                      ? (scopedAct.isGroupItem ? AppColors.primary : scopedAct.color)
+                      : catColor;
                   final displayEndStr = isResizingThis
                       ? _formatMinutesToHHmm(min(24 * 60 - 1, startMin + effectiveDurationMin))
                       : act.endTime;
@@ -2575,13 +2678,17 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: showPartyAttribution
+                            ? accentBarColor.withValues(alpha: 0.05)
+                            : Colors.white,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: isResizingThis
                               ? catColor
-                              : Colors.grey.shade300,
-                          width: isResizingThis ? 2.0 : 0.8,
+                              : (showPartyAttribution
+                                  ? accentBarColor.withValues(alpha: 0.45)
+                                  : Colors.grey.shade300),
+                          width: isResizingThis ? 2.0 : (showPartyAttribution ? 1.2 : 0.8),
                         ),
                         boxShadow: [
                           BoxShadow(
@@ -2598,7 +2705,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Container(width: 4, color: catColor),
+                            Container(width: 4, color: accentBarColor),
                             Expanded(
                               child: Padding(
                                 padding: EdgeInsets.fromLTRB(
@@ -2761,7 +2868,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                                             ),
                                                     ),
                                                     const SizedBox(width: 4),
-                                                    InkWell(
+                                                    Flexible(
+                                                      child: InkWell(
                                                       key: ValueKey('day_planner_activity_directions_${act.id}'),
                                                       onTap: () {
                                                         ActivityDirectionsDialog.openDirectionsForActivity(
@@ -2779,17 +2887,23 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                                           children: [
                                                             Icon(Icons.directions_rounded, size: 12, color: AppColors.primary),
                                                             SizedBox(width: 2),
-                                                            Text(
+                                                            Flexible(
+                                                              child: Text(
                                                               'Directions',
+                                                              maxLines: 1,
+                                                              softWrap: false,
+                                                              overflow: TextOverflow.clip,
                                                               style: TextStyle(
                                                                 fontSize: 9.5,
                                                                 fontWeight: FontWeight.w600,
                                                                 color: AppColors.primary,
                                                               ),
                                                             ),
+                                                            ),
                                                           ],
                                                         ),
                                                       ),
+                                                    ),
                                                     ),
                                                   ],
                                                 );
@@ -2802,6 +2916,18 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        if (showPartyAttribution) ...[
+                                          PartyAttributionBadge(
+                                            key: ValueKey('day_planner_party_badge_${act.id}'),
+                                            label: scopedAct.isGroupItem
+                                                ? scopedAct.partyName
+                                                : scopedAct.partyInitials,
+                                            color: scopedAct.color,
+                                            isGroupItem: scopedAct.isGroupItem,
+                                            compact: true,
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
                                         if (act.lastModifiedAt != null ||
                                             act.lastModifiedSource != null) ...[
                                           ModificationSourceBadge(
@@ -2818,7 +2944,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                           size: 14,
                                           color: catColor,
                                         ),
-                                        if (canEdit) ...[
+                                        if (isItemEditable) ...[
                                           const SizedBox(width: 4),
                                           isMobile
                                               ? LongPressDraggable<Activity>(
@@ -2914,7 +3040,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                         Positioned.fill(
                           child: cardWidget,
                         ),
-                        if (canEdit)
+                        if (isItemEditable)
                           Positioned(
                             left: 0,
                             right: 0,
@@ -3106,6 +3232,10 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                   final durationText =
                       '${flt.duration.inHours}h ${flt.duration.inMinutes.remainder(60)}m';
 
+                  final scopedFlight = scopedFlightMap[flt.id];
+                  final bool showFlightAttribution = scopedFlight != null &&
+                      (scopedFlight.isGroupItem || !scopedFlight.isOwnParty);
+
                   return Positioned(
                     left: 56,
                     right: 12,
@@ -3119,8 +3249,13 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                           color: const Color(0xFFF0F9FF),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: Colors.blue.shade200,
-                            width: 0.8,
+                            color: showFlightAttribution
+                                ? (scopedFlight.isGroupItem
+                                        ? AppColors.primary
+                                        : scopedFlight.color)
+                                    .withValues(alpha: 0.6)
+                                : Colors.blue.shade200,
+                            width: showFlightAttribution ? 1.4 : 0.8,
                           ),
                           boxShadow: [
                             BoxShadow(
@@ -3130,7 +3265,9 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                             ),
                           ],
                         ),
-                        child: ClipRRect(
+                        child: Stack(
+                          children: [
+                            ClipRRect(
                           borderRadius: BorderRadius.circular(8),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3415,6 +3552,22 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                               ),
                             ],
                           ),
+                        ),
+                            if (showFlightAttribution)
+                              Positioned(
+                                top: 4,
+                                right: 6,
+                                child: PartyAttributionBadge(
+                                  key: ValueKey('day_planner_flight_party_${flt.id}'),
+                                  label: scopedFlight.isGroupItem
+                                      ? scopedFlight.partyName
+                                      : scopedFlight.partyInitials,
+                                  color: scopedFlight.color,
+                                  isGroupItem: scopedFlight.isGroupItem,
+                                  compact: true,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),

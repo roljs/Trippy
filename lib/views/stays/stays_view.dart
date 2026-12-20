@@ -6,9 +6,11 @@ import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/add_activity_sheet.dart';
 import '../common/modification_source_badge.dart';
+import '../common/participant_lens_bar.dart';
 
 class StaysView extends ConsumerWidget {
   final VoidCallback? onAddStay;
@@ -19,7 +21,9 @@ class StaysView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final staysAsync = ref.watch(sortedActiveTripStaysProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
+    final scopedStays = ref.watch(lensScopedStaysProvider);
+    final lens = ref.watch(participantLensProvider);
+    final canEdit = ref.watch(canEditActiveTripProvider) && !lens.isPeek;
 
     return Scaffold(
       floatingActionButton: canEdit
@@ -45,8 +49,8 @@ class StaysView extends ConsumerWidget {
                 ))
           : null,
       body: staysAsync.when(
-        data: (stays) {
-          if (stays.isEmpty) {
+        data: (_) {
+          if (scopedStays.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -82,12 +86,14 @@ class StaysView extends ConsumerWidget {
 
           return ListView.builder(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            itemCount: stays.length,
+            itemCount: scopedStays.length,
             itemBuilder: (context, index) {
-              final stay = stays[index];
+              final scoped = scopedStays[index];
+              final stay = scoped.item;
               return _StayCard(
                 stay: stay,
-                canEdit: canEdit,
+                scoped: scoped,
+                canEdit: scoped.isEditable,
                 onTap: () => onStayTap?.call(stay),
                 onDelete: () async {
                   final confirm = await showDialog<bool>(
@@ -112,11 +118,14 @@ class StaysView extends ConsumerWidget {
                     ),
                   );
                   if (confirm == true) {
-                    final activeTrip = ref.read(activeTripProvider);
-                    if (activeTrip != null) {
-                      await ref
-                          .read(tripRepositoryProvider)
-                          .deleteStay(activeTrip.id, stay.id);
+                    final repo = ref.read(tripRepositoryProvider);
+                    if (stay.isGroupItem && stay.groupId != null) {
+                      await repo.deleteGroupStay(stay.groupId!, stay.id);
+                    } else {
+                      final activeTrip = ref.read(activeTripProvider);
+                      if (activeTrip != null) {
+                        await repo.deleteStay(activeTrip.id, stay.id);
+                      }
                     }
                   }
                 },
@@ -133,12 +142,14 @@ class StaysView extends ConsumerWidget {
 
 class _StayCard extends ConsumerWidget {
   final Stay stay;
+  final ScopedItem<Stay>? scoped;
   final bool canEdit;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
 
   const _StayCard({
     required this.stay,
+    this.scoped,
     this.canEdit = true,
     this.onTap,
     this.onDelete,
@@ -200,6 +211,17 @@ class _StayCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (scoped != null && (scoped!.isGroupItem || !scoped!.isOwnParty)) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: PartyAttributionBadge(
+                    key: ValueKey('stay_party_badge_${stay.id}'),
+                    label: scoped!.partyName,
+                    color: scoped!.color,
+                    isGroupItem: scoped!.isGroupItem,
+                  ),
+                ),
+              ],
               // Header: Icon, Name, Type Pill, Nights Badge
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

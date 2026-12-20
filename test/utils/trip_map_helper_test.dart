@@ -10,7 +10,7 @@ void main() {
     setUp(() {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
 
     test('extractRoute builds chronological city nodes with 1-based sequence numbers', () {
@@ -170,12 +170,12 @@ void main() {
       expect(sinToSel.isFlight, isTrue);
       expect(sinToSel.moniker, contains('606'));
 
-      // Verify Seoul -> Seattle is flight DL0198
+      // Verify Seoul -> Seattle is flight DL196
       final selToSea = route.legs.firstWhere(
         (l) => l.fromCity.cityName == 'Seoul' && l.toCity.cityName == 'Seattle',
       );
       expect(selToSea.isFlight, isTrue);
-      expect(selToSea.moniker, contains('198'));
+      expect(selToSea.moniker, contains('196'));
     });
   });
 }

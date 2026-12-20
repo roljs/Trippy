@@ -165,7 +165,9 @@ void main() {
 
       // Verify existing notes and links are loaded
       expect(find.text('High floor requested'), findsOneWidget);
-      expect(find.text('https://hyatt.com/stay123'), findsOneWidget);
+      await tester.tap(find.textContaining('Docs & Links'));
+      await tester.pumpAndSettle();
+      expect(find.text('hyatt.com'), findsOneWidget);
       expect(find.text('hotel_voucher.pdf'), findsOneWidget);
     });
 
@@ -195,7 +197,9 @@ void main() {
 
       // Verify notes, links and attachments
       expect(find.text('Window seat 12A'), findsOneWidget);
-      expect(find.text('https://ana.co.jp/booking/123'), findsOneWidget);
+      await tester.tap(find.textContaining('Docs & Links'));
+      await tester.pumpAndSettle();
+      expect(find.text('ana.co.jp'), findsOneWidget);
       expect(find.text('boarding_pass.pdf'), findsOneWidget);
     });
 
@@ -226,8 +230,11 @@ void main() {
       expect(find.byType(SafeArea), findsOneWidget);
 
       // Verify notes, links and attachments
-      expect(find.text('Entry tickets reserved online'), findsOneWidget);
-      expect(find.text('https://fng.or.jp/shinjuku'), findsOneWidget);
+      // Once in the field and once in the summary above it.
+      expect(find.text('Entry tickets reserved online'), findsNWidgets(2));
+      await tester.tap(find.textContaining('Docs & Links'));
+      await tester.pumpAndSettle();
+      expect(find.text('fng.or.jp'), findsOneWidget);
       expect(find.text('ticket_qr.png'), findsOneWidget);
     });
 
