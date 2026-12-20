@@ -29,11 +29,19 @@ The system SHALL allow authenticated users to create a new trip with a title, de
 - **THEN** the system prepopulates both the starting location and finishing location fields with the moniker `Home`
 
 ### Requirement: Trip editing and trip-level notes access
-The system SHALL allow trip Owners and Editors to edit trip metadata (title, destination, dates, start/finish locations) and manage trip-level notes, links, and attachments from both the Trips dashboard and the active trip header menu.
+The system SHALL allow trip Owners and Editors to edit trip metadata (title, destination, dates, start/finish locations) and notes on a `Details` tab, and links and attachments on a `Docs & Links (N)` tab, from both the Trips dashboard and the active trip header menu.
 
 #### Scenario: Open trip details and notes from active trip header
 - **WHEN** a user opens the top-right 3-dots menu on any trip view and selects Trip Details & Notes
 - **THEN** the system opens the Edit Trip Details & Notes dialog with standardized mobile width (12dp horizontal inset) and unobstructed top field padding
+
+#### Scenario: Open trip documents on a phone
+- **WHEN** a user taps `Docs & Links` in that dialog on a mobile viewport (< 600dp)
+- **THEN** links and document cards with type and pin are shown without scrolling past the trip fields, and text typed on `Details` is kept
+
+#### Scenario: Remove the trip notes
+- **WHEN** an Owner or Editor empties the notes and saves
+- **THEN** the trip has no notes any more
 
 #### Scenario: Trip notes indicator badge
 - **WHEN** the active trip contains notes, links, or attachments
@@ -65,11 +73,11 @@ The system SHALL provide realistic pre-seeded sample itineraries in local/mock a
 - **THEN** the system seeds sample multi-day trips containing stays, flights, and categorized activities
 
 ### Requirement: Stage-aware active trip header affordances
-The system SHALL adapt the active trip's top AppBar actions automatically to the trip's current stage (`Planning`, `In-Trip`, `Post-Trip`), surfacing the most contextually relevant shortcut on mobile without exceeding AppBar space constraints.
+The system SHALL show the Travel Wallet button at every stage of the active trip and add the shortcut that fits its current stage without exceeding AppBar space constraints.
 
 #### Scenario: Active trip header adapts cleanly on narrow mobile viewports
-- **WHEN** an active trip transitions into `In-Trip` on a mobile screen (< 600dp)
-- **THEN** the AppBar displays the 1-tap Doc Wallet button alongside the 3-dots menu and user account avatar without truncating the trip title or causing horizontal overflow
+- **WHEN** an active trip is shown in any stage on a mobile screen (< 600dp)
+- **THEN** the AppBar displays the trip name, the Travel Wallet button, the 3-dots menu and the user account avatar without horizontal overflow
 
 ### Requirement: Post-Trip automatic Photo Hub AppBar prominence
 The system SHALL automatically surface a 1-tap Photo Hub icon in the active trip's top AppBar when the trip enters the `Post-Trip` stage (after `endDate`), while keeping Photo Hub accessible inside the top-right 3-dots menu during `Planning` and `In-Trip` stages so it never crowds the `In-Trip` Doc Wallet.
