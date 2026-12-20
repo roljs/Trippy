@@ -13,5 +13,5 @@
 
 ## 3. Release
 
-- [ ] 3.1 Grant the Storage service account its role.
-- [ ] 3.2 Release 1.0.1+28: Storage rules, web; build the Android bundle. Check the live rules and that signed-out requests are refused.
+- [x] 3.1 Grant the Storage service account its role.
+- [x] 3.2 Release 1.0.1+28: Storage rules, web; build the Android bundle. Check the live rules and that signed-out requests are refused.
