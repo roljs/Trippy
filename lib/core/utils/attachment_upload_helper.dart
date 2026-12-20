@@ -31,12 +31,17 @@ class AttachmentUploadException implements Exception {
 /// Helper to pick files, paste images from the clipboard, and upload them
 /// to Firebase Storage.
 class AttachmentUploadHelper {
+  /// Stands in for choosing and uploading a file in tests.
+  @visibleForTesting
+  static Future<String?> Function()? uploadOverride;
+
   /// Picks a file from the device and uploads it to Firebase Storage.
   /// Returns the download URL, or null if cancelled.
   /// Throws [AttachmentUploadException] if it was not uploaded.
   static Future<String?> pickAndUploadFile({
     String? tripId,
   }) async {
+    if (uploadOverride case final override?) return override();
     final picked = await pickAttachmentFilePlatform();
     if (picked == null) return null;
     return uploadBytes(

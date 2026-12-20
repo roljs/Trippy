@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/attachment_upload_helper.dart';
+import '../data/repositories/trip_repository.dart';
 import '../models/models.dart';
 import '../services/offline/attachment_cache_service.dart';
 import 'group_trip_providers.dart';
@@ -38,7 +39,7 @@ enum WalletSection {
   ids('Visas & IDs'),
   stays('Stays'),
   tickets('Tickets & Activities'),
-  tripDocs('Trip Docs');
+  tripDocs('Trip Docs & Other');
 
   const WalletSection(this.label);
   final String label;
@@ -54,8 +55,6 @@ class WalletDocument {
   final AttachmentCategory category;
   final AttachmentMeta meta;
 
-  /// The section for attachments without a telling category.
-  final WalletSection sourceSection;
   final bool isFromGroup;
 
   /// Set when another party shared it.
@@ -72,7 +71,6 @@ class WalletDocument {
     required this.sourceTitle,
     required this.category,
     required this.meta,
-    required this.sourceSection,
     required this.canEdit,
     this.isFromGroup = false,
     this.ownerName,
@@ -91,8 +89,9 @@ class WalletDocument {
           WalletSection.ids,
         AttachmentCategory.hotelConfirmation => WalletSection.stays,
         AttachmentCategory.ticket => WalletSection.tickets,
-        AttachmentCategory.insurance => WalletSection.tripDocs,
-        AttachmentCategory.other => sourceSection,
+        AttachmentCategory.insurance ||
+        AttachmentCategory.other =>
+          WalletSection.tripDocs,
       };
 }
 
@@ -129,7 +128,6 @@ final activeTripWalletDocumentsProvider =
     required List<String> attachments,
     required Map<String, AttachmentMeta> meta,
     required AttachmentCategory fallback,
-    required WalletSection section,
     required String sourceTitle,
     DateTime? when,
     bool isRelevantNow = false,
@@ -145,7 +143,6 @@ final activeTripWalletDocumentsProvider =
         category: own.category ?? fallback,
         // Another party's pin is theirs, not something this user chose.
         meta: ownerName == null ? own : own.copyWith(isPinned: false),
-        sourceSection: section,
         canEdit: canEdit && ownerName == null,
         isFromGroup: isFromGroup,
         ownerName: ownerName,
@@ -163,7 +160,6 @@ final activeTripWalletDocumentsProvider =
     required List<String> attachments,
     required Map<String, AttachmentMeta> meta,
     required AttachmentCategory fallback,
-    required WalletSection section,
     required String title,
     required DateTime when,
     required bool isRelevantNow,
@@ -183,7 +179,6 @@ final activeTripWalletDocumentsProvider =
           attachments: attachments,
           meta: meta,
           fallback: fallback,
-          section: section,
           sourceTitle: title,
           when: when,
           isRelevantNow: isRelevantNow,
@@ -241,7 +236,6 @@ final activeTripWalletDocumentsProvider =
       attachments: f.attachments,
       meta: f.attachmentMeta,
       fallback: AttachmentCategory.boardingPass,
-      section: WalletSection.flights,
       title: '${f.airline} ${f.flightNumber}'.trim(),
       when: f.departureTime,
       isRelevantNow: isFlightRelevantNow(f, now),
@@ -263,7 +257,6 @@ final activeTripWalletDocumentsProvider =
       attachments: s.attachments,
       meta: s.attachmentMeta,
       fallback: AttachmentCategory.hotelConfirmation,
-      section: WalletSection.stays,
       title: s.name,
       when: s.checkInDate,
       isRelevantNow: isStayRelevantNow(s, now),
@@ -285,7 +278,6 @@ final activeTripWalletDocumentsProvider =
       attachments: a.attachments,
       meta: a.attachmentMeta,
       fallback: AttachmentCategory.ticket,
-      section: WalletSection.tickets,
       title: a.title,
       when: a.startDateTime,
       isRelevantNow: isActivityRelevantNow(a, now),
@@ -299,7 +291,6 @@ final activeTripWalletDocumentsProvider =
     attachments: trip.attachments,
     meta: trip.attachmentMeta,
     fallback: AttachmentCategory.other,
-    section: WalletSection.tripDocs,
     sourceTitle: trip.title,
   );
 
@@ -338,22 +329,83 @@ Future<void> saveWalletDocumentMeta(
   WidgetRef ref,
   WalletDocument document,
   AttachmentMeta meta,
-) async {
-  final repo = ref.read(tripRepositoryProvider);
-  final tagged = meta.copyWith(
-    mimeType: AttachmentCacheService.resolveMimeType(document.attachment),
-  );
-  Map<String, AttachmentMeta> update(Map<String, AttachmentMeta> existing) =>
-      existing.withMeta(document.attachment, tagged);
+) =>
+    saveAttachment(
+      ref.read(tripRepositoryProvider),
+      document.holder,
+      document.attachment,
+      meta: meta.copyWith(
+        mimeType: AttachmentCacheService.resolveMimeType(document.attachment),
+      ),
+    );
 
-  switch (document.holder) {
+/// The flight, stay or activity as it is stored now, if this user may change
+/// it. Null for an item that is not saved yet or belongs to another party.
+final editableItemProvider = Provider.autoDispose
+    .family<Object?, ({GroupItemType type, String id})>((ref, key) {
+  final tripId = ref.watch(activeTripProvider)?.id;
+  if (tripId == null || !ref.watch(canEditActiveTripProvider)) return null;
+  switch (key.type) {
+    case GroupItemType.flight:
+      for (final f in [
+        ...?ref.watch(activeTripFlightsProvider).value,
+        ...ref.watch(activeGroupFlightsProvider),
+      ]) {
+        if (f.id == key.id && (!f.isGroupItem || f.ownerTripId == tripId)) {
+          return f;
+        }
+      }
+    case GroupItemType.stay:
+      for (final s in [
+        ...?ref.watch(activeTripStaysProvider).value,
+        ...ref.watch(activeGroupStaysProvider),
+      ]) {
+        if (s.id == key.id && (!s.isGroupItem || s.ownerTripId == tripId)) {
+          return s;
+        }
+      }
+    case GroupItemType.activity:
+      for (final a in [
+        ...?ref.watch(activeTripActivitiesProvider).value,
+        ...ref.watch(activeGroupActivitiesProvider),
+      ]) {
+        if (a.id == key.id && (!a.isGroupItem || a.ownerTripId == tripId)) {
+          return a;
+        }
+      }
+  }
+  return null;
+});
+
+/// Saves one attachment on [holder], the stored [Trip], [Flight], [Stay],
+/// [Activity] or [GroupPartyDetails], and leaves everything else on it alone.
+/// It takes the place of [replaces], or is added when it is new.
+Future<void> saveAttachment(
+  TripRepository repo,
+  Object holder,
+  String attachment, {
+  String? replaces,
+  AttachmentMeta? meta,
+}) async {
+  List<String> list(List<String> existing) {
+    final index = existing.indexOf(replaces ?? attachment);
+    if (index >= 0) return [...existing]..[index] = attachment;
+    return existing.contains(attachment) ? existing : [...existing, attachment];
+  }
+
+  Map<String, AttachmentMeta> update(Map<String, AttachmentMeta> existing) =>
+      meta == null ? existing : existing.withMeta(attachment, meta);
+
+  switch (holder) {
     case final Trip t:
       await repo.updateTrip(t.copyWith(
+        attachments: list(t.attachments),
         attachmentMeta: update(t.attachmentMeta),
         lastModifiedSource: 'ui',
       ));
     case final Flight f:
       final updated = f.copyWith(
+        attachments: list(f.attachments),
         attachmentMeta: update(f.attachmentMeta),
         lastModifiedSource: 'ui',
       );
@@ -362,6 +414,7 @@ Future<void> saveWalletDocumentMeta(
           : repo.updateFlight(updated));
     case final Stay s:
       final updated = s.copyWith(
+        attachments: list(s.attachments),
         attachmentMeta: update(s.attachmentMeta),
         lastModifiedSource: 'ui',
       );
@@ -370,6 +423,7 @@ Future<void> saveWalletDocumentMeta(
           : repo.updateStay(updated));
     case final Activity a:
       final updated = a.copyWith(
+        attachments: list(a.attachments),
         attachmentMeta: update(a.attachmentMeta),
         lastModifiedSource: 'ui',
       );
@@ -377,8 +431,9 @@ Future<void> saveWalletDocumentMeta(
           ? repo.updateGroupActivity(updated)
           : repo.updateActivity(updated));
     case final GroupPartyDetails d:
-      await repo.saveGroupPartyDetails(
-        d.copyWith(attachmentMeta: update(d.attachmentMeta)),
-      );
+      await repo.saveGroupPartyDetails(d.copyWith(
+        attachments: list(d.attachments),
+        attachmentMeta: update(d.attachmentMeta),
+      ));
   }
 }

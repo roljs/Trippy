@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'add_activity_sheet.dart';
 import 'group_item_controls_section.dart';
@@ -89,6 +90,21 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
       _checkOutDate = widget.initialCheckOutDate ??
           DateTime(_checkInDate.year, _checkInDate.month, _checkInDate.day + 1);
     }
+  }
+
+  /// Null for an item that is not saved yet.
+  SaveAttachment? _attachmentSaver() {
+    final id = widget.stayToEdit?.id;
+    if (id == null) return null;
+    final item = editableItemProvider((type: GroupItemType.stay, id: id));
+    if (ref.watch(item) == null) return null;
+    return (attachment, {replaces, meta}) => saveAttachment(
+          ref.read(tripRepositoryProvider),
+          ref.read(item)!,
+          attachment,
+          replaces: replaces,
+          meta: meta,
+        );
   }
 
   @override
@@ -709,7 +725,11 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.hotelConfirmation,
-                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
+                  tripId: activeTrip.id,
+                  canUpload: ref.watch(canEditActiveTripProvider) &&
+                      (widget.stayToEdit?.isGroupItem != true ||
+                          widget.stayToEdit!.ownerTripId == activeTrip.id),
+                  onSaveAttachment: _attachmentSaver(),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),

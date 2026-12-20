@@ -7,9 +7,11 @@ import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../services/export_import/file_upload_helper.dart';
 import '../../services/export_import/trip_export_service.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../../data/samples/thailandia_sample_trip.dart';
 import '../../data/repositories/firestore_trip_repository.dart';
+import '../common/details_docs_tabs.dart';
 import '../common/notes_and_attachments_section.dart';
 import '../common/offline_sync_dialog.dart';
 import '../common/user_account_button.dart';
@@ -1294,24 +1296,23 @@ class _CreateTripDialogState extends State<_CreateTripDialog> {
   }
 }
 
-class EditTripDialog extends StatefulWidget {
-  final WidgetRef ref;
+class EditTripDialog extends ConsumerStatefulWidget {
   final Trip trip;
 
-  const EditTripDialog({super.key, required this.ref, required this.trip});
+  const EditTripDialog({super.key, required this.trip});
 
   static Future<void> show(BuildContext context, WidgetRef ref, Trip trip) {
     return showDialog(
       context: context,
-      builder: (ctx) => EditTripDialog(ref: ref, trip: trip),
+      builder: (ctx) => EditTripDialog(trip: trip),
     );
   }
 
   @override
-  State<EditTripDialog> createState() => _EditTripDialogState();
+  ConsumerState<EditTripDialog> createState() => _EditTripDialogState();
 }
 
-class _EditTripDialogState extends State<EditTripDialog> {
+class _EditTripDialogState extends ConsumerState<EditTripDialog> {
   late final TextEditingController _titleController;
   late final TextEditingController _destinationController;
   late final TextEditingController _startLocationController;
@@ -1321,7 +1322,13 @@ class _EditTripDialogState extends State<EditTripDialog> {
   late DateTime _endDate;
   late List<String> _links;
   late List<String> _attachments;
+  late Map<String, AttachmentMeta> _attachmentMeta;
+  bool _showDocs = false;
   bool _isSaving = false;
+
+  /// The trip as it is stored now.
+  Trip _latestTrip(List<Trip>? trips) =>
+      trips?.where((t) => t.id == widget.trip.id).firstOrNull ?? widget.trip;
 
   @override
   void initState() {
@@ -1337,6 +1344,7 @@ class _EditTripDialogState extends State<EditTripDialog> {
     _endDate = widget.trip.endDate;
     _links = List<String>.from(widget.trip.links);
     _attachments = List<String>.from(widget.trip.attachments);
+    _attachmentMeta = widget.trip.attachmentMeta;
   }
 
   @override
@@ -1352,6 +1360,9 @@ class _EditTripDialogState extends State<EditTripDialog> {
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final trip = _latestTrip(ref.watch(userTripsProvider).value);
+    final canEdit =
+        trip.getRole(ref.watch(currentUserIdProvider))?.canEdit ?? false;
     return AlertDialog(
       insetPadding: EdgeInsets.symmetric(
         horizontal: isMobile ? 12 : 40,
@@ -1379,91 +1390,132 @@ class _EditTripDialogState extends State<EditTripDialog> {
         ],
       ),
       content: SizedBox(
-        width: isMobile ? double.infinity : 540,
+        // Finite, as the document cards cannot be measured by the dialog.
+        width: isMobile ? MediaQuery.sizeOf(context).width : 540,
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Trip Name',
-                  hintText: 'e.g. Summer in Italy',
+              DetailsDocsTabs(
+                showDocs: _showDocs,
+                docsCount: _links.length + _attachments.length,
+                onChanged: (docs) => setState(() => _showDocs = docs),
+              ),
+              const SizedBox(height: 14),
+              // Kept alive behind the other tab, so nothing typed gets lost.
+              Visibility(
+                visible: !_showDocs,
+                maintainState: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _titleController,
+                      decoration: const InputDecoration(
+                        labelText: 'Trip Name',
+                        hintText: 'e.g. Summer in Italy',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _destinationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Destination',
+                        hintText: 'e.g. Rome & Florence, Italy',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _startLocationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Starting Location',
+                        hintText: 'e.g. San Francisco or Origin City',
+                        helperText: 'Where does your journey begin?',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _endLocationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Finishing Location',
+                        hintText: 'e.g. San Francisco or Return City',
+                        helperText: 'Where does your journey end?',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Trip Dates',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final range = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime(2025),
+                          lastDate: DateTime(2030),
+                          initialDateRange:
+                              DateTimeRange(start: _startDate, end: _endDate),
+                        );
+                        if (range != null) {
+                          setState(() {
+                            _startDate = range.start;
+                            _endDate = range.end;
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.date_range_rounded, size: 18),
+                      label: Text(
+                        DateFormatters.formatTripDateRange(_startDate, _endDate),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      key: const ValueKey('trip_notes_field'),
+                      controller: _notesController,
+                      minLines: 4,
+                      maxLines: 10,
+                      decoration: const InputDecoration(
+                        labelText: 'Trip Notes & Overview',
+                        hintText:
+                            'Add packing lists, overall trip notes, guidance, or tips...',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _destinationController,
-                decoration: const InputDecoration(
-                  labelText: 'Destination',
-                  hintText: 'e.g. Rome & Florence, Italy',
+              if (_showDocs)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 260),
+                  child: NotesAndAttachmentsSection(
+                    notesController: _notesController,
+                    showNotes: false,
+                    links: _links,
+                    attachments: _attachments,
+                    attachmentMeta: _attachmentMeta,
+                    tripId: widget.trip.id,
+                    canUpload: canEdit,
+                    onSaveAttachment: !canEdit
+                        ? null
+                        : (attachment, {replaces, meta}) => saveAttachment(
+                              ref.read(tripRepositoryProvider),
+                              _latestTrip(ref.read(userTripsProvider).value),
+                              attachment,
+                              replaces: replaces,
+                              meta: meta,
+                            ),
+                    onLinksChanged: (updated) =>
+                        setState(() => _links = updated),
+                    onAttachmentsChanged: (updated) =>
+                        setState(() => _attachments = updated),
+                    onAttachmentMetaChanged: (updated) =>
+                        setState(() => _attachmentMeta = updated),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _startLocationController,
-                decoration: const InputDecoration(
-                  labelText: 'Starting Location',
-                  hintText: 'e.g. San Francisco or Origin City',
-                  helperText: 'Where does your journey begin?',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _endLocationController,
-                decoration: const InputDecoration(
-                  labelText: 'Finishing Location',
-                  hintText: 'e.g. San Francisco or Return City',
-                  helperText: 'Where does your journey end?',
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Trip Dates',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final range = await showDateRangePicker(
-                    context: context,
-                    firstDate: DateTime(2025),
-                    lastDate: DateTime(2030),
-                    initialDateRange:
-                        DateTimeRange(start: _startDate, end: _endDate),
-                  );
-                  if (range != null) {
-                    setState(() {
-                      _startDate = range.start;
-                      _endDate = range.end;
-                    });
-                  }
-                },
-                icon: const Icon(Icons.date_range_rounded, size: 18),
-                label: Text(
-                  DateFormatters.formatTripDateRange(_startDate, _endDate),
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
-
-              // Trip-level Notes, Links and Attachments Section
-              NotesAndAttachmentsSection(
-                notesController: _notesController,
-                notesLabel: 'Trip Notes & Overview',
-                notesHint:
-                    'Add packing lists, overall trip notes, guidance, or tips...',
-                links: _links,
-                onLinksChanged: (updated) => setState(() => _links = updated),
-                attachments: _attachments,
-                onAttachmentsChanged: (updated) =>
-                    setState(() => _attachments = updated),
-                tripId: widget.trip.id,
-              ),
             ],
           ),
         ),
@@ -1480,9 +1532,9 @@ class _EditTripDialogState extends State<EditTripDialog> {
                   if (_titleController.text.trim().isEmpty) return;
 
                   setState(() => _isSaving = true);
-                  final repo = widget.ref.read(tripRepositoryProvider);
+                  final repo = ref.read(tripRepositoryProvider);
 
-                  final updated = widget.trip.copyWith(
+                  final updated = trip.copyWith(
                     title: _titleController.text.trim(),
                     destination: _destinationController.text.trim().isEmpty
                         ? _titleController.text.trim()
@@ -1496,11 +1548,11 @@ class _EditTripDialogState extends State<EditTripDialog> {
                         : null,
                     startDate: _startDate,
                     endDate: _endDate,
-                    notes: _notesController.text.trim().isNotEmpty
-                        ? _notesController.text.trim()
-                        : null,
+                    // Empty rather than null, which would keep the old notes.
+                    notes: _notesController.text.trim(),
                     links: _links,
                     attachments: _attachments,
+                    attachmentMeta: _attachmentMeta.keepFor(_attachments),
                     updatedAt: DateTime.now(),
                     lastModifiedAt: DateTime.now(),
                     lastModifiedSource: 'ui',

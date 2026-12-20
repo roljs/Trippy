@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trippy/core/utils/attachment_upload_helper.dart';
 import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/services/offline/attachment_cache_service.dart';
@@ -13,6 +14,7 @@ import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
 import 'package:trippy/views/common/app_nav_scaffold.dart';
+import 'package:trippy/views/dashboard/trip_dashboard_screen.dart';
 import 'package:trippy/views/wallet/travel_wallet_screen.dart';
 import '../helpers/group_trip_fixtures.dart';
 
@@ -214,32 +216,107 @@ void main() {
         });
       }
 
-      testWidgets('header: button while traveling, menu otherwise',
+      for (final (sheet, widget) in <(String, Widget)>[
+        ('flight', AddFlightSheet(flightToEdit: flight)),
+        ('stay', AddStaySheet(stayToEdit: stay)),
+        ('activity', AddActivitySheet(activityToEdit: activity)),
+        ('trip', const _OpenTripDialog()),
+      ]) {
+        testWidgets('$sheet: an upload is saved without pressing save',
+            (tester) async {
+          const url = 'https://example.com/new.pdf';
+          AttachmentUploadHelper.uploadOverride = () async => url;
+          addTearDown(() => AttachmentUploadHelper.uploadOverride = null);
+          Future<(List<String>, Map<String, AttachmentMeta>)> stored() async =>
+              switch (sheet) {
+                'flight' => await repo.watchFlights('mine').first.then(
+                    (l) => (l.single.attachments, l.single.attachmentMeta)),
+                'stay' => await repo.watchStays('mine').first.then(
+                    (l) => (l.single.attachments, l.single.attachmentMeta)),
+                'activity' =>
+                  await repo.watchActivities('mine').first.then((l) {
+                    final a = l.firstWhere((a) => a.id == 'a1');
+                    return (a.attachments, a.attachmentMeta);
+                  }),
+                _ => await repo
+                    .getTripById('mine')
+                    .then((t) => (t!.attachments, t.attachmentMeta)),
+              };
+
+          await pump(tester, Scaffold(body: widget), size);
+          if (sheet == 'trip') await tapKey(tester, 'open_trip_dialog');
+          await tapKey(tester, 'sheet_tab_docs');
+          await tapKey(tester, 'attachment_upload_button');
+          // Saved even before it has a name.
+          expect((await stored()).$1, hasLength(2));
+          await tester.enterText(
+              find.widgetWithText(TextField, 'Friendly Name'), 'New pass');
+          await tester.tap(find.text('Save Name'));
+          await tester.pumpAndSettle();
+          expect(find.text('File attached and saved'), findsOneWidget);
+          expect((await stored()).$1.last, 'New pass|$url');
+          expect((await stored()).$1, hasLength(2));
+
+          // So are its type and pin.
+          await tester.tap(find.byTooltip('Pin to the top').last);
+          await tester.pumpAndSettle();
+          final (attachments, meta) = await stored();
+          expect(meta.of(attachments.last).isPinned, isTrue);
+          expect(meta.of(attachments.first).isPinned, isFalse);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('trip details: notes and documents have their own tab',
+          (tester) async {
+        await pump(
+            tester, const Scaffold(body: _OpenTripDialog()), size);
+        await tapKey(tester, 'open_trip_dialog');
+        expect(find.text('Docs & Links (1)'), findsOneWidget);
+        expect(find.text('Visa'), findsNothing);
+        final notes = find.byKey(const ValueKey('trip_notes_field'));
+        await tester.ensureVisible(notes);
+        await tester.enterText(notes, 'Pack light');
+        await tapKey(tester, 'sheet_tab_docs');
+        expect(find.text('Visa'), findsWidgets);
+        expect(notes, findsNothing);
+        await tester.tap(find.text('Save Changes'));
+        await tester.pumpAndSettle();
+        expect((await repo.getTripById('mine'))!.notes, 'Pack light');
+
+        // Notes can be emptied again.
+        await tapKey(tester, 'open_trip_dialog');
+        await tester.ensureVisible(notes);
+        await tester.enterText(notes, '');
+        await tester.tap(find.text('Save Changes'));
+        await tester.pumpAndSettle();
+        expect((await repo.getTripById('mine'))!.notes, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('header: the wallet is next to the trip name at every stage',
           (tester) async {
         final button = find.byKey(const ValueKey('travel_wallet_button'));
-        final menuItem = find.byKey(const ValueKey('travel_wallet_menu_item'));
-
-        await pump(tester, const AppNavScaffold(), size);
-        expect(button, findsOneWidget);
-        await tapKey(tester, 'trip_header_more_menu');
-        expect(menuItem, findsNothing);
-        await tester.tapAt(const Offset(5, 500));
-        await tester.pumpAndSettle();
-        await tester.tap(button);
-        await tester.pumpAndSettle();
-        expect(
-            find.byKey(const ValueKey('travel_wallet_screen')), findsOneWidget);
-
-        for (final now in [DateTime(2027, 4, 1), DateTime(2027, 6, 1)]) {
+        for (final now in [
+          DateTime(2027, 4, 1),
+          DateTime(2027, 5, 2),
+          DateTime(2027, 6, 1),
+        ]) {
           await tester.pumpWidget(const SizedBox());
           await pump(tester, const AppNavScaffold(), size, now: now);
-          expect(button, findsNothing);
-          await tapKey(tester, 'trip_header_more_menu');
-          expect(
-            find.descendant(of: menuItem, matching: find.text('4')),
-            findsOneWidget,
-          );
-          await tester.tap(menuItem);
+          final name = tester.getRect(find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text('Lisbon with friends')));
+          final wallet = tester.getRect(button);
+          expect(wallet.left, greaterThanOrEqualTo(name.right - 1));
+          final share = find.descendant(
+              of: find.byType(AppBar), matching: find.byType(ActionChip));
+          if (size == desktop) {
+            expect(tester.getRect(share).left, greaterThan(wallet.center.dx));
+          } else {
+            expect(share, findsNothing);
+          }
+          await tester.tap(button);
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('travel_wallet_screen')),
               findsOneWidget);
@@ -248,4 +325,16 @@ void main() {
       });
     });
   }
+}
+
+class _OpenTripDialog extends ConsumerWidget {
+  const _OpenTripDialog();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => TextButton(
+        key: const ValueKey('open_trip_dialog'),
+        onPressed: () =>
+            EditTripDialog.show(context, ref, ref.read(activeTripProvider)!),
+        child: Text(ref.watch(activeTripProvider)?.title ?? ''),
+      );
 }

@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/attachment_upload_helper.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import 'attachment_preview_dialog.dart';
 import 'notes_and_attachments_section.dart';
@@ -243,14 +244,13 @@ class _GroupPartyDetailsSectionState
       return const SizedBox.shrink();
     }
 
-    final myDetailsAsync = ref.watch(
-      myGroupPartyDetailsProvider((
-        groupId: widget.groupId,
-        itemType: widget.itemType,
-        itemId: widget.itemId,
-        partyTripId: activeTrip.id,
-      )),
-    );
+    final myDetails = myGroupPartyDetailsProvider((
+      groupId: widget.groupId,
+      itemType: widget.itemType,
+      itemId: widget.itemId,
+      partyTripId: activeTrip.id,
+    ));
+    final myDetailsAsync = ref.watch(myDetails);
     final sharedDetailsAsync = ref.watch(
       sharedGroupPartyDetailsProvider((
         groupId: widget.groupId,
@@ -369,7 +369,27 @@ class _GroupPartyDetailsSectionState
                   notesController: _notesCtrl,
                   links: _links,
                   attachments: _attachments,
-                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
+                  tripId: activeTrip.id,
+                  canUpload: ref.watch(canEditActiveTripProvider),
+                  onSaveAttachment: !ref.watch(canEditActiveTripProvider) ||
+                          !myDetailsAsync.hasValue
+                      ? null
+                      : (attachment, {replaces, meta}) => saveAttachment(
+                            ref.read(tripRepositoryProvider),
+                            ref.read(myDetails).value ??
+                                GroupPartyDetails(
+                                  partyTripId: activeTrip.id,
+                                  partyDisplayName:
+                                      activeTrip.groupPartyName ?? 'You',
+                                  groupId: widget.groupId,
+                                  itemType: widget.itemType,
+                                  itemId: widget.itemId,
+                                  updatedAt: DateTime.now(),
+                                ),
+                            attachment,
+                            replaces: replaces,
+                            meta: meta,
+                          ),
                   onLinksChanged: (l) => setState(() => _links = l),
                   onAttachmentsChanged: (a) => setState(() => _attachments = a),
                   attachmentMeta: _attachmentMeta,
