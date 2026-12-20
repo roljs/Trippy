@@ -382,30 +382,64 @@ class FirestoreTripRepository implements TripRepository {
     return _tripFromSnapshot(doc);
   }
 
+  DocumentReference<Map<String, dynamic>> _tripInviteDoc(String code) =>
+      _firestore.collection('trip_invites').doc(code.trim().toUpperCase());
+
+  static final _validCode = RegExp(r'^[A-Z0-9-]{4,40}$');
+
+  Map<String, dynamic> _tripInviteData(Trip trip) => {
+        'inviteCode': trip.inviteCode.trim().toUpperCase(),
+        'tripId': trip.id,
+        'defaultInviteRole': trip.defaultInviteRole.name,
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+
+  Future<Map<String, dynamic>?> _tripInvite(String inviteCode) async {
+    final code = inviteCode.trim().toUpperCase();
+    if (!_validCode.hasMatch(code)) return null;
+    return (await _tripInviteDoc(code).get()).data();
+  }
+
+  Future<Trip?> _readableTrip(String tripId) async {
+    try {
+      return await getTripById(tripId);
+    } on FirebaseException catch (e) {
+      if (_isRefused(e)) return null;
+      rethrow;
+    }
+  }
+
   @override
   Future<Trip?> getTripByInviteCode(String inviteCode) async {
-    final cleanCode = inviteCode.trim().toUpperCase();
-    if (cleanCode.isEmpty) return null;
+    final invite = await _tripInvite(inviteCode);
+    return invite == null ? null : _readableTrip(invite['tripId'] as String);
+  }
 
-    final query = await _tripsCollection
-        .where('inviteCode', isEqualTo: cleanCode)
-        .limit(1)
-        .get();
+  @override
+  Future<void> publishTripInvite(Trip trip) async {
+    if (!_validCode.hasMatch(trip.inviteCode.trim().toUpperCase())) return;
+    await _tripInviteDoc(trip.inviteCode).set(_tripInviteData(trip));
+  }
 
-    if (query.docs.isNotEmpty) {
-      return _tripFromSnapshot(query.docs.first);
-    }
-
-    final fallbackQuery = await _tripsCollection
-        .where('inviteCode', isEqualTo: inviteCode.trim())
-        .limit(1)
-        .get();
-
-    if (fallbackQuery.docs.isNotEmpty) {
-      return _tripFromSnapshot(fallbackQuery.docs.first);
-    }
-
-    return null;
+  @override
+  Future<Trip> resetTripInviteCode(Trip trip, String newCode) async {
+    final now = DateTime.now();
+    final updated = trip.copyWith(
+      inviteCode: newCode.trim().toUpperCase(),
+      updatedAt: now,
+    );
+    final old = _tripInviteDoc(trip.inviteCode);
+    // Two trips may have had the same code; the invite is then the other one's.
+    final ownsOld = (await old.get()).data()?['tripId'] == trip.id;
+    final batch = _firestore.batch();
+    batch.update(_tripDoc(trip.id), {
+      'inviteCode': updated.inviteCode,
+      'updatedAt': now.toIso8601String(),
+    });
+    if (ownsOld) batch.delete(old);
+    batch.set(_tripInviteDoc(updated.inviteCode), _tripInviteData(updated));
+    await batch.commit();
+    return updated;
   }
 
   @override
@@ -425,7 +459,8 @@ class FirestoreTripRepository implements TripRepository {
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: trip.lastModifiedSource ?? 'ui',
     );
-    final data = _tripToFirestore(stamped);
+    // Without the code: an old copy of the trip would bring a replaced one back.
+    final data = _tripToFirestore(stamped)..remove('inviteCode');
     await _tripDoc(trip.id).set(data, SetOptions(merge: true));
     if (stamped.isInGroup) {
       await _syncTripMembersToGroup(stamped);
@@ -478,6 +513,15 @@ class FirestoreTripRepository implements TripRepository {
     await _deleteSubcollection(_flightsCollection(tripId));
     await _deleteSubcollection(_activitiesCollection(tripId));
     await _deleteSubcollection(_tripPhotoAlbums(tripId));
+    final trip = await getTripById(tripId);
+    if (trip != null &&
+        (await _tripInvite(trip.inviteCode))?['tripId'] == tripId) {
+      // Before the trip goes, as its owner is who may do this. A leftover
+      // invite leads nowhere, so it does not stop the deletion.
+      try {
+        await _tripInviteDoc(trip.inviteCode).delete();
+      } on FirebaseException catch (_) {}
+    }
     await _tripDoc(tripId).delete();
   }
 
@@ -549,60 +593,52 @@ class FirestoreTripRepository implements TripRepository {
 
   @override
   Future<bool> joinTripWithCode(String inviteCode, String userId) async {
-    final trip = await getTripByInviteCode(inviteCode);
-    if (trip == null) return false;
+    final invite = await _tripInvite(inviteCode);
+    if (invite == null) return false;
+    final tripId = invite['tripId'] as String;
 
-    final updatedMembers = Map<String, MemberRole>.from(trip.members);
-    updatedMembers[userId] = trip.defaultInviteRole;
-
-    final now = DateTime.now();
-    final updatedTrip = trip.copyWith(
-      members: updatedMembers,
-      updatedAt: now,
-      lastModifiedAt: now,
-      lastModifiedSource: trip.lastModifiedSource ?? 'ui',
-    );
     // Someone already in the trip keeps their role; using the code again only
     // adds them to the group if they are missing from it.
-    final joinsTrip = !trip.members.containsKey(userId);
-    // A group can only be read by its members, so null means not in it yet.
-    final groupId = trip.groupId ?? '';
-    final joinsGroup =
-        groupId.isNotEmpty && await getTripGroup(groupId) == null;
-
-    Future<void> commit({required bool withGroup}) {
-      final batch = _firestore.batch();
-      if (joinsTrip) {
-        batch.set(
-          _tripDoc(trip.id),
-          _tripToFirestore(updatedTrip),
-          SetOptions(merge: true),
-        );
-      }
-      if (withGroup) {
-        // Only the joining user is added: security rules let them change
-        // nothing else.
-        batch.update(_groupDoc(groupId), {
-          FieldPath(['partyTrips', trip.id, 'memberIds']):
-              FieldValue.arrayUnion([userId]),
-          'memberUserIds': FieldValue.arrayUnion([userId]),
-          'updatedAt': now.toIso8601String(),
+    var trip = await _readableTrip(tripId);
+    if (trip == null || !trip.members.containsKey(userId)) {
+      final now = DateTime.now().toIso8601String();
+      try {
+        // Written without reading the trip first, which only members may do.
+        await _tripDoc(tripId).update({
+          FieldPath(['members', userId]): invite['defaultInviteRole'],
+          FieldPath(['memberIds']): FieldValue.arrayUnion([userId]),
+          // Proves to security rules that this user has the code.
+          FieldPath(['joinCode']):
+              '${inviteCode.trim().toUpperCase()}:$userId',
+          FieldPath(['updatedAt']): now,
+          FieldPath(['lastModifiedAt']): now,
+          FieldPath(['lastModifiedSource']): 'ui',
         });
+      } on FirebaseException catch (e) {
+        // The trip is gone or the code was replaced a moment ago.
+        if (_isRefused(e) || e.code == 'not-found') return false;
+        rethrow;
       }
-      return batch.commit();
+      trip = await getTripById(tripId);
     }
 
-    if (joinsGroup) {
+    // A group can only be read by its members, so null means not in it yet.
+    final groupId = trip?.groupId ?? '';
+    if (groupId.isNotEmpty && await getTripGroup(groupId) == null) {
       try {
-        // One batch, so nobody ends up in the trip but not in its group.
-        await commit(withGroup: true);
-        return true;
+        // Only the joining user is added: security rules let them change
+        // nothing else.
+        await _groupDoc(groupId).update({
+          FieldPath(['partyTrips', tripId, 'memberIds']):
+              FieldValue.arrayUnion([userId]),
+          FieldPath(['memberUserIds']): FieldValue.arrayUnion([userId]),
+          FieldPath(['updatedAt']): DateTime.now().toIso8601String(),
+        });
       } on FirebaseException catch (e) {
-        // The group was deleted or no longer has this trip: join the trip alone.
+        // The group was deleted or no longer has this trip: the trip is enough.
         if (!_isRefused(e) && e.code != 'not-found') rethrow;
       }
     }
-    if (joinsTrip) await commit(withGroup: false);
     return true;
   }
 
@@ -954,6 +990,28 @@ class FirestoreTripRepository implements TripRepository {
     final doc = await _groupInvitesCollection.doc(clean).get();
     if (!doc.exists) return null;
     return _invitePreviewFromSnapshot(doc);
+  }
+
+  @override
+  Future<TripGroup> resetGroupInviteCode(
+    TripGroup group,
+    String newCode,
+  ) async {
+    final code = newCode.trim().toUpperCase();
+    final now = DateTime.now();
+    return _firestore.runTransaction((tx) async {
+      final latest = _groupFromSnapshot(await tx.get(_groupDoc(group.id)));
+      ensureGroupIsActive(latest);
+      final updated = latest!.copyWith(inviteCode: code, updatedAt: now);
+      final old = await tx.get(_inviteDoc(latest));
+      tx.update(_groupDoc(group.id), {
+        'inviteCode': code,
+        'updatedAt': now.toIso8601String(),
+      });
+      if (old.data()?['groupId'] == group.id) tx.delete(old.reference);
+      tx.set(_inviteDoc(updated), _cleanMap(updated.toInvitePreview().toMap()));
+      return updated;
+    });
   }
 
   @override

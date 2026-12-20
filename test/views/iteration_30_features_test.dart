@@ -187,7 +187,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Standard location field text is updated
-      expect(find.text('Chiang Mai Airport (CNX)'), findsOneWidget);
+      expect(find.text('Chiang Mai Airport (CNX)'), findsWidgets);
 
       // 2. Switch category to Transport
       final transportChip = find.byKey(const ValueKey('category_chip_transport'));

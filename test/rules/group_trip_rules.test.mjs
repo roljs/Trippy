@@ -471,14 +471,17 @@ for (const kind of Object.keys(items)) {
   });
 }
 
-/** `uid` joins trip `t` by its code, as joinTripWithCode does. */
-function joinTripWrites(uid, t, { role = 'editor', g = FULL } = {}) {
+/**
+ * `uid` joins trip `t` by its code, as joinTripWithCode does: blind, because only
+ * members can read a trip. The second write joins the group the trip is in.
+ */
+function joinTripWrites(uid, t, { role = 'editor', code = t.inviteCode, extra = [] } = {}) {
   const union = (fieldPath) =>
     ({ fieldPath, appendMissingElements: { values: [enc(uid)] } });
-  const joined = { ...t, ...linkFields('g', g.memberUserIds), defaultInviteRole: role,
-    members: { ...t.members, [uid]: role }, memberIds: [...new Set([...t.memberIds, uid])] };
   return [
-    merge(`trips/${t.id}`, { ...joined, lastModifiedAt: now, lastModifiedSource: 'ui' }),
+    { ...update(`trips/${t.id}`, [[['members', uid], role], [['joinCode'], `${code.toUpperCase()}:${uid}`],
+      [['updatedAt'], later], [['lastModifiedAt'], later], [['lastModifiedSource'], 'ui'], ...extra]),
+      updateTransforms: [union('memberIds')] },
     { ...patch(G, { updatedAt: now }),
       updateTransforms: [union(`${q('partyTrips')}.${q(t.id)}.${q('memberIds')}`), union('memberUserIds')] },
   ];
@@ -518,7 +521,7 @@ test('flow: 50 parties: join the last-listed trip of a legacy group', async () =
     trip(`t${String(i).padStart(2, '0')}`, `u${i}`));
   const { ownerUserId, status, ...g } = groupDoc('u0', trips);
   await admin(set(G, g), set(I, invite({ ...g })), ...trips.map((t) => linked(t, g)));
-  await ok(commit('mia', ...joinTripWrites('mia', trips[49], { g })));
+  await ok(commit('mia', ...joinTripWrites('mia', trips[49])));
 });
 
 // --- Attachment metadata, next to `attachments` ---
@@ -597,9 +600,9 @@ test('attachmentMeta: joining a trip keeps it, and cannot change it', async () =
   await seed();
   const withMeta = { ...M, attachmentMeta: attachmentMeta(2) };
   await admin(linked(withMeta));
-  const changed = { ...M, attachmentMeta: attachmentMeta(3) };
-  await denied(commit('mia', ...joinTripWrites('mia', changed, { role: 'editor' })));
-  await ok(commit('mia', ...joinTripWrites('mia', withMeta, { role: 'editor' })));
+  await denied(commit('mia', ...joinTripWrites('mia', M, { extra: [[['attachmentMeta'], attachmentMeta(3)]] })));
+  await ok(commit('mia', ...joinTripWrites('mia', M)));
+  assert.deepEqual((await read('trips/m')).attachmentMeta, withMeta.attachmentMeta);
 });
 
 test('attachmentMeta: private party_details stay private', async () => {
@@ -612,6 +615,243 @@ test('attachmentMeta: private party_details stay private', async () => {
   await denied(get('mallory', `${G}/stays/i1`));
   await ok(get('max', path));
   await denied(get('leo', path));
+});
+
+// --- Trip invites, joining by code, and new codes ---
+
+const codeOf = (t) => t.inviteCode.trim().toUpperCase();
+const tripInvite = (t, extra = {}) =>
+  ({ inviteCode: codeOf(t), tripId: t.id, defaultInviteRole: t.defaultInviteRole, updatedAt: now, ...extra });
+const TI = (t) => `trip_invites/${codeOf(t)}`;
+
+test('trips: only members and group peers can read one, by ID or by query', async () => {
+  await seed();
+  await admin(set('trips/solo', trip('solo', 'sam', { sue: 'viewer' })));
+  for (const uid of ['sam', 'sue']) {
+    await ok(get(uid, 'trips/solo'));
+    const rows = await ok(query(uid, 'trips', ['memberIds', 'ARRAY_CONTAINS', uid]));
+    assert.equal(rows.filter((r) => r.document).length, 1);
+  }
+  await ok(query('sam', 'trips', ['ownerId', 'EQUAL', 'sam']));
+  await ok(get('leo', 'trips/m'));
+  assert.equal((await get('mallory', 'trips/none')).status, 404);
+  for (const uid of ['mallory', 'maya', null]) {
+    await denied(get(uid, 'trips/solo'));
+    await denied(query(uid, 'trips', null, 1));
+    await denied(query(uid, 'trips', ['inviteCode', 'EQUAL', 'TRP-solo'], 1));
+    await denied(query(uid, 'trips', ['memberIds', 'ARRAY_CONTAINS', 'sam'], 1));
+  }
+});
+
+test('trip invites: only the owner writes one, and it must match the trip', async () => {
+  const s = trip('s', 'sam', { eddy: 'editor' });
+  const x = trip('x', 'mallory');
+  await ok(commit('sam', set('trips/s', s), set(TI(s), tripInvite(s))));
+  await ok(commit('sam', set(TI(s), tripInvite(s, { updatedAt: later }))));
+  await admin(set('trips/x', x));
+  for (const uid of ['mallory', 'eddy', 'sam']) {
+    await ok(get(uid, TI(s)));
+    await denied(query(uid, 'trip_invites', null, 1));
+    await denied(query(uid, 'trip_invites', ['tripId', 'EQUAL', 's'], 1));
+  }
+  await denied(get(null, TI(s)));
+  for (const uid of ['mallory', 'eddy', null]) {
+    await denied(commit(uid, set(TI(s), tripInvite(s, { updatedAt: later }))));
+    await denied(commit(uid, del(TI(s))));
+  }
+  // Taking the code over for one's own trip, also when that trip has the same code.
+  await denied(commit('mallory', set(TI(s), tripInvite(s, { tripId: 'x' }))));
+  await denied(commit('mallory', patch('trips/x', { inviteCode: s.inviteCode }),
+    set(TI(s), tripInvite(s, { tripId: 'x' }))));
+  for (const bad of [{ defaultInviteRole: 'viewer' }, { defaultInviteRole: 'owner' }, { inviteCode: 'TRP-s' },
+    { evil: 1 }, { updatedAt: 5 }, { tripId: 'none' }]) {
+    await denied(commit('sam', set(TI(s), tripInvite(s, bad))));
+  }
+  await denied(commit('sam', set('trip_invites/TRP-OTHER', tripInvite(s, { inviteCode: 'TRP-OTHER' }))));
+  await denied(commit('sam', set('trip_invites/TRP-s', tripInvite(s, { inviteCode: 'TRP-s' }))));
+  // The default role changes together with the trip.
+  await ok(commit('sam', patch('trips/s', { defaultInviteRole: 'viewer' }),
+    set(TI(s), tripInvite(s, { defaultInviteRole: 'viewer' }))));
+  await ok(commit('sam', del(TI(s)), del('trips/s')));
+});
+
+test('join by code: needs the code, and adds only the joiner', async () => {
+  const s = trip('s', 'sam');
+  await admin(set('trips/s', s));
+  const join = (uid, options) => commit(uid, joinTripWrites(uid, s, options)[0]);
+  const without = (field) => {
+    const w = joinTripWrites('mallory', s)[0];
+    w.updateMask.fieldPaths = w.updateMask.fieldPaths.filter((p) => p !== q(field));
+    delete w.update.fields[field];
+    return commit('mallory', w);
+  };
+  await denied(without('joinCode'));
+  await ok(join('joe'));
+  // Joe's code stays on the trip, but is no use to someone who does not have it.
+  await denied(without('joinCode'));
+  for (const joinCode of ['TRP-S', 'TRP-S:joe', 'TRP-X:mallory', ':mallory', 'trp-s:mallory']) {
+    await denied(join('mallory', { extra: [[['joinCode'], joinCode]] }));
+  }
+  await denied(join('mallory', { role: 'viewer' }));
+  await denied(join('mallory', { role: 'owner' }));
+  for (const extra of [[['title'], 'x'], [['notes'], 'x'], [['attachments'], ['x']], [['members', 'eve'], 'editor'],
+    [['members', 'joe'], undefined], [['members', 'sam'], 'viewer'], [['ownerId'], 'mallory'], [['inviteCode'], 'TRP-MINE'],
+    [['groupId'], 'g'], [['groupMemberUserIds'], ['mallory']], [['defaultInviteRole'], 'viewer']]) {
+    await denied(join('mallory', { extra: [extra] }));
+  }
+  const ids = joinTripWrites('mallory', s)[0];
+  ids.updateTransforms[0].appendMissingElements.values.push(enc('eve'));
+  await denied(commit('mallory', ids));
+  // A member cannot use it to change their own role.
+  await admin(patch('trips/s', { defaultInviteRole: 'viewer', members: { sam: 'owner', joe: 'viewer' } }));
+  await admin(patch('trips/s', { defaultInviteRole: 'editor' }));
+  await denied(join('joe'));
+  await ok(join('mia'));
+  const { members, memberIds } = await read('trips/s');
+  assert.deepEqual([members, memberIds], [{ sam: 'owner', joe: 'viewer', mia: 'editor' }, ['sam', 'joe', 'mia']]);
+  await ok(get('mia', 'trips/s'));
+});
+
+test('join by code: then the group of the trip, in a second commit', async () => {
+  await seed();
+  await admin(set(TI(M), tripInvite(M)));
+  const [joinTrip, joinGroup] = joinTripWrites('mia', M);
+  await ok(get('mia', TI(M)));
+  await denied(commit('mia', joinGroup));
+  await ok(commit('mia', joinTrip));
+  await ok(commit('mia', joinGroup));
+  await ok(get('mia', G));
+});
+
+test('trip code: after a new one, the old one no longer lets anyone join', async () => {
+  const s = trip('s', 'sam', { eddy: 'editor' });
+  const next = { ...s, inviteCode: 'TRP-NEW1' };
+  await admin(set('trips/s', s), set(TI(s), tripInvite(s)));
+  const rotate = (uid) => commit(uid, patch('trips/s', { inviteCode: next.inviteCode, updatedAt: later }),
+    del(TI(s)), set(TI(next), tripInvite(next)));
+  await denied(rotate('eddy'));
+  await denied(rotate('mallory'));
+  await ok(rotate('sam'));
+  assert.equal((await get('mia', TI(s))).status, 404);
+  await denied(commit('mia', joinTripWrites('mia', s)[0]));
+  await denied(commit('sam', set(TI(s), tripInvite(s))));
+  await ok(commit('mia', joinTripWrites('mia', next)[0]));
+});
+
+test('group code: the owner replaces it together with the invite', async () => {
+  await seed();
+  const next = { ...FULL, inviteCode: 'GRP-NEW1' };
+  const N = 'group_invites/GRP-NEW1';
+  const rotate = (uid, { change = {}, oldInvite = del(I), newInvite = set(N, invite(next)) } = {}) =>
+    commit(uid, ...[patch(G, { inviteCode: 'GRP-NEW1', updatedAt: later, ...change }), oldInvite, newInvite].filter(Boolean));
+  for (const uid of ['maya', 'eve', 'mallory']) await denied(rotate(uid));
+  await denied(rotate('alex', { oldInvite: null }));
+  await denied(rotate('alex', { newInvite: null }));
+  await denied(rotate('alex', { newInvite: set(N, { ...invite(next), groupId: 'other' }) }));
+  await denied(rotate('alex', { newInvite: set(N, { ...invite(next), inviteCode: 'GRP-G001' }) }));
+  for (const change of [{ title: 'x' }, { ownerUserId: 'maya' }, { status: 'dissolved' },
+    { memberUserIds: [...FULL.memberUserIds, 'x'] }, { inviteCode: 'grp-new1' }]) {
+    await denied(rotate('alex', { change }));
+  }
+  // Nor with the code of another group.
+  const other = { ...groupDoc('olga'), id: 'other', inviteCode: 'GRP-NEW1' };
+  await admin(set('trip_groups/other', other), set(N, invite(other)));
+  await denied(rotate('alex'));
+  await denied(rotate('alex', { newInvite: null }));
+  await admin(del('trip_groups/other'), del(N));
+  await ok(rotate('alex'));
+  const t = trip('n', 'nora');
+  await admin(set('trips/n', t));
+  const [joinGroup, useOld, linkTrip] = joinWrites(t, { partyCount: 3 });
+  await denied(commit('nora', joinGroup, useOld, linkTrip));
+  await denied(commit('nora', joinGroup, linkTrip));
+  await denied(commit('nora', joinGroup, set(I, invite(FULL)), linkTrip));
+  await ok(commit('nora', joinGroup, patch(N, { partyCount: 4, updatedAt: later }), linkTrip));
+});
+
+for (const stored of ['trp-low1', ' TRP-low1 ']) {
+  test(`trip code stored as "${stored}": publish, join, replace and delete`, async () => {
+    const s = trip('s', 'sam', { eddy: 'editor' });
+    s.inviteCode = stored;
+    const next = { ...s, inviteCode: 'TRIP-7K9XM4QP' };
+    await admin(set('trips/s', s));
+    // publishTripInvite: alone, for an existing trip, and again.
+    await denied(commit('eddy', set('trip_invites/TRP-LOW1', tripInvite(s))));
+    await ok(commit('sam', set('trip_invites/TRP-LOW1', tripInvite(s))));
+    await ok(commit('sam', set('trip_invites/TRP-LOW1', tripInvite(s, { updatedAt: later }))));
+    // A role change: refused until the trip has it, then accepted.
+    const viewer = set('trip_invites/TRP-LOW1', tripInvite(s, { defaultInviteRole: 'viewer' }));
+    await denied(commit('sam', viewer));
+    await ok(commit('sam', patch('trips/s', { defaultInviteRole: 'viewer', updatedAt: later })));
+    // Until the invite follows, people who join are refused instead of made editors.
+    await denied(commit('mia', joinTripWrites('mia', s, { code: 'TRP-LOW1', role: 'editor' })[0]));
+    await ok(commit('sam', viewer));
+    await ok(commit('mia', joinTripWrites('mia', s, { code: 'TRP-LOW1', role: 'viewer' })[0]));
+    // resetTripInviteCode
+    await ok(commit('sam', patch('trips/s', { inviteCode: next.inviteCode, updatedAt: later }),
+      del('trip_invites/TRP-LOW1'), set(TI(next), tripInvite(next, { defaultInviteRole: 'viewer' }))));
+    await denied(commit('joe', joinTripWrites('joe', s, { code: 'TRP-LOW1', role: 'viewer' })[0]));
+    // deleteTrip: first the invite, then the trip.
+    await denied(commit('mia', del(TI(next))));
+    await ok(commit('sam', del(TI(next))));
+    await ok(commit('sam', del('trips/s')));
+  });
+}
+
+test('trip code shared by two trips: the invite belongs to the first', async () => {
+  const s = trip('s', 'sam');
+  const x = { ...trip('x', 'xena'), inviteCode: s.inviteCode };
+  const next = { ...x, inviteCode: 'TRIP-7K9XM4QP' };
+  await admin(set('trips/s', s), set('trips/x', x), set(TI(s), tripInvite(s)));
+  const replace = [patch('trips/x', { inviteCode: next.inviteCode, updatedAt: later }), set(TI(next), tripInvite(next))];
+  await denied(commit('xena', set(TI(x), tripInvite(x))));
+  // Deleting the other trip's invite fails the batch; without that it works.
+  await denied(commit('xena', ...replace, del(TI(x))));
+  await ok(commit('xena', ...replace));
+  assert.equal((await read(TI(s))).tripId, 's');
+});
+
+test('trip code: replacing one whose invite is already gone', async () => {
+  const s = trip('s', 'sam');
+  const next = { ...s, inviteCode: 'TRIP-7K9XM4QP' };
+  await admin(set('trips/s', s));
+  await ok(commit('sam', patch('trips/s', { inviteCode: next.inviteCode }), del(TI(s)), set(TI(next), tripInvite(next))));
+});
+
+test('group code: replacing one whose invite is missing, or is of another group', async () => {
+  const next = { ...FULL, inviteCode: 'GRP-7K9XM4QP' };
+  const write = [patch(G, { inviteCode: next.inviteCode, updatedAt: later }), set('group_invites/GRP-7K9XM4QP', invite(next))];
+  await seed({ ...FULL, inviteCode: 'GRP-G001' });
+  await admin(del(I));
+  await ok(commit('alex', ...write, del(I)));
+  await admin(del('group_invites/GRP-7K9XM4QP'), set(G, FULL),
+    set('trip_groups/other', { ...groupDoc('olga'), id: 'other' }), set(I, { ...invite(FULL), groupId: 'other' }));
+  await denied(commit('alex', ...write, del(I)));
+  await ok(commit('alex', ...write));
+});
+
+test('group code: the owner of a 50-party legacy group can replace it', async () => {
+  const trips = Array.from({ length: 50 }, (_, i) => trip(`t${i}`, `u${i}`));
+  const { ownerUserId, status, ...g } = groupDoc('u0', trips);
+  await admin(set(G, g), set(I, invite(g)));
+  await ok(commit('u0', patch(G, { inviteCode: 'GRP-NEW1' }), del(I),
+    set('group_invites/GRP-NEW1', invite({ ...g, inviteCode: 'GRP-NEW1' }))));
+});
+
+test('attack: a member who is in no party cannot be removed in two steps', async () => {
+  const g = groupDoc('alex', [M, L]);
+  g.memberUserIds.push('solo');
+  await admin(set(G, g), set(I, invite(g)), linked(M, g), linked(L, g), set('trips/s', trip('s', 'solo', { sue: 'editor' })));
+  const claim = (uid, ids) => commit(uid, update(G, [[['partyTrips', 'm', 'memberIds'], [...M.memberIds, ...ids]]]));
+  await denied(claim('maya', ['solo']));
+  await denied(claim('maya', ['leo', 'solo']));
+  const second = { ...party(trip('m2', 'maya')), memberIds: ['maya', 'solo'] };
+  await admin(set('trips/m2', trip('m2', 'maya')));
+  await denied(commit('maya', update(G, [[['partyTrips', 'm2'], second]])));
+  // The group owner has no party here, but can never be dropped; leo is in one.
+  await ok(claim('maya', ['alex', 'leo']));
+  // Solo can still link a trip of their own.
+  await ok(commit('solo', joinWrites(trip('s', 'solo', { sue: 'editor' }))[0]));
 });
 
 // --- Photo albums: private on a trip, or shared on the group ---

@@ -2868,7 +2868,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                                             ),
                                                     ),
                                                     const SizedBox(width: 4),
-                                                    InkWell(
+                                                    Flexible(
+                                                      child: InkWell(
                                                       key: ValueKey('day_planner_activity_directions_${act.id}'),
                                                       onTap: () {
                                                         ActivityDirectionsDialog.openDirectionsForActivity(
@@ -2886,17 +2887,23 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
                                                           children: [
                                                             Icon(Icons.directions_rounded, size: 12, color: AppColors.primary),
                                                             SizedBox(width: 2),
-                                                            Text(
+                                                            Flexible(
+                                                              child: Text(
                                                               'Directions',
+                                                              maxLines: 1,
+                                                              softWrap: false,
+                                                              overflow: TextOverflow.clip,
                                                               style: TextStyle(
                                                                 fontSize: 9.5,
                                                                 fontWeight: FontWeight.w600,
                                                                 color: AppColors.primary,
                                                               ),
                                                             ),
+                                                            ),
                                                           ],
                                                         ),
                                                       ),
+                                                    ),
                                                     ),
                                                   ],
                                                 );

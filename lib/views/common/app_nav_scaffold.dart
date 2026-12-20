@@ -8,6 +8,7 @@ import '../../state/group_trip_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/photo_hub_providers.dart';
 import '../../state/travel_wallet_providers.dart';
+import '../../state/trip_invite_publisher.dart';
 import '../../state/trip_providers.dart';
 import '../attractions/attractions_view.dart';
 import '../dashboard/group_trip_dialogs.dart';
@@ -241,6 +242,7 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(tripInvitePublisherProvider, (_, _) {});
     ref.listen(dissolvedGroupCleanupProvider, (previous, next) {
       for (final message in next.skip(previous?.length ?? 0)) {
         ScaffoldMessenger.of(context)

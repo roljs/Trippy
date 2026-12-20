@@ -999,7 +999,7 @@ class TrippyMcpService {
       endDate: endDate,
       coverImageUrl: args['coverImageUrl'] as String?,
       ownerId: _currentUserId,
-      inviteCode: _uuid.v4().substring(0, 6).toUpperCase(),
+      inviteCode: _uuid.v4().substring(0, 8).toUpperCase(),
       defaultInviteRole: MemberRole.editor,
       members: {_currentUserId: MemberRole.owner},
       startLocation: args['startLocation'] as String?,
@@ -1022,7 +1022,8 @@ class TrippyMcpService {
 
     if (_isAuthenticated) {
       try {
-        await _firestore.saveTrip(trip);
+        await _firestore.createTrip(trip);
+        await _firestore.saveTripInvite(trip);
       } catch (e) {
         stderr.writeln('Warning: Failed to save trip to Firestore: $e');
       }

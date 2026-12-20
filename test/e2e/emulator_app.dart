@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:trippy/data/repositories/firestore_trip_repository.dart';
 import 'package:trippy/main.dart' show TrippyApp;
 import 'package:trippy/models/models.dart';
+import 'package:trippy/services/export_import/trip_export_service.dart';
 
 const _options = FirebaseOptions(
   apiKey: 'demo',
@@ -197,21 +198,25 @@ Future<void> _throws(Future<Object?> action, String what) async {
 Future<Trip> _newTrip(
   Session owner, {
   MemberRole inviteRole = MemberRole.editor,
-}) {
+  String? code,
+}) async {
   final now = DateTime.now();
-  return owner.repo.createTrip(Trip(
+  final trip = await owner.repo.createTrip(Trip(
     id: _id('trip'),
     title: 'Lisbon',
     destination: 'Lisbon',
     startDate: DateTime(2027, 5, 2),
     endDate: DateTime(2027, 5, 8),
     ownerId: owner.uid,
-    inviteCode: _code('T'),
+    inviteCode: code ?? _code('T'),
     defaultInviteRole: inviteRole,
     members: {owner.uid: MemberRole.owner},
     createdAt: now,
     updatedAt: now,
   ));
+  // The app does this for every trip of the signed-in user.
+  if (code == null) await owner.repo.publishTripInvite(trip);
+  return trip;
 }
 
 Future<TripGroup> _newGroup(Session owner, {Trip? trip, String? code}) {
@@ -456,6 +461,118 @@ final _flows = <String, Future<void> Function()>{
           role, 'Mia has the invited role');
       await mia.repo.getGroupStays(p.group.id);
     },
+  'a trip is only readable by its members, and not by browsing': () async {
+    final alex = await _as('alex');
+    final trip = await _newTrip(alex);
+    final (:auth, :db) = await _connect('nosy-$_run');
+    await _throws(db.collection('trips').limit(1).get(), 'browsing signed out');
+    await auth.createUserWithEmailAndPassword(
+        email: 'nosy-$_run@example.test', password: 'emulator-only');
+    await _throws(db.collection('trips').limit(1).get(), 'browsing trips');
+    await _throws(
+        db
+            .collection('trips')
+            .where('inviteCode', isEqualTo: trip.inviteCode)
+            .limit(1)
+            .get(),
+        'finding a trip by its code');
+    await _throws(db.collection('trips').doc(trip.id).get(), 'the trip itself');
+    await _throws(
+        db.collection('trip_invites').limit(1).get(), 'browsing invites');
+    await _throws(
+        db.collection('trips').doc(trip.id).update({
+          'members.${auth.currentUser!.uid}': 'editor',
+          'memberIds': FieldValue.arrayUnion([auth.currentUser!.uid]),
+          'joinCode': 'WRONG-1:${auth.currentUser!.uid}',
+        }),
+        'joining with a wrong code');
+  },
+  'a trip from before invites works once its owner opens the app': () async {
+    final alex = await _as('alex');
+    final mia = await _as('mia');
+    final code = _code('old').toLowerCase();
+    final trip = await _newTrip(alex, code: code);
+    _check(!await mia.repo.joinTripWithCode(code, mia.uid), 'not yet');
+    await alex.repo.publishTripInvite(trip);
+    _check(await mia.repo.joinTripWithCode(code, mia.uid), 'joined');
+    _check((await mia.repo.getTripByInviteCode(code))?.id == trip.id,
+        'a member finds the trip with the code');
+  },
+  'the role of new members follows the trip': () async {
+    final alex = await _as('alex');
+    final leo = await _as('leo');
+    final trip = (await _newTrip(alex))
+        .copyWith(defaultInviteRole: MemberRole.viewer);
+    await alex.repo.updateTrip(trip);
+    await alex.repo.publishTripInvite(trip);
+    _check(await leo.repo.joinTripWithCode(trip.inviteCode, leo.uid), 'joined');
+    _check((await leo.repo.getTripById(trip.id))!.getRole(leo.uid) ==
+        MemberRole.viewer, 'Leo is a viewer');
+  },
+  'replace the code of a trip': () async {
+    final alex = await _as('alex');
+    final mia = await _as('mia');
+    final leo = await _as('leo');
+    final trip = await _newTrip(alex);
+    await mia.repo.joinTripWithCode(trip.inviteCode, mia.uid);
+    await _throws(mia.repo.resetTripInviteCode(trip, _code('T')),
+        'an editor replaces the code');
+    final updated = await alex.repo.resetTripInviteCode(trip, _code('T'));
+    _check(!await leo.repo.joinTripWithCode(trip.inviteCode, leo.uid),
+        'the old code is dead');
+    _check(await leo.repo.joinTripWithCode(updated.inviteCode, leo.uid),
+        'the new code works');
+    _check((await mia.repo.getTripById(trip.id))!.members.length == 3,
+        'nobody was removed');
+    final latest = (await alex.repo.getTripById(trip.id))!;
+    await alex.repo
+        .updateTrip(latest.copyWith(inviteCode: trip.inviteCode, title: 'New'));
+    _check((await alex.repo.getTripById(trip.id))!.inviteCode ==
+        updated.inviteCode, 'an old copy does not bring the code back');
+    await alex.repo.deleteTrip(trip.id);
+    _check(!await leo.repo.joinTripWithCode(updated.inviteCode, leo.uid),
+        'the code is gone with the trip');
+  },
+  "importing someone else's trip makes a copy with its own code": () async {
+    final alex = await _as('alex');
+    final leo = await _as('leo');
+    final trip = await _newTrip(alex);
+    final bundle =
+        (await TripExportService.exportSingleTrip(alex.repo, trip.id))!;
+    final result = await TripExportService.importFromJson(
+      leo.repo,
+      bundle.toJson(),
+      leo.uid,
+    );
+    final copy = (await leo.repo.getTripById(result.importedTripIds.single))!;
+    _check(copy.id != trip.id && copy.inviteCode != trip.inviteCode, 'a copy');
+  },
+  'two trips with the same code: replacing it separates them': () async {
+    final alex = await _as('alex');
+    final maya = await _as('maya');
+    final first = await _newTrip(alex);
+    final second = await _newTrip(maya, code: first.inviteCode);
+    await _throws(maya.repo.publishTripInvite(second), 'taking over a code');
+    final own = await maya.repo.resetTripInviteCode(second, _code('T'));
+    final leo = await _as('leo');
+    await leo.repo.joinTripWithCode(own.inviteCode, leo.uid);
+    await leo.repo.joinTripWithCode(first.inviteCode, leo.uid);
+    _check((await leo.repo.getTripById(first.id)) != null, 'in the first');
+    _check((await leo.repo.getTripById(second.id)) != null, 'in the second');
+  },
+  'replace the code of a group': () async {
+    final p = await _twoParties();
+    final leo = await _as('leo');
+    await _throws(p.maya.repo.resetGroupInviteCode(p.group, _code('G')),
+        'a member replaces the code');
+    final updated =
+        await p.alex.repo.resetGroupInviteCode(p.group, _code('G'));
+    _check(await leo.repo.getGroupInviteByCode(p.group.inviteCode) == null,
+        'the old code is dead');
+    await _join(leo, updated, await _newTrip(leo));
+    _check((await leo.repo.getTripGroup(p.group.id))!.partyTrips.length == 3,
+        'the new code works');
+  },
   'edit details and transfer ownership': () async {
     final p = await _twoParties();
     Future<void> rename(Session s, String title) =>

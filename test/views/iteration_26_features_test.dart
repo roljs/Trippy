@@ -159,29 +159,15 @@ void main() {
       // Trip share button (code 'TYO-26') should be visible on web next to trip title
       expect(find.text('TYO-26'), findsOneWidget);
 
-      // Verify actions order:
-      // 1) Trip notes icon
-      // 2) Offline icon
-      // 3) Settings icon
-      // 4) Account button
-      final notesIcon = find.byIcon(Icons.description_outlined);
-      final offlineIcon = find.byIcon(Icons.cloud_sync_outlined);
-      final settingsIcon = find.byIcon(Icons.settings_outlined);
+      // Verify actions order
+      // Since iteration 34, notes and offline are in the 3-dots menu and
+      // settings is in the account menu.
+      final menu = find.byIcon(Icons.more_vert);
       final accountBtn = find.byType(UserAccountButton);
-
-      expect(notesIcon, findsOneWidget);
-      expect(offlineIcon, findsOneWidget);
-      expect(settingsIcon, findsOneWidget);
+      expect(menu, findsOneWidget);
       expect(accountBtn, findsOneWidget);
-
-      final notesX = tester.getCenter(notesIcon).dx;
-      final offlineX = tester.getCenter(offlineIcon).dx;
-      final settingsX = tester.getCenter(settingsIcon).dx;
-      final accountX = tester.getCenter(accountBtn).dx;
-
-      expect(notesX < offlineX, isTrue, reason: 'Notes should be to the left of Offline');
-      expect(offlineX < settingsX, isTrue, reason: 'Offline should be to the left of Settings');
-      expect(settingsX < accountX, isTrue, reason: 'Settings should be to the left of Account');
+      expect(tester.getCenter(menu).dx < tester.getCenter(accountBtn).dx, isTrue,
+          reason: 'The menu should be to the left of Account');
 
       // 2. Mobile view (share chip hidden)
       tester.view.physicalSize = const Size(390, 844);
@@ -367,6 +353,9 @@ void main() {
       // In mobile mode, the PAT section has text above the button
       final patTitle = find.text('Personal Access Tokens (AI Assistants)');
       final generateBtn = find.text('Generate Token');
+      await tester.scrollUntilVisible(generateBtn, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
 
       expect(patTitle, findsOneWidget);
       expect(generateBtn, findsOneWidget);

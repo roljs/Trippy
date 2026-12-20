@@ -1570,7 +1570,7 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Enter the 6-character invitation code provided by the trip owner:',
+            'Enter the invite code you got from the trip owner:',
             style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 14),
@@ -1590,6 +1590,7 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
               labelText: 'Invite Code',
               hintText: 'e.g. TYO-8821',
               errorText: _error,
+              errorMaxLines: 3,
             ),
           ),
         ],
@@ -1614,20 +1615,32 @@ class _JoinTripDialogState extends State<_JoinTripDialog> {
                   final repo = widget.ref.read(tripRepositoryProvider);
                   final userId = widget.ref.read(currentUserIdProvider);
 
-                  final success = await repo.joinTripWithCode(code, userId);
-
-                  if (success) {
-                    final joinedTrip = await repo.getTripByInviteCode(code);
-                    if (joinedTrip != null) {
-                      widget.ref.read(activeTripIdProvider.notifier).selectTrip(joinedTrip.id);
+                  final activeTrip =
+                      widget.ref.read(activeTripIdProvider.notifier);
+                  String error;
+                  try {
+                    if (await repo
+                        .joinTripWithCode(code, userId)
+                        .timeout(const Duration(seconds: 20))) {
+                      final joinedTrip = await repo.getTripByInviteCode(code);
+                      if (joinedTrip != null) {
+                        activeTrip.selectTrip(joinedTrip.id);
+                      }
+                      if (context.mounted) Navigator.pop(context);
+                      return;
                     }
-                    if (context.mounted) Navigator.pop(context);
-                  } else {
-                    setState(() {
-                      _isLoading = false;
-                      _error = 'Invalid invite code. Please check and try again.';
-                    });
+                    error = 'This code does not work. Check it, or ask the '
+                        'trip owner to open Trippy and send it again.';
+                  } catch (e) {
+                    debugPrint('Could not join a trip: $e');
+                    error = 'Could not join. Check your connection and try '
+                        'again.';
                   }
+                  if (!mounted) return;
+                  setState(() {
+                    _isLoading = false;
+                    _error = error;
+                  });
                 },
           child: _isLoading
               ? const SizedBox(
@@ -1652,12 +1665,27 @@ class _ShareTripSheet extends StatefulWidget {
 }
 
 class _ShareTripSheetState extends State<_ShareTripSheet> {
-  late MemberRole _currentRole;
+  late Trip _trip = widget.trip;
+  late MemberRole _currentRole = widget.trip.defaultInviteRole;
+  bool _replacing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _currentRole = widget.trip.defaultInviteRole;
+  Future<void> _replaceCode() async {
+    if (!await confirmNewInviteCode(context)) return;
+    setState(() => _replacing = true);
+    var message = 'New invite code ready to share';
+    try {
+      _trip = await widget.ref
+          .read(tripRepositoryProvider)
+          .resetTripInviteCode(_trip, CodeGenerator.generateInviteCode())
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('Could not replace the invite code: $e');
+      message = 'The code could not be replaced. Check your connection.';
+    }
+    if (!mounted) return;
+    setState(() => _replacing = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -1709,7 +1737,8 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
@@ -1722,21 +1751,27 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      widget.trip.inviteCode,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        fontFamily: 'monospace',
-                        letterSpacing: 2,
-                        color: AppColors.textPrimary,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _trip.inviteCode,
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          fontFamily: 'monospace',
+                          letterSpacing: 2,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
                 ),
+                ),
+                const SizedBox(width: 12),
                 ElevatedButton.icon(
                   onPressed: () {
-                    Clipboard.setData(ClipboardData(text: widget.trip.inviteCode));
+                    Clipboard.setData(ClipboardData(text: _trip.inviteCode));
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('Invite code copied to clipboard!'),
@@ -1750,7 +1785,14 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          if (_trip.ownerId == widget.ref.read(currentUserIdProvider))
+            TextButton.icon(
+              key: const ValueKey('replace_trip_code'),
+              onPressed: _replacing ? null : _replaceCode,
+              icon: const Icon(Icons.autorenew_rounded, size: 16),
+              label: const Text('Replace this code'),
+            ),
+          const SizedBox(height: 16),
 
           // Owner Configures the Default Joining Role (Single Code with configurable role!)
           const Text(
@@ -1778,7 +1820,7 @@ class _ShareTripSheetState extends State<_ShareTripSheet> {
             selected: {_currentRole},
             onSelectionChanged: (set) async {
               setState(() => _currentRole = set.first);
-              final updated = widget.trip.copyWith(
+              final updated = _trip = _trip.copyWith(
                 defaultInviteRole: _currentRole,
                 updatedAt: DateTime.now(),
               );

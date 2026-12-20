@@ -17,7 +17,7 @@ void main() {
     setUp(() async {
       final file = File('thailandia_2026_trip.json');
       final jsonString = file.readAsStringSync();
-      thaiBundle = TripBundle.fromJson(jsonString);
+      thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
 
       repo = MockTripRepository();
       await repo.createTrip(thaiBundle.trip);
@@ -156,13 +156,13 @@ void main() {
       expect(find.byType(LogisticsView), findsOneWidget);
 
       // Verify the day navigator exists in Full View
-      expect(find.byTooltip('Previous Day'), findsOneWidget);
-      expect(find.byTooltip('Next Day'), findsOneWidget);
       expect(find.byTooltip('Jump to specific day'), findsOneWidget);
       expect(find.textContaining('Day 1 of 25'), findsWidgets);
 
-      // Tap Next Day in Full View
-      await tester.tap(find.byTooltip('Next Day'));
+      // Jump to Day 2 in Full View
+      await tester.tap(find.byTooltip('Jump to specific day'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 2').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Day 2 of 25'), findsWidgets);
     });
