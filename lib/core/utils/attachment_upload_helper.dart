@@ -8,64 +8,79 @@ import '../../services/offline/attachment_cache_service.dart';
 import '../../views/common/attachment_preview_dialog.dart';
 import 'attachment_picker/attachment_picker.dart';
 
+/// Why a file was not uploaded, in words for the user.
+class AttachmentUploadException implements Exception {
+  final String message;
+  const AttachmentUploadException(this.message);
+
+  factory AttachmentUploadException.from(Object error) {
+    final code = error is FirebaseException ? error.code : '';
+    return AttachmentUploadException(switch (code) {
+      'unauthorized' || 'permission-denied' =>
+        'You are not allowed to add this file to this trip.',
+      'unauthenticated' => 'Sign in to add files.',
+      'quota-exceeded' => 'The file storage is full.',
+      _ => 'The file could not be uploaded. Check your connection.',
+    });
+  }
+
+  @override
+  String toString() => message;
+}
+
 /// Helper to pick files, paste images from the clipboard, and upload them
-/// to Firebase Storage, with fallback support for offline / testing.
+/// to Firebase Storage.
 class AttachmentUploadHelper {
   /// Picks a file from the device and uploads it to Firebase Storage.
-  /// Returns the download URL or file identifier, or null if cancelled / failed.
+  /// Returns the download URL, or null if cancelled.
+  /// Throws [AttachmentUploadException] if it was not uploaded.
   static Future<String?> pickAndUploadFile({
     String? tripId,
   }) async {
-    try {
-      final picked = await pickAttachmentFilePlatform();
-      if (picked == null) {
-        return null;
-      }
-
-      if (picked.bytes.isEmpty) {
-        return picked.name;
-      }
-
-      return await uploadBytes(
-        bytes: picked.bytes,
-        fileName: picked.name,
-        tripId: tripId,
-      );
-    } catch (e) {
-      debugPrint('Error picking file: $e');
-      return null;
-    }
+    final picked = await pickAttachmentFilePlatform();
+    if (picked == null) return null;
+    return uploadBytes(
+      bytes: picked.bytes,
+      fileName: picked.name,
+      tripId: tripId,
+    );
   }
 
   /// Reads image bytes from system clipboard and uploads them to Firebase Storage.
-  /// Returns the download URL or file identifier, or null if no image was found.
+  /// Returns the download URL, or null if no image was found.
+  /// Throws [AttachmentUploadException] if it was not uploaded.
   static Future<String?> pasteAndUploadImage({
     String? tripId,
   }) async {
+    Uint8List? imageBytes;
     try {
-      final Uint8List? imageBytes = await Pasteboard.image;
-      if (imageBytes != null && imageBytes.isNotEmpty) {
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final fileName = 'clipboard_image_$timestamp.png';
-        return await uploadBytes(
-          bytes: imageBytes,
-          fileName: fileName,
-          tripId: tripId,
-        );
-      }
+      imageBytes = await Pasteboard.image;
     } catch (e) {
       debugPrint('Error reading image from pasteboard: $e');
     }
-    return null;
+    if (imageBytes == null || imageBytes.isEmpty) return null;
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    return uploadBytes(
+      bytes: imageBytes,
+      fileName: 'clipboard_image_$timestamp.png',
+      tripId: tripId,
+    );
   }
 
   /// Uploads raw bytes to Firebase Storage under `trips/{tripId}/attachments/{fileName}`.
-  /// Falls back gracefully to returning [fileName] if Firebase Storage is unavailable.
+  /// Throws [AttachmentUploadException] if it was not uploaded.
   static Future<String> uploadBytes({
     required Uint8List bytes,
     required String fileName,
     String? tripId,
   }) async {
+    // Storage rules refuse both.
+    if (bytes.isEmpty) {
+      throw const AttachmentUploadException('This file is empty.');
+    }
+    if (bytes.length >= 25 * 1024 * 1024) {
+      throw const AttachmentUploadException('Files must be under 25 MB.');
+    }
     try {
       final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
       final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -103,8 +118,8 @@ class AttachmentUploadHelper {
 
       return downloadUrl;
     } catch (e) {
-      debugPrint('Firebase Storage upload failed: $e, using fileName fallback');
-      return fileName;
+      debugPrint('Firebase Storage upload failed: $e');
+      throw AttachmentUploadException.from(e);
     }
   }
 

@@ -1512,7 +1512,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.ticket,
-                  tripId: activeTrip.id,
+                  tripId: activeTrip.id, canUpload: ref.watch(canEditActiveTripProvider),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),

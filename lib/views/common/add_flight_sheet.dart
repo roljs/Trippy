@@ -915,7 +915,7 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet> {
                   attachments: _attachments,
                   attachmentMeta: _attachmentMeta,
                   defaultCategory: AttachmentCategory.boardingPass,
-                  tripId: currentTripId,
+                  tripId: currentTripId, canUpload: ref.watch(canEditActiveTripProvider),
                   onLinksChanged: (updated) => setState(() => _links = updated),
                   onAttachmentsChanged: (updated) =>
                       setState(() => _attachments = updated),
