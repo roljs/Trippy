@@ -948,5 +948,276 @@ void main() {
       expect(matchingPikePlace.first['ticketUrl'], 'https://pikeplacemarket.org/tickets');
       expect(matchingPikePlace.first['notes'], contains('Updated tasting notes'));
     });
+
+    test('Group Trip: trippy_get_trip_details surfaces opted-in Group Items with ownership annotations', () async {
+      final now = DateTime(2026, 6, 1);
+      final partyTrip = Trip(
+        id: 'trip_party_alice',
+        title: 'Alice Kyoto',
+        destination: 'Kyoto',
+        startDate: DateTime(2026, 8, 1),
+        endDate: DateTime(2026, 8, 5),
+        inviteCode: 'ALC-26',
+        ownerId: 'sample_user',
+        members: const {'sample_user': MemberRole.owner},
+        groupId: 'grp_kyoto_2026',
+        groupPartyName: 'Alice',
+        groupPartyColor: '#3B82F6',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      service.importBundle(TripBundle(
+        version: 1,
+        trip: partyTrip,
+        activities: [
+          Activity(
+            id: 'act_personal_1',
+            tripId: 'trip_party_alice',
+            date: DateTime(2026, 8, 2),
+            startTime: '09:00',
+            title: 'Personal Matcha Cafe',
+          ),
+        ],
+        stays: const [],
+        flights: const [],
+      ));
+
+      service.seedGroupItems(
+        groupId: 'grp_kyoto_2026',
+        activities: [
+          Activity(
+            id: 'act_grp_owned',
+            tripId: 'trip_party_alice',
+            date: DateTime(2026, 8, 2),
+            startTime: '12:00',
+            title: 'Group Kaiseki Lunch',
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_alice',
+            ownerPartyName: 'Alice',
+          ),
+          Activity(
+            id: 'act_grp_peer',
+            tripId: 'trip_party_bob',
+            date: DateTime(2026, 8, 2),
+            startTime: '18:00',
+            title: 'Bob Organized Gion Walk',
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+          ),
+          Activity(
+            id: 'act_grp_opted_out',
+            tripId: 'trip_party_bob',
+            date: DateTime(2026, 8, 3),
+            startTime: '22:00',
+            title: 'Late Karaoke (Opted Out)',
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+            excludedTripIds: const ['trip_party_alice'],
+          ),
+        ],
+        stays: [
+          Stay(
+            id: 'stay_grp_villa',
+            tripId: 'trip_party_bob',
+            type: StayType.hotel,
+            name: 'Shared Machiya House',
+            checkInDate: DateTime(2026, 8, 1),
+            checkOutDate: DateTime(2026, 8, 5),
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+          ),
+        ],
+        flights: [
+          Flight(
+            id: 'fl_grp_ana',
+            tripId: 'trip_party_alice',
+            airline: 'ANA',
+            flightNumber: 'NH7',
+            departureAirport: 'SFO',
+            arrivalAirport: 'KIX',
+            departureTime: DateTime(2026, 8, 1, 10, 0),
+            arrivalTime: DateTime(2026, 8, 2, 14, 0),
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_alice',
+            ownerPartyName: 'Alice',
+          ),
+        ],
+      );
+
+      final resp = await service.executeTool('trippy_get_trip_details', {
+        'tripId': 'trip_party_alice',
+      });
+      final data = resp['data'] as Map<String, dynamic>;
+      expect(data['trip']['isInGroup'], isTrue);
+      expect(data['trip']['groupId'], 'grp_kyoto_2026');
+
+      final acts = data['activities'] as List<dynamic>;
+      expect(acts.length, 3); // personal + owned group + peer group (opted-out excluded)
+      expect(acts.any((a) => a['id'] == 'act_grp_opted_out'), isFalse);
+
+      final personal = acts.firstWhere((a) => a['id'] == 'act_personal_1');
+      expect(personal['isGroupItem'], isFalse);
+      expect(personal['canEdit'], isTrue);
+
+      final ownedGroup = acts.firstWhere((a) => a['id'] == 'act_grp_owned');
+      expect(ownedGroup['isGroupItem'], isTrue);
+      expect(ownedGroup['ownerPartyName'], 'Alice');
+      expect(ownedGroup['canEdit'], isTrue);
+
+      final peerGroup = acts.firstWhere((a) => a['id'] == 'act_grp_peer');
+      expect(peerGroup['isGroupItem'], isTrue);
+      expect(peerGroup['ownerPartyName'], 'Bob & Sam');
+      expect(peerGroup['canEdit'], isFalse);
+
+      final stays = data['stays'] as List<dynamic>;
+      expect(stays.length, 1);
+      expect(stays.first['isGroupItem'], isTrue);
+      expect(stays.first['ownerPartyName'], 'Bob & Sam');
+      expect(stays.first['canEdit'], isFalse);
+
+      final flights = data['flights'] as List<dynamic>;
+      expect(flights.length, 1);
+      expect(flights.first['isGroupItem'], isTrue);
+      expect(flights.first['ownerPartyName'], 'Alice');
+      expect(flights.first['canEdit'], isTrue);
+    });
+
+    test('Group Trip: MCP enforces party-level ownership on Group Item mutations', () async {
+      final now = DateTime(2026, 6, 1);
+      final partyTrip = Trip(
+        id: 'trip_party_alice',
+        title: 'Alice Kyoto',
+        destination: 'Kyoto',
+        startDate: DateTime(2026, 8, 1),
+        endDate: DateTime(2026, 8, 5),
+        inviteCode: 'ALC-26',
+        ownerId: 'sample_user',
+        members: const {'sample_user': MemberRole.owner},
+        groupId: 'grp_kyoto_2026',
+        groupPartyName: 'Alice',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      service.importBundle(TripBundle(
+        version: 1,
+        trip: partyTrip,
+        activities: const [],
+        stays: const [],
+        flights: const [],
+      ));
+
+      service.seedGroupItems(
+        groupId: 'grp_kyoto_2026',
+        activities: [
+          Activity(
+            id: 'act_grp_owned',
+            tripId: 'trip_party_alice',
+            date: DateTime(2026, 8, 2),
+            startTime: '12:00',
+            title: 'Group Kaiseki Lunch',
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_alice',
+            ownerPartyName: 'Alice',
+          ),
+          Activity(
+            id: 'act_grp_peer',
+            tripId: 'trip_party_bob',
+            date: DateTime(2026, 8, 2),
+            startTime: '18:00',
+            title: 'Bob Organized Gion Walk',
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+          ),
+        ],
+        stays: [
+          Stay(
+            id: 'stay_grp_peer',
+            tripId: 'trip_party_bob',
+            type: StayType.hotel,
+            name: 'Shared Machiya House',
+            checkInDate: DateTime(2026, 8, 1),
+            checkOutDate: DateTime(2026, 8, 5),
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+          ),
+        ],
+        flights: [
+          Flight(
+            id: 'fl_grp_peer',
+            tripId: 'trip_party_bob',
+            airline: 'JAL',
+            flightNumber: 'JL1',
+            departureAirport: 'SFO',
+            arrivalAirport: 'HND',
+            departureTime: DateTime(2026, 8, 1, 11, 0),
+            arrivalTime: DateTime(2026, 8, 2, 15, 0),
+            groupId: 'grp_kyoto_2026',
+            ownerTripId: 'trip_party_bob',
+            ownerPartyName: 'Bob & Sam',
+          ),
+        ],
+      );
+
+      // 1. Reject updating/deleting/linking peer-owned Group Items
+      final updatePeerAct = await service.executeTool('trippy_update_activity', {
+        'tripId': 'trip_party_alice',
+        'activityId': 'act_grp_peer',
+        'title': 'Hijacked Walk',
+      });
+      expect(updatePeerAct['isError'], isTrue);
+      expect(updatePeerAct['content'].first['text'], contains('Permission denied'));
+      expect(updatePeerAct['content'].first['text'], contains('Bob & Sam'));
+
+      final deletePeerAct = await service.executeTool('trippy_delete_activity', {
+        'tripId': 'trip_party_alice',
+        'activityId': 'act_grp_peer',
+      });
+      expect(deletePeerAct['isError'], isTrue);
+      expect(deletePeerAct['content'].first['text'], contains('Permission denied'));
+
+      final updatePeerStay = await service.executeTool('trippy_update_stay', {
+        'tripId': 'trip_party_alice',
+        'stayId': 'stay_grp_peer',
+        'name': 'Renamed Stay',
+      });
+      expect(updatePeerStay['isError'], isTrue);
+      expect(updatePeerStay['content'].first['text'], contains('Permission denied'));
+
+      final deletePeerFlight = await service.executeTool('trippy_delete_flight', {
+        'tripId': 'trip_party_alice',
+        'flightId': 'fl_grp_peer',
+      });
+      expect(deletePeerFlight['isError'], isTrue);
+      expect(deletePeerFlight['content'].first['text'], contains('Permission denied'));
+
+      final addLinkPeerStay = await service.executeTool('trippy_add_link', {
+        'tripId': 'trip_party_alice',
+        'targetType': 'stay',
+        'targetId': 'stay_grp_peer',
+        'url': 'https://example.com/airbnb',
+      });
+      expect(addLinkPeerStay['isError'], isTrue);
+      expect(addLinkPeerStay['content'].first['text'], contains('Permission denied'));
+
+      // 2. Allow updating owned Group Item and stamp lastModifiedSource='mcp'
+      final updateOwnedAct = await service.executeTool('trippy_update_activity', {
+        'tripId': 'trip_party_alice',
+        'activityId': 'act_grp_owned',
+        'notes': 'Confirmed table for 6',
+      });
+      expect(updateOwnedAct['isError'], isNull);
+      final updatedAct = updateOwnedAct['data']['activity'] as Map<String, dynamic>;
+      expect(updatedAct['notes'], 'Confirmed table for 6');
+      expect(updatedAct['lastModifiedSource'], 'mcp');
+      expect(updatedAct['isGroupItem'], isTrue);
+      expect(updatedAct['canEdit'], isTrue);
+    });
   });
 }

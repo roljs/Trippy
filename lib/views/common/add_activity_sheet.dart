@@ -10,6 +10,8 @@ import '../../models/models.dart';
 import '../../state/trip_providers.dart';
 import 'add_flight_sheet.dart';
 import 'add_stay_sheet.dart';
+import 'group_item_controls_section.dart';
+import 'group_party_details_section.dart';
 import 'location_selection_dialog.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
@@ -53,6 +55,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
   final _notesController = TextEditingController();
   List<String> _links = [];
   List<String> _attachments = [];
+  bool _isVisibleToGroup = true;
   bool _isSaving = false;
 
   late ActivityCategory _category;
@@ -188,6 +191,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
       }
       _fromStayId = edit.fromStayId;
       _toStayId = edit.toStayId;
+      _isVisibleToGroup = edit.isVisibleToGroup;
       final startParts = edit.startTime.split(':');
       if (startParts.length >= 2) {
         _startTime = TimeOfDay(
@@ -220,6 +224,8 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
         }
       }
       final activeTrip = ref.read(activeTripProvider);
+      _isVisibleToGroup =
+          activeTrip?.groupDefaultVisibility.defaultItemVisible ?? true;
       _selectedDate = widget.initialDate ?? activeTrip?.startDate ?? DateTime.now();
       if (widget.initialStartTime != null) {
         _startTime = widget.initialStartTime!;
@@ -1413,9 +1419,101 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                     setState(() => _attachments = updated),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Action Buttons
+            // Pay-as-you-go Group Sharing & Shareable Personal Details
+            GroupItemControlsSection(
+              itemType: GroupItemType.activity,
+              isEditingExisting: isEditing,
+              isGroupItem: widget.activityToEdit?.isGroupItem ?? false,
+              groupId: widget.activityToEdit?.groupId ?? activeTrip.groupId,
+              ownerTripId: widget.activityToEdit?.ownerTripId,
+              ownerPartyName: widget.activityToEdit?.ownerPartyName,
+              participantTripIds: widget.activityToEdit?.participantTripIds,
+              excludedTripIds: widget.activityToEdit?.excludedTripIds ?? const [],
+              isVisibleToGroup: _isVisibleToGroup,
+              onVisibilityChanged: (val) =>
+                  setState(() => _isVisibleToGroup = val),
+              onUpgradeToGroup: (isEditing && activeTrip.isInGroup)
+                  ? (participantIds) async {
+                      await repo.upgradeActivityToGroup(
+                        groupId: activeTrip.groupId!,
+                        activity: widget.activityToEdit!,
+                        ownerPartyName: activeTrip.groupPartyName ?? 'You',
+                        participantTripIds: participantIds,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onDowngradeFromGroup: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? () async {
+                      await repo.downgradeGroupActivity(
+                        groupId: widget.activityToEdit!.groupId!,
+                        groupActivity: widget.activityToEdit!,
+                        targetTripId: activeTrip.id,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onTransferOwnership: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? (newOwner) async {
+                      await repo.transferGroupItemOwnership(
+                        groupId: widget.activityToEdit!.groupId!,
+                        itemType: GroupItemType.activity,
+                        itemId: widget.activityToEdit!.id,
+                        newOwnerTripId: newOwner.tripId,
+                        newOwnerPartyName: newOwner.displayName,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onUpdateParticipants: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false))
+                  ? (participantIds) async {
+                      await repo.updateGroupActivity(
+                        widget.activityToEdit!.copyWith(
+                          participantTripIds: participantIds,
+                          clearParticipantTripIds: participantIds == null,
+                        ),
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onToggleParticipation: (isEditing &&
+                      (widget.activityToEdit?.isGroupItem ?? false) &&
+                      widget.activityToEdit?.groupId != null)
+                  ? (participating) async {
+                      await repo.setGroupItemParticipation(
+                        groupId: widget.activityToEdit!.groupId!,
+                        itemType: GroupItemType.activity,
+                        itemId: widget.activityToEdit!.id,
+                        partyTripId: activeTrip.id,
+                        isParticipating: participating,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+            ),
+            if (isEditing &&
+                (widget.activityToEdit?.isGroupItem ?? false) &&
+                widget.activityToEdit?.groupId != null) ...[
+              GroupPartyDetailsSection(
+                groupId: widget.activityToEdit!.groupId!,
+                itemType: GroupItemType.activity,
+                itemId: widget.activityToEdit!.id,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Action Buttons (hidden when viewing a read-only peer or non-owned Group Item)
+            if (!isEditing ||
+                ((widget.activityToEdit!.isGroupItem
+                        ? widget.activityToEdit!.ownerTripId == activeTrip.id
+                        : widget.activityToEdit!.tripId == activeTrip.id)))
             Row(
               children: [
                 if (isEditing) ...[
@@ -1446,23 +1544,31 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                       );
                       if (confirm == true) {
                         final actId = widget.activityToEdit!.id;
-                        final stays = ref.read(activeTripStaysProvider).value ?? [];
-                        for (final s in stays) {
-                          if (s.linkedActivityIds.contains(actId)) {
-                            await repo.updateStay(s.copyWith(
-                              linkedActivityIds: s.linkedActivityIds.where((id) => id != actId).toList(),
-                            ));
+                        if (widget.activityToEdit!.isGroupItem &&
+                            widget.activityToEdit!.groupId != null) {
+                          await repo.deleteGroupActivity(
+                            widget.activityToEdit!.groupId!,
+                            actId,
+                          );
+                        } else {
+                          final stays = ref.read(activeTripStaysProvider).value ?? [];
+                          for (final s in stays) {
+                            if (s.linkedActivityIds.contains(actId)) {
+                              await repo.updateStay(s.copyWith(
+                                linkedActivityIds: s.linkedActivityIds.where((id) => id != actId).toList(),
+                              ));
+                            }
                           }
-                        }
-                        final flights = ref.read(activeTripFlightsProvider).value ?? [];
-                        for (final f in flights) {
-                          if (f.linkedActivityIds.contains(actId)) {
-                            await repo.updateFlight(f.copyWith(
-                              linkedActivityIds: f.linkedActivityIds.where((id) => id != actId).toList(),
-                            ));
+                          final flights = ref.read(activeTripFlightsProvider).value ?? [];
+                          for (final f in flights) {
+                            if (f.linkedActivityIds.contains(actId)) {
+                              await repo.updateFlight(f.copyWith(
+                                linkedActivityIds: f.linkedActivityIds.where((id) => id != actId).toList(),
+                              ));
+                            }
                           }
+                          await repo.deleteActivity(activeTrip.id, actId);
                         }
-                        await repo.deleteActivity(activeTrip.id, actId);
                         if (context.mounted) Navigator.pop(context);
                       }
                     },
@@ -1562,6 +1668,15 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                             ? _selectedFlightId
                             : null,
                         mealType: _mealType,
+                        isVisibleToGroup: _isVisibleToGroup,
+                        groupId: widget.activityToEdit?.groupId,
+                        ownerTripId: widget.activityToEdit?.ownerTripId,
+                        ownerPartyName: widget.activityToEdit?.ownerPartyName,
+                        participantTripIds:
+                            widget.activityToEdit?.participantTripIds,
+                        excludedTripIds:
+                            widget.activityToEdit?.excludedTripIds ?? const [],
+                        promotedAt: widget.activityToEdit?.promotedAt,
                       );
 
                       // Pre-evaluate candidate city in-memory before database writes
@@ -1749,7 +1864,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet> {
                       try {
                         final writes = <Future<void>>[];
 
-                        if (isEditing) {
+                        if (isEditing && activity.isGroupItem) {
+                          writes.add(repo.updateGroupActivity(activity));
+                        } else if (isEditing) {
                           writes.add(repo.updateActivity(activity));
                         } else {
                           writes.add(repo.addActivity(activity));

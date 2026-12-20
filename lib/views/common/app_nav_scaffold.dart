@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../models/models.dart';
 import '../../state/trip_providers.dart';
 import '../attractions/attractions_view.dart';
+import '../dashboard/group_trip_dialogs.dart';
 import '../dashboard/trip_dashboard_screen.dart';
 import '../day_planner/day_planner_view.dart';
 import '../flights/flights_view.dart';
@@ -13,6 +14,7 @@ import 'add_activity_sheet.dart';
 import 'add_flight_sheet.dart';
 import 'add_stay_sheet.dart';
 import 'offline_sync_dialog.dart';
+import 'participant_lens_bar.dart';
 import 'user_account_button.dart';
 
 class AppNavScaffold extends ConsumerStatefulWidget {
@@ -257,6 +259,8 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                         EditTripDialog.show(context, ref, activeTrip);
                       } else if (val == 'offline') {
                         OfflineSyncDialog.show(context, trip: activeTrip);
+                      } else if (val == 'group_settings') {
+                        GroupSettingsDialog.show(context, activeTrip);
                       }
                     },
                     constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
@@ -279,6 +283,18 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                           ],
                         ),
                       ),
+                      if (activeTrip.isInGroup)
+                        const PopupMenuItem(
+                          value: 'group_settings',
+                          child: Row(
+                            children: [
+                              Icon(Icons.groups_rounded,
+                                  size: 20, color: AppColors.primary),
+                              SizedBox(width: 10),
+                              Expanded(child: Text('Group Trip Settings')),
+                            ],
+                          ),
+                        ),
                       const PopupMenuItem(
                         value: 'offline',
                         child: Row(
@@ -297,38 +313,45 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
                 const SizedBox(width: 8),
               ],
             ),
-      body: IndexedStack(
-        index: currentIndex,
+      body: Column(
         children: [
-          DayPlannerView(
-            onOpenAddActivity: ([date, act]) => _openAddActivity(act, date),
-            onActivityTap: (act) => _openAddActivity(act),
-            onStayTap: _openAddStay,
-            onFlightTap: (f) => _openAddFlight(f),
-            onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
-          ),
-          LogisticsView(
-            onOpenAddActivity: ([date]) => _openAddActivity(null, date),
-            onActivityTap: (act) => _openAddActivity(act),
-            onStayTap: _openAddStay,
-            onFlightTap: (f) => _openAddFlight(f),
-            onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
-          ),
-          FlightsView(
-            onAddFlight: _openAddFlight,
-            onFlightTap: (f) => _openAddFlight(f),
-          ),
-          StaysView(
-            onAddStay: _openAddStay,
-            onStayTap: _openAddStay,
-          ),
-          AttractionsView(
-            onAddActivity: _openAddActivity,
-            onActivityTap: _openAddActivity,
-          ),
-          TripDashboardScreen(
-            onTripSelected: () =>
-                ref.read(navTabIndexProvider.notifier).setTab(0),
+          if (currentIndex != 5) const ParticipantLensBar(),
+          Expanded(
+            child: IndexedStack(
+              index: currentIndex,
+              children: [
+                DayPlannerView(
+                  onOpenAddActivity: ([date, act]) => _openAddActivity(act, date),
+                  onActivityTap: (act) => _openAddActivity(act),
+                  onStayTap: _openAddStay,
+                  onFlightTap: (f) => _openAddFlight(f),
+                  onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
+                ),
+                LogisticsView(
+                  onOpenAddActivity: ([date]) => _openAddActivity(null, date),
+                  onActivityTap: (act) => _openAddActivity(act),
+                  onStayTap: _openAddStay,
+                  onFlightTap: (f) => _openAddFlight(f),
+                  onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
+                ),
+                FlightsView(
+                  onAddFlight: _openAddFlight,
+                  onFlightTap: (f) => _openAddFlight(f),
+                ),
+                StaysView(
+                  onAddStay: _openAddStay,
+                  onStayTap: _openAddStay,
+                ),
+                AttractionsView(
+                  onAddActivity: _openAddActivity,
+                  onActivityTap: _openAddActivity,
+                ),
+                TripDashboardScreen(
+                  onTripSelected: () =>
+                      ref.read(navTabIndexProvider.notifier).setTab(0),
+                ),
+              ],
+            ),
           ),
         ],
       ),

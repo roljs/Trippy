@@ -31,4 +31,138 @@ abstract class TripRepository {
   Future<void> addFlight(Flight flight);
   Future<void> updateFlight(Flight flight);
   Future<void> deleteFlight(String tripId, String flightId);
+
+  // --- Group Trips ---
+  Stream<TripGroup?> watchTripGroup(String groupId);
+  Future<TripGroup?> getTripGroup(String groupId);
+  Future<GroupInvitePreview?> getGroupInviteByCode(String inviteCode);
+  Future<TripGroup> createTripGroup({
+    required TripGroup group,
+    required Trip initialPartyTrip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  });
+  Future<TripGroup?> joinTripGroup({
+    required String inviteCode,
+    required Trip partyTrip,
+    required String partyDisplayName,
+    required String partyColorHex,
+    GroupVisibilityDefault defaultVisibility = GroupVisibilityDefault.shared,
+  });
+  Future<void> updatePartyGroupSettings({
+    required String groupId,
+    required String tripId,
+    String? displayName,
+    String? colorHex,
+    GroupVisibilityDefault? defaultVisibility,
+  });
+  Future<List<OwnedGroupItemRef>> getOwnedGroupItems(
+    String groupId,
+    String partyTripId,
+  );
+  Future<void> leaveTripGroup({
+    required String groupId,
+    required String tripId,
+  });
+
+  // Peer Visible Queries (filters isVisibleToGroup == true for security rules)
+  Stream<List<Activity>> watchPeerVisibleActivities(String tripId);
+  Stream<List<Stay>> watchPeerVisibleStays(String tripId);
+  Stream<List<Flight>> watchPeerVisibleFlights(String tripId);
+  Future<List<Activity>> getPeerVisibleActivities(String tripId);
+  Future<List<Stay>> getPeerVisibleStays(String tripId);
+  Future<List<Flight>> getPeerVisibleFlights(String tripId);
+
+  // Group Items
+  Stream<List<Activity>> watchGroupActivities(String groupId);
+  Future<List<Activity>> getGroupActivities(String groupId);
+  Stream<List<Stay>> watchGroupStays(String groupId);
+  Future<List<Stay>> getGroupStays(String groupId);
+  Stream<List<Flight>> watchGroupFlights(String groupId);
+  Future<List<Flight>> getGroupFlights(String groupId);
+
+  Future<Activity> upgradeActivityToGroup({
+    required String groupId,
+    required Activity activity,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  });
+  Future<Stay> upgradeStayToGroup({
+    required String groupId,
+    required Stay stay,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  });
+  Future<Flight> upgradeFlightToGroup({
+    required String groupId,
+    required Flight flight,
+    required String ownerPartyName,
+    List<String>? participantTripIds,
+  });
+
+  Future<void> updateGroupActivity(Activity activity);
+  Future<void> deleteGroupActivity(String groupId, String activityId);
+  Future<void> updateGroupStay(Stay stay);
+  Future<void> deleteGroupStay(String groupId, String stayId);
+  Future<void> updateGroupFlight(Flight flight);
+  Future<void> deleteGroupFlight(String groupId, String flightId);
+
+  Future<Activity> downgradeGroupActivity({
+    required String groupId,
+    required Activity groupActivity,
+    required String targetTripId,
+  });
+  Future<Stay> downgradeGroupStay({
+    required String groupId,
+    required Stay groupStay,
+    required String targetTripId,
+  });
+  Future<Flight> downgradeGroupFlight({
+    required String groupId,
+    required Flight groupFlight,
+    required String targetTripId,
+  });
+
+  Future<void> transferGroupItemOwnership({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String newOwnerTripId,
+    required String newOwnerPartyName,
+  });
+
+  Future<void> setGroupItemParticipation({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+    required bool isParticipating,
+  });
+
+  // Shareable Personal Details (party_details) on Group Items
+  Stream<GroupPartyDetails?> watchMyGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+  });
+  Stream<List<GroupPartyDetails>> watchSharedGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+  });
+  Future<List<GroupPartyDetails>> getAccessibleGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String myPartyTripId,
+  });
+  Future<void> saveGroupPartyDetails(GroupPartyDetails details);
+  Future<void> deleteGroupPartyDetails({
+    required String groupId,
+    required GroupItemType itemType,
+    required String itemId,
+    required String partyTripId,
+  });
 }

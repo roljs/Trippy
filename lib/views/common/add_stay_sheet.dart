@@ -6,6 +6,8 @@ import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
 import '../../state/trip_providers.dart';
 import 'add_activity_sheet.dart';
+import 'group_item_controls_section.dart';
+import 'group_party_details_section.dart';
 import 'notes_and_attachments_section.dart';
 import 'modification_source_badge.dart';
 
@@ -47,6 +49,7 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
   String _checkOutTime = '11:00';
   bool _createCheckInOutActivities = true;
   bool? _userSetCheckInOut;
+  bool _isVisibleToGroup = true;
 
   @override
   void initState() {
@@ -64,6 +67,7 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
       _checkOutDate = edit.checkOutDate;
       _checkInTime = edit.checkInTime ?? '15:00';
       _checkOutTime = edit.checkOutTime ?? '11:00';
+      _isVisibleToGroup = edit.isVisibleToGroup;
 
       if (edit.overnightFlight != null) {
         _flightAirlineController.text = edit.overnightFlight!.airline;
@@ -74,6 +78,8 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
     } else {
       _stayType = StayType.hotel;
       final activeTrip = ref.read(activeTripProvider);
+      _isVisibleToGroup =
+          activeTrip?.groupDefaultVisibility.defaultItemVisible ?? true;
       final defaultStart = activeTrip?.startDate ?? DateTime.now();
       _checkInDate = widget.initialCheckInDate ?? defaultStart;
       _checkOutDate = widget.initialCheckOutDate ??
@@ -563,7 +569,116 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
             ),
             const SizedBox(height: 12),
 
-            // Action Buttons
+            GroupItemControlsSection(
+              itemType: GroupItemType.stay,
+              isEditingExisting: isEditing,
+              isGroupItem: widget.stayToEdit?.isGroupItem ?? false,
+              groupId: widget.stayToEdit?.groupId ?? activeTrip.groupId,
+              ownerTripId: widget.stayToEdit?.ownerTripId,
+              ownerPartyName: widget.stayToEdit?.ownerPartyName,
+              participantTripIds: widget.stayToEdit?.participantTripIds,
+              excludedTripIds: widget.stayToEdit?.excludedTripIds ?? const [],
+              isVisibleToGroup: _isVisibleToGroup,
+              onVisibilityChanged: (val) =>
+                  setState(() => _isVisibleToGroup = val),
+              onUpgradeToGroup: (isEditing && activeTrip.isInGroup)
+                  ? (participantIds) async {
+                      await repo.upgradeStayToGroup(
+                        groupId: activeTrip.groupId!,
+                        stay: widget.stayToEdit!,
+                        ownerPartyName: activeTrip.groupPartyName ?? 'You',
+                        participantTripIds: participantIds,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onDowngradeFromGroup: (isEditing &&
+                      (widget.stayToEdit?.isGroupItem ?? false) &&
+                      widget.stayToEdit?.groupId != null)
+                  ? () async {
+                      await repo.downgradeGroupStay(
+                        groupId: widget.stayToEdit!.groupId!,
+                        groupStay: widget.stayToEdit!,
+                        targetTripId: activeTrip.id,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onTransferOwnership: (isEditing &&
+                      (widget.stayToEdit?.isGroupItem ?? false) &&
+                      widget.stayToEdit?.groupId != null)
+                  ? (newOwner) async {
+                      await repo.transferGroupItemOwnership(
+                        groupId: widget.stayToEdit!.groupId!,
+                        itemType: GroupItemType.stay,
+                        itemId: widget.stayToEdit!.id,
+                        newOwnerTripId: newOwner.tripId,
+                        newOwnerPartyName: newOwner.displayName,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onUpdateParticipants: (isEditing &&
+                      (widget.stayToEdit?.isGroupItem ?? false))
+                  ? (participantIds) async {
+                      await repo.updateGroupStay(
+                        widget.stayToEdit!.copyWith(
+                          participantTripIds: participantIds,
+                          clearParticipantTripIds: participantIds == null,
+                        ),
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              onToggleParticipation: (isEditing &&
+                      (widget.stayToEdit?.isGroupItem ?? false) &&
+                      widget.stayToEdit?.groupId != null)
+                  ? (participating) async {
+                      await repo.setGroupItemParticipation(
+                        groupId: widget.stayToEdit!.groupId!,
+                        itemType: GroupItemType.stay,
+                        itemId: widget.stayToEdit!.id,
+                        partyTripId: activeTrip.id,
+                        isParticipating: participating,
+                      );
+                      if (context.mounted) Navigator.pop(context);
+                    }
+                  : null,
+              quickAddLinkedLabel: 'Add my check-in activity',
+              onQuickAddLinkedPersonalActivity: (isEditing &&
+                      (widget.stayToEdit?.isGroupItem ?? false))
+                  ? () {
+                      final stay = widget.stayToEdit!;
+                      Navigator.pop(context);
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (ctx) => AddActivitySheet(
+                          initialDate: stay.checkInDate,
+                          initialTitle: 'Check-in: ${stay.name}',
+                          initialCategory: ActivityCategory.stay,
+                        ),
+                      );
+                    }
+                  : null,
+            ),
+            if (isEditing &&
+                (widget.stayToEdit?.isGroupItem ?? false) &&
+                widget.stayToEdit?.groupId != null) ...[
+              GroupPartyDetailsSection(
+                groupId: widget.stayToEdit!.groupId!,
+                itemType: GroupItemType.stay,
+                itemId: widget.stayToEdit!.id,
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Action Buttons (hidden when viewing a read-only peer or non-owned Group Stay)
+            if (!isEditing ||
+                ((widget.stayToEdit!.isGroupItem
+                        ? widget.stayToEdit!.ownerTripId == activeTrip.id
+                        : widget.stayToEdit!.tripId == activeTrip.id)))
             Row(
               children: [
                 if (isEditing) ...[
@@ -592,8 +707,14 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
                         ),
                       );
                       if (confirm == true) {
-                        await repo.deleteStay(
-                            activeTrip.id, widget.stayToEdit!.id);
+                        if (widget.stayToEdit!.isGroupItem &&
+                            widget.stayToEdit!.groupId != null) {
+                          await repo.deleteGroupStay(
+                              widget.stayToEdit!.groupId!, widget.stayToEdit!.id);
+                        } else {
+                          await repo.deleteStay(
+                              activeTrip.id, widget.stayToEdit!.id);
+                        }
                         if (context.mounted) Navigator.pop(context);
                       }
                     },
@@ -779,9 +900,20 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet> {
                           attachments: _attachments,
                           overnightFlight: overnightFlightObj,
                           linkedActivityIds: finalLinkedIds,
+                          isVisibleToGroup: _isVisibleToGroup,
+                          groupId: widget.stayToEdit?.groupId,
+                          ownerTripId: widget.stayToEdit?.ownerTripId,
+                          ownerPartyName: widget.stayToEdit?.ownerPartyName,
+                          participantTripIds:
+                              widget.stayToEdit?.participantTripIds,
+                          excludedTripIds:
+                              widget.stayToEdit?.excludedTripIds ?? const [],
+                          promotedAt: widget.stayToEdit?.promotedAt,
                         );
 
-                        if (isEditing) {
+                        if (isEditing && stay.isGroupItem) {
+                          await repo.updateGroupStay(stay);
+                        } else if (isEditing) {
                           await repo.updateStay(stay);
                         } else {
                           await repo.addStay(stay);

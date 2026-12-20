@@ -13,6 +13,8 @@ import '../../data/repositories/firestore_trip_repository.dart';
 import '../common/notes_and_attachments_section.dart';
 import '../common/offline_sync_dialog.dart';
 import '../common/user_account_button.dart';
+import 'group_trip_dialogs.dart';
+import '../../state/group_trip_providers.dart';
 import '../logistics/widgets/transport_header_bridge_widget.dart';
 import '../../services/offline/offline_sync_service.dart';
 
@@ -232,7 +234,11 @@ class TripDashboardScreen extends ConsumerWidget {
             tooltip: 'Trip Options',
             icon: const Icon(Icons.more_vert_rounded),
             onSelected: (value) {
-              if (value == 'join') {
+              if (value == 'create_group') {
+                CreateGroupTripDialog.show(context);
+              } else if (value == 'join_group') {
+                JoinGroupTripDialog.show(context);
+              } else if (value == 'join') {
                 _showJoinTripDialog(context, ref);
               } else if (value == 'import') {
                 _showImportDialog(context, ref);
@@ -244,6 +250,27 @@ class TripDashboardScreen extends ConsumerWidget {
             },
             constraints: const BoxConstraints(minWidth: 230, maxWidth: 300),
             itemBuilder: (ctx) => [
+              const PopupMenuItem(
+                value: 'create_group',
+                child: Row(
+                  children: [
+                    Icon(Icons.groups_rounded, size: 18, color: AppColors.primary),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Create Group Trip')),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'join_group',
+                child: Row(
+                  children: [
+                    Icon(Icons.group_add_outlined, size: 18, color: AppColors.primary),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Join Group Trip')),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
               const PopupMenuItem(
                 value: 'join',
                 child: Row(
@@ -647,6 +674,49 @@ class TripDashboardScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            if (trip.isInGroup) ...[
+                              const SizedBox(width: 8),
+                              InkWell(
+                                key: ValueKey('trip_group_badge_${trip.id}'),
+                                onTap: () {
+                                  ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
+                                  GroupSettingsDialog.show(context, trip);
+                                },
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: parsePartyColor(trip.groupPartyColor)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: parsePartyColor(trip.groupPartyColor)
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.groups_rounded,
+                                        size: 12,
+                                        color: parsePartyColor(trip.groupPartyColor),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        trip.groupPartyName ?? 'Group',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: parsePartyColor(trip.groupPartyColor),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
 
@@ -656,6 +726,22 @@ class TripDashboardScreen extends ConsumerWidget {
                           key: ValueKey('trip_card_actions_${trip.id}'),
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
+                            if (trip.isInGroup) ...[
+                              IconButton(
+                                key: ValueKey('trip_group_settings_btn_${trip.id}'),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(5),
+                                constraints: const BoxConstraints(),
+                                icon: const Icon(Icons.groups_rounded,
+                                    size: 20, color: AppColors.primary),
+                                tooltip: 'Group Trip Settings',
+                                onPressed: () {
+                                  ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
+                                  GroupSettingsDialog.show(context, trip);
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             if (role.canEdit)
                               IconButton(
                                 key: ValueKey('trip_edit_btn_${trip.id}'),

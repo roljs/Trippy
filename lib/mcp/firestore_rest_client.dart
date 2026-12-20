@@ -444,6 +444,262 @@ class FirestoreRestClient {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Group Trip Items (/trip_groups/{groupId}/{activities|stays|flights})
+  // ---------------------------------------------------------------------------
+
+  /// Fetch shared Group Activities for a Group Trip
+  Future<List<Activity>?> getGroupActivities(String groupId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities?pageSize=300');
+      final req = await _client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) return null;
+
+      final body = await resp.transform(utf8.decoder).join();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final docs = json['documents'] as List<dynamic>? ?? [];
+
+      final activities = <Activity>[];
+      for (final doc in docs) {
+        final docMap = doc as Map<String, dynamic>;
+        final fields = docMap['fields'] as Map<String, dynamic>?;
+        if (fields != null) {
+          final decoded = decodeFields(fields);
+          final name = docMap['name'] as String? ?? '';
+          final docId = name.split('/').last;
+          if (decoded['id'] == null || (decoded['id'] as String).isEmpty) {
+            decoded['id'] = docId;
+          }
+          decoded['groupId'] ??= groupId;
+          decoded['tripId'] ??= decoded['ownerTripId'] ?? '';
+          activities.add(Activity.fromMap(decoded));
+        }
+      }
+      return activities;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error fetching group activities for $groupId: $e');
+      return null;
+    }
+  }
+
+  /// Fetch shared Group Stays for a Group Trip
+  Future<List<Stay>?> getGroupStays(String groupId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/stays?pageSize=100');
+      final req = await _client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) return null;
+
+      final body = await resp.transform(utf8.decoder).join();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final docs = json['documents'] as List<dynamic>? ?? [];
+
+      final stays = <Stay>[];
+      for (final doc in docs) {
+        final docMap = doc as Map<String, dynamic>;
+        final fields = docMap['fields'] as Map<String, dynamic>?;
+        if (fields != null) {
+          final decoded = decodeFields(fields);
+          final name = docMap['name'] as String? ?? '';
+          final docId = name.split('/').last;
+          if (decoded['id'] == null || (decoded['id'] as String).isEmpty) {
+            decoded['id'] = docId;
+          }
+          decoded['groupId'] ??= groupId;
+          decoded['tripId'] ??= decoded['ownerTripId'] ?? '';
+          stays.add(Stay.fromMap(decoded));
+        }
+      }
+      return stays;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error fetching group stays for $groupId: $e');
+      return null;
+    }
+  }
+
+  /// Fetch shared Group Flights for a Group Trip
+  Future<List<Flight>?> getGroupFlights(String groupId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/flights?pageSize=100');
+      final req = await _client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) return null;
+
+      final body = await resp.transform(utf8.decoder).join();
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final docs = json['documents'] as List<dynamic>? ?? [];
+
+      final flights = <Flight>[];
+      for (final doc in docs) {
+        final docMap = doc as Map<String, dynamic>;
+        final fields = docMap['fields'] as Map<String, dynamic>?;
+        if (fields != null) {
+          final decoded = decodeFields(fields);
+          final name = docMap['name'] as String? ?? '';
+          final docId = name.split('/').last;
+          if (decoded['id'] == null || (decoded['id'] as String).isEmpty) {
+            decoded['id'] = docId;
+          }
+          decoded['groupId'] ??= groupId;
+          decoded['tripId'] ??= decoded['ownerTripId'] ?? '';
+          flights.add(Flight.fromMap(decoded));
+        }
+      }
+      return flights;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error fetching group flights for $groupId: $e');
+      return null;
+    }
+  }
+
+  /// Save or update a Group Activity in Firestore
+  Future<bool> saveGroupActivity(String groupId, Activity act) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities/${act.id}');
+      final req = await _client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.contentType = ContentType.json;
+
+      final map = act.toMap();
+      final payload = jsonEncode({'fields': encodeFields(map)});
+      req.write(payload);
+
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) {
+        final body = await utf8.decodeStream(resp);
+        stderr.writeln('FirestoreRestClient: Error saving group activity ${act.id} (${resp.statusCode}): $body');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error saving group activity ${act.id}: $e');
+      return false;
+    }
+  }
+
+  /// Delete a Group Activity in Firestore
+  Future<bool> deleteGroupActivity(String groupId, String activityId) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities/$activityId');
+      final req = await _client.deleteUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      return resp.statusCode == HttpStatus.ok;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error deleting group activity $activityId: $e');
+      return false;
+    }
+  }
+
+  /// Save or update a Group Stay in Firestore
+  Future<bool> saveGroupStay(String groupId, Stay stay) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/stays/${stay.id}');
+      final req = await _client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.contentType = ContentType.json;
+
+      final map = stay.toMap();
+      final payload = jsonEncode({'fields': encodeFields(map)});
+      req.write(payload);
+
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) {
+        final body = await utf8.decodeStream(resp);
+        stderr.writeln('FirestoreRestClient: Error saving group stay ${stay.id} (${resp.statusCode}): $body');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error saving group stay ${stay.id}: $e');
+      return false;
+    }
+  }
+
+  /// Delete a Group Stay in Firestore
+  Future<bool> deleteGroupStay(String groupId, String stayId) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/stays/$stayId');
+      final req = await _client.deleteUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      return resp.statusCode == HttpStatus.ok;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error deleting group stay $stayId: $e');
+      return false;
+    }
+  }
+
+  /// Save or update a Group Flight in Firestore
+  Future<bool> saveGroupFlight(String groupId, Flight flight) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/flights/${flight.id}');
+      final req = await _client.patchUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.contentType = ContentType.json;
+
+      final map = flight.toMap();
+      final payload = jsonEncode({'fields': encodeFields(map)});
+      req.write(payload);
+
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) {
+        final body = await utf8.decodeStream(resp);
+        stderr.writeln('FirestoreRestClient: Error saving group flight ${flight.id} (${resp.statusCode}): $body');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error saving group flight ${flight.id}: $e');
+      return false;
+    }
+  }
+
+  /// Delete a Group Flight in Firestore
+  Future<bool> deleteGroupFlight(String groupId, String flightId) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
+
+    try {
+      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/flights/$flightId');
+      final req = await _client.deleteUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close();
+      return resp.statusCode == HttpStatus.ok;
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: Error deleting group flight $flightId: $e');
+      return false;
+    }
+  }
+
   /// Update trip in Firestore (e.g. dayLocations, metadata)
   Future<bool> saveTrip(Trip trip) async {
     final token = await _resolveToken();

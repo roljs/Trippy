@@ -308,7 +308,9 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
       borderColor = AppColors.success.withValues(alpha: 0.3);
       iconData = Icons.cloud_done_rounded;
       titleText = 'Ready for Offline Travel';
-      subtitleText = 'All stays, flights, daily activities, and attachments are cached.';
+      subtitleText = widget.trip.isInGroup
+          ? 'All personal plans, shared group items, and accessible attachments are cached.'
+          : 'All stays, flights, daily activities, and attachments are cached.';
     } else if (isCached && hasMissing) {
       bannerColor = Colors.amber.withValues(alpha: 0.15);
       borderColor = Colors.amber.shade600.withValues(alpha: 0.4);
@@ -395,6 +397,14 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
             'Daily Activities',
             '${status.activitiesCount} activities cached',
           ),
+          if (widget.trip.isInGroup || status.groupItemsCount > 0) ...[
+            const Divider(height: 12),
+            _buildItemRow(
+              Icons.groups_rounded,
+              'Group Shared Items',
+              '${status.groupItemsCount} active group items included',
+            ),
+          ],
           const Divider(height: 12),
           _buildItemRow(
             Icons.attach_file_rounded,
