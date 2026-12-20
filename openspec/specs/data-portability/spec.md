@@ -19,3 +19,10 @@ The system SHALL import both single-trip and multi-trip JSON bundles via local `
 #### Scenario: Import legacy trip JSON bundle
 - **WHEN** a user imports a JSON file exported from an earlier version of Trippy missing newer optional fields (such as notes, links, attachments, or multi-locations)
 - **THEN** the system applies safe defaults, upserts the trip and its subcollections without errors or duplicate records, and displays the imported trip on the dashboard
+
+### Requirement: Imported copies get their own invite code
+The system SHALL import a trip that belongs to somebody else as a new trip owned by the importing user, with a new id and a new invite code.
+
+#### Scenario: Import a trip shared as a file
+- **WHEN** a user imports a JSON file of a trip that exists and belongs to another user
+- **THEN** a copy is created, its invite code differs from the original's, and the original trip is unchanged

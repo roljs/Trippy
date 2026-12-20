@@ -62,3 +62,10 @@ The system SHALL record a `lastUsedAt` timestamp on `/mcp_api_keys/{keyHash}` wh
 #### Scenario: First authenticated MCP call verifies a newly generated PAT
 - **WHEN** a user's AI assistant invokes an MCP tool (such as `trippy_list_trips`) using a newly generated PAT from the Setup Wizard
 - **THEN** the MCP server updates `lastUsedAt` on that token's `/mcp_api_keys/{keyHash}` document without adding perceptible request latency, enabling the Trippy client to confirm connectivity immediately
+
+### Requirement: MCP updates leave sharing settings alone
+The system SHALL limit MCP updates of an existing trip to itinerary details, and SHALL NOT change its owner, members, invite code, default invite role or group link, even if the server holds an older copy of the trip. Trips created through MCP SHALL be joinable with their invite code.
+
+#### Scenario: Assistant edits a trip somebody just joined
+- **WHEN** an assistant updates a trip after a person joined or the code was replaced, and the server loaded the trip before that
+- **THEN** the itinerary change is saved, the person stays a member and the new code stays valid
