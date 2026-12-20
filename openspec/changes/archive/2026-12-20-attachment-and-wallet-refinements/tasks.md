@@ -6,4 +6,4 @@
 - [x] 1.4 `Docs & Links` tab in Trip Details & Notes. Verified by widget tests at both sizes.
 - [x] 1.5 `flutter analyze` without issues; `flutter test` 460 of 460.
 - [x] 1.6 Look at the changes in the running app against the emulators: top bar at phone and desktop size, trip tabs at phone size, and a pin that stays after Cancel.
-- [ ] 1.7 Release.
+- [x] 1.7 Released in 1.0.1+29 (web; Android bundle built, not uploaded).
