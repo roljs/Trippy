@@ -18,12 +18,16 @@ plugins {
     id("com.github.triplet.play") version "4.1.2"
 }
 
-// The Play service account key stays outside the repository.
+// The Play service account key stays outside the repository. Normally
+// tool/publish_android.* takes it from secure storage and passes its contents
+// in ANDROID_PUBLISHER_CREDENTIALS, which the plugin reads by itself.
 val playKeyPath = (keystoreProperties["playServiceAccountKey"] as String?)
     ?: System.getenv("PLAY_SERVICE_ACCOUNT_KEY")
 
 play {
-    enabled.set(playKeyPath != null)
+    enabled.set(
+        playKeyPath != null || System.getenv("ANDROID_PUBLISHER_CREDENTIALS") != null
+    )
     playKeyPath?.let { serviceAccountCredentials.set(file(it)) }
     defaultToAppBundles.set(true)
     track.set("internal")
