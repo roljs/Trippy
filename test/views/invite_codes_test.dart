@@ -5,7 +5,7 @@ import 'package:trippy/core/utils/code_generator.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_invite_publisher.dart';
 import 'package:trippy/state/trip_providers.dart';
-import 'package:trippy/views/dashboard/group_trip_dialogs.dart';
+import 'package:trippy/views/dashboard/group_trip_detail_screen.dart';
 import 'package:trippy/views/dashboard/trip_dashboard_screen.dart';
 import '../helpers/group_trip_fixtures.dart';
 
@@ -17,6 +17,12 @@ class _Repo extends UserScopedTripRepository {
   Future<bool> joinTripWithCode(String code, String userId) {
     if (!online) throw StateError('offline');
     return super.joinTripWithCode(code, userId);
+  }
+
+  @override
+  Future<GroupInvitePreview?> getGroupInviteByCode(String code) {
+    if (!online) throw StateError('offline');
+    return super.getGroupInviteByCode(code);
   }
 
   @override
@@ -43,7 +49,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(UncontrolledProviderScope(
       container: containerFor(userId),
-      child: MaterialApp(home: home),
+      child: MaterialApp(home: Scaffold(body: home)),
     ));
     await tester.pumpAndSettle();
   }
@@ -76,22 +82,32 @@ void main() {
       (tester) async {
     await repo.createTrip(buildTrip('hers', maya));
     await pump(tester, const TripDashboardScreen(), leo);
-    await tester.tap(find.text('Join Trip'));
-    await tester.pumpAndSettle();
-    final join = find.widgetWithText(ElevatedButton, 'Join Trip');
+    await tapKey(tester, 'empty_join_trip');
+    final find_ = find.byKey(const ValueKey('join_find_button'));
+    final join = find.byKey(const ValueKey('join_trip_button'));
+    final code = find.byKey(const ValueKey('join_code_field'));
 
-    await tester.enterText(find.byType(TextField), 'NOPE-1');
+    await tester.enterText(code, 'NOPE-1');
+    await tester.pump();
+    await tester.tap(find_);
+    await tester.pumpAndSettle();
     await tester.tap(join);
     await tester.pumpAndSettle();
     expect(find.textContaining('This code does not work'), findsOneWidget);
 
+    // Without a connection the code waits, and is looked up once back
     repo.online = false;
-    await tester.tap(join);
+    await tester.enterText(code, 'T-hers');
+    await tester.pump();
+    await tester.tap(find_);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Check your connection'), findsOneWidget);
+    expect(find.byKey(const ValueKey('join_offline_note')), findsOneWidget);
+    expect(find.text('Waiting for a connection'), findsOneWidget);
 
     repo.online = true;
-    await tester.enterText(find.byType(TextField), 'T-hers');
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.text('Back online'), findsOneWidget);
     await tester.tap(join);
     await tester.pumpAndSettle();
     expect((await repo.getTripById('hers'))!.members.keys, contains(leo));
@@ -99,11 +115,9 @@ void main() {
 
   testWidgets('the owner of a group replaces its code', (tester) async {
     final group = await repo.createTripGroup(group: buildGroup('g'));
-    await pump(
-        tester, Scaffold(body: GroupInviteCodeRow(group: group)), me);
-    await tester.tap(find.byTooltip('Replace invite code'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('confirm_replace_code')));
+    await pump(tester, const GroupTripDetailScreen(groupId: 'g'), me);
+    await tapKey(tester, 'replace_group_code');
+    await tester.tap(find.text('Replace'));
     await tester.pumpAndSettle();
     expect(await repo.getGroupInviteByCode(group.inviteCode), isNull);
     final code = (await repo.getTripGroup('g'))!.inviteCode;
@@ -112,9 +126,10 @@ void main() {
   });
 
   testWidgets('other members cannot replace a group code', (tester) async {
-    final group = await repo.createTripGroup(group: buildGroup('g'));
-    await pump(
-        tester, Scaffold(body: GroupInviteCodeRow(group: group)), leo);
-    expect(find.byTooltip('Replace invite code'), findsNothing);
+    await repo.createTripGroup(group: buildGroup('g'));
+    await repo.link('g', buildTrip('l', leo), 'Leo');
+    await pump(tester, const GroupTripDetailScreen(groupId: 'g'), leo);
+    expect(find.byKey(const ValueKey('copy_group_code_g')), findsOneWidget);
+    expect(find.byKey(const ValueKey('replace_group_code')), findsNothing);
   });
 }

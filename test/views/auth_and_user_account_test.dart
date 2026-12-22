@@ -21,14 +21,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Trippy'), findsOneWidget);
-      expect(find.text('Sign in with Google'), findsOneWidget);
-      expect(find.text('Continue as Guest'), findsOneWidget);
+      expect(find.text('Your whole trip, in one place'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Look around as a guest'), findsOneWidget);
     });
 
     testWidgets('SignInScreen displays error banner when initialError is passed',
         (WidgetTester tester) async {
-      const errorMsg = 'Google sign-in was cancelled';
+      const errorMsg = '[auth/internal-error] null';
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -38,7 +38,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(errorMsg), findsOneWidget);
+      // In words that help, and without the technical ones
+      expect(find.text('Trippy couldn\'t check who you are. Sign in again.'),
+          findsOneWidget);
+      expect(find.textContaining(errorMsg), findsNothing);
     });
 
     testWidgets('UserAccountButton renders and displays tooltip',

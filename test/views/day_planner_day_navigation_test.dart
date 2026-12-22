@@ -8,6 +8,7 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/app_nav_scaffold.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
+import '../helpers/day.dart';
 
 void main() {
   group('Day Planner Navigation After Calendar Visit (Regression Test for Bug #3)', () {
@@ -15,7 +16,7 @@ void main() {
     late MockTripRepository repo;
 
     setUp(() async {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
 
@@ -76,58 +77,29 @@ void main() {
       await tester.pumpWidget(createTestApp(container: container));
       await tester.pumpAndSettle();
 
-      // Initially on Day Planner (tab 0), starts at Day 1
-      expect(find.byType(DayPlannerView), findsOneWidget);
-      expect(find.textContaining('Day 1 of 25'), findsWidgets);
-
-      // 1. Simulate visiting the calendar or selecting a day (e.g. Day 3: Nov 3, 2026)
+      // Initially on Day, at the first day of the trip
       final days = thaiBundle.trip.daysList;
-      final targetDate = days[2]; // Day 3
-      container.read(focusedTripDateProvider.notifier).setDate(targetDate);
+      expect(find.byType(DayPlannerView), findsOneWidget);
+      expectOpenDay(days[0]);
+
+      // The calendar or another screen asks for a day
+      container.read(focusedTripDateProvider.notifier).setDate(days[2]);
       await tester.pumpAndSettle();
+      expectOpenDay(days[2]);
 
-      // Verify Day Planner reconciled to Day 3
-      expect(find.textContaining('Day 3 of 25'), findsWidgets);
+      // The strip goes on from there, and is not taken back to that day
+      await tapStrip(tester, days[3]);
+      expectOpenDay(days[3]);
+      await tapStrip(tester, days[4]);
+      expectOpenDay(days[4]);
+      await tapStrip(tester, days[3]);
+      expectOpenDay(days[3]);
 
-      // 2. Click "Next Day" button (tooltip: 'Next Day')
-      final nextDayButton = find.byTooltip('Next Day');
-      expect(nextDayButton, findsOneWidget);
-      await tester.tap(nextDayButton);
-      await tester.pumpAndSettle();
-
-      // Should now be on Day 4 and NOT reverted back to Day 3!
-      expect(find.textContaining('Day 4 of 25'), findsWidgets);
-
-      // 3. Click "Next Day" again -> Day 5
-      await tester.tap(nextDayButton);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Day 5 of 25'), findsWidgets);
-
-      // 4. Click "Previous Day" button (tooltip: 'Previous Day') -> back to Day 4
-      final prevDayButton = find.byTooltip('Previous Day');
-      expect(prevDayButton, findsOneWidget);
-      await tester.tap(prevDayButton);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Day 4 of 25'), findsWidgets);
-
-      // 5. Jump to a specific day via the PopupMenuButton
-      final jumpDropdown = find.byTooltip('Jump to specific day');
-      expect(jumpDropdown, findsOneWidget);
-      await tester.tap(jumpDropdown);
-      await tester.pumpAndSettle();
-
-      // Select Day 10 in the menu
-      final day10Item = find.text('Day 10').last;
-      await tester.tap(day10Item);
-      await tester.pumpAndSettle();
-
-      // Should now be on Day 10
-      expect(find.textContaining('Day 10 of 25'), findsWidgets);
-
-      // 6. Navigate next from Day 10 -> Day 11
-      await tester.tap(nextDayButton);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Day 11 of 25'), findsWidgets);
+      // The list reaches any day
+      await pickFromList(tester, 10);
+      expectOpenDay(days[9]);
+      await tapStrip(tester, days[10]);
+      expectOpenDay(days[10]);
     });
 
     testWidgets('Full View day navigator works consistently with Day Planner', (tester) async {
@@ -148,23 +120,20 @@ void main() {
       addTearDown(container.dispose);
 
       // Set to Itinerary tab (index 1)
-      container.read(navTabIndexProvider.notifier).setTab(1);
+      container.read(navigationProvider.notifier).openItinerary();
 
       await tester.pumpWidget(createTestApp(container: container));
       await tester.pumpAndSettle();
 
       expect(find.byType(LogisticsView), findsOneWidget);
 
-      // Verify the day navigator exists in Full View
-      expect(find.byTooltip('Jump to specific day'), findsOneWidget);
-      expect(find.textContaining('Day 1 of 25'), findsWidgets);
-
-      // Jump to Day 2 in Full View
-      await tester.tap(find.byTooltip('Jump to specific day'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Day 2').last);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Day 2 of 25'), findsWidgets);
+      // The bar has the day that the board starts at
+      Finder barShows(String text) => find.descendant(
+          of: keyed('itinerary_day_list_button'),
+          matching: find.textContaining(text));
+      expect(barShows('Day 1,'), findsOneWidget);
+      await pickFromList(tester, 2, button: 'itinerary_day_list_button');
+      expect(barShows('Day 2,'), findsOneWidget);
     });
   });
 }

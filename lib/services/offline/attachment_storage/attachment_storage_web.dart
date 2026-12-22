@@ -133,13 +133,16 @@ class AttachmentStorageWeb implements AttachmentStorage {
 
   @override
   Future<void> clearAll() async {
-    _memoryCache.clear();
+    const settings = AttachmentStorage.settingsPrefix;
+    _memoryCache.removeWhere((key, _) => !key.startsWith(settings));
     final db = await _getDb();
     if (db != null) {
       try {
         final tx = db.transaction('attachments'.toJS, 'readwrite');
         final store = tx.objectStore('attachments');
-        store.clear();
+        // Everything before and after the names of the settings
+        store.delete(web.IDBKeyRange.upperBound(settings.toJS, true));
+        store.delete(web.IDBKeyRange.lowerBound('$settings\uffff'.toJS));
       } catch (_) {}
     }
   }

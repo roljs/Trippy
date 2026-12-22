@@ -37,7 +37,7 @@ void main() {
       expect(result['serverInfo']['name'], 'trippy-mcp-server');
     });
 
-    test('tools/list returns 19 registered tools with valid schema', () async {
+    test('tools/list returns 16 registered tools with valid schema', () async {
       final req = JsonRpcRequest(id: 2, method: 'tools/list');
       final resp = await server.handleRequest(req);
 
@@ -45,7 +45,7 @@ void main() {
       final result = resp!.result as Map<String, dynamic>;
       final tools = result['tools'] as List<dynamic>;
 
-      expect(tools.length, 19);
+      expect(tools.length, 16);
       final toolNames = tools.map((t) => t['name'] as String).toList();
       expect(toolNames, contains('trippy_list_trips'));
       expect(toolNames, contains('trippy_get_trip_details'));
@@ -55,10 +55,7 @@ void main() {
       expect(toolNames, contains('trippy_create_stay'));
       expect(toolNames, contains('trippy_create_flight'));
       expect(toolNames, contains('trippy_apply_suggested_itinerary'));
-      expect(toolNames, contains('trippy_authenticate'));
       expect(toolNames, contains('trippy_add_link'));
-      expect(toolNames, contains('trippy_generate_pat'));
-      expect(toolNames, contains('trippy_revoke_pat'));
     });
 
     test('trippy_list_trips defaults to unauthenticated sample trip', () async {
@@ -251,348 +248,123 @@ void main() {
       expect(acts.any((a) => a['title'] == 'Temporary In-Memory Activity'), isFalse);
     });
 
-    test('trippy_authenticate updates user context and switches to authenticated mode in local mode', () async {
-      final req = JsonRpcRequest(
-        id: 10,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'userId': 'google_user_999',
-            'email': 'traveler@gmail.com',
-          },
-        },
+    test('a local server signs in the user it is told about', () async {
+      expect(
+        await service.authenticate(
+            userId: 'google_user_999', email: 'traveler@gmail.com'),
+        isNull,
       );
-
-      final resp = await server.handleRequest(req);
-      expect(resp, isNotNull);
       expect(service.isAuthenticated, isTrue);
       expect(service.currentUserId, 'google_user_999');
       expect(service.currentUserEmail, 'traveler@gmail.com');
     });
 
-    test('trippy_authenticate rejects invalid or forged Firebase ID tokens', () async {
-      final req = JsonRpcRequest(
-        id: 101,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'traveler@gmail.com',
-            'idToken': 'forged_or_invalid_jwt_token',
-          },
-        },
+    test('an invalid or forged Firebase ID token is refused', () async {
+      expect(
+        await service.authenticate(
+            email: 'traveler@gmail.com', idToken: 'forged_or_invalid_jwt_token'),
+        contains('not valid'),
       );
-
-      final resp = await server.handleRequest(req);
-      expect(resp, isNotNull);
-      final result = resp!.result as Map<String, dynamic>;
-      expect(result['isError'], isTrue);
-      expect(result['content'].first['text'], contains('Authentication Failed'));
+      expect(service.isAuthenticated, isFalse);
     });
 
-    test('trippy_authenticate enforces passcode gate when serverApiKey is configured', () async {
+    test('a passcode is needed when serverApiKey is configured', () async {
       final secureService = TrippyMcpService(
         projectId: 'trippy-prod-4524f',
         serverApiKey: 'super-secret-passcode-123',
       );
-      final secureServer = TrippyMcpServer(service: secureService);
-
-      // Attempt 1: Call without passcode -> Access Denied
-      final denyReq = JsonRpcRequest(
-        id: 102,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'owner@example.com',
-          },
-        },
-      );
-      final denyResp = await secureServer.handleRequest(denyReq);
-      expect(denyResp, isNotNull);
-      final denyResult = denyResp!.result as Map<String, dynamic>;
-      expect(denyResult['isError'], isTrue);
-      expect(denyResult['content'].first['text'], contains('Access Denied'));
+      expect(await secureService.authenticate(email: 'ann@example.com'),
+          isNotNull);
       expect(secureService.isAuthenticated, isFalse);
 
-      // Attempt 2: Call with correct passcode -> Access Granted
-      final allowReq = JsonRpcRequest(
-        id: 103,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'owner@example.com',
-            'passcode': 'super-secret-passcode-123',
-          },
-        },
+      expect(
+        await secureService.authenticate(
+            userId: 'uid_ann', email: 'ann@example.com', key: 'super-secret-passcode-123'),
+        isNull,
       );
-      final allowResp = await secureServer.handleRequest(allowReq);
-      expect(allowResp, isNotNull);
-      final allowResult = allowResp!.result as Map<String, dynamic>;
-      expect(allowResult['isError'], isNull);
       expect(secureService.isAuthenticated, isTrue);
-      expect(secureService.currentUserEmail, 'owner@example.com');
-      expect(secureService.currentUserId, 'user_owner_sample');
+      expect(secureService.currentUserEmail, 'ann@example.com');
+      expect(secureService.currentUserId, 'uid_ann');
     });
 
-    test('trippy_authenticate in HTTP mode blocks unverified email logins without credentials', () async {
+    test('over HTTP, an email address or user ID alone is refused', () async {
       final httpService = TrippyMcpService(
         projectId: 'trippy-prod-4524f',
         isHttpMode: true,
       );
-      final httpServer = TrippyMcpServer(service: httpService);
-
-      final req = JsonRpcRequest(
-        id: 104,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'owner@example.com',
-          },
-        },
-      );
-      final resp = await httpServer.handleRequest(req);
-      expect(resp, isNotNull);
-      final result = resp!.result as Map<String, dynamic>;
-      expect(result['isError'], isTrue);
-      expect(result['content'].first['text'], contains('Security Gate Active'));
+      expect(await httpService.authenticate(email: 'ann@example.com'),
+          isNotNull);
+      expect(await httpService.authenticate(userId: 'someone'), isNotNull);
       expect(httpService.isAuthenticated, isFalse);
     });
 
-    test('Personal Access Token (PAT) authenticates owner user without specifying email', () async {
+    test('a Personal Access Token signs in its owner', () async {
       final patService = TrippyMcpService(
         projectId: 'trippy-prod-4524f',
         isHttpMode: true,
         preconfiguredPats: {
-          'trippy_pat_test_roljs_123': {
-            'userId': 'user_owner_sample',
-            'userEmail': 'owner@example.com',
+          'trippy_pat_test_ann_123': {
+            'userId': 'uid_ann',
+            'userEmail': 'ann@example.com',
             'name': 'Grok Bot PAT',
           },
         },
       );
-      final patServer = TrippyMcpServer(service: patService);
-
-      final req = JsonRpcRequest(
-        id: 105,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'token': 'trippy_pat_test_roljs_123',
-          },
-        },
-      );
-      final resp = await patServer.handleRequest(req);
-      expect(resp, isNotNull);
-      final result = resp!.result as Map<String, dynamic>;
-      expect(result['isError'], isNull);
-      expect(patService.isAuthenticated, isTrue);
-      expect(patService.currentUserEmail, 'owner@example.com');
-      expect(patService.currentUserId, 'user_owner_sample');
-    });
-
-    test('Personal Access Token (PAT) authenticates when passed as "key" or with matching email', () async {
-      final patService = TrippyMcpService(
-        projectId: 'trippy-prod-4524f',
-        isHttpMode: true,
-        preconfiguredPats: {
-          'trippy_pat_test_roljs_123': {
-            'userId': 'user_owner_sample',
-            'userEmail': 'owner@example.com',
-            'name': 'Grok Bot PAT',
-          },
-        },
-      );
-      final patServer = TrippyMcpServer(service: patService);
-
-      // 1. Pass as 'key' alone (how Grok Bot configures it)
-      final reqKey = JsonRpcRequest(
-        id: 1051,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'key': 'trippy_pat_test_roljs_123',
-          },
-        },
-      );
-      final respKey = await patServer.handleRequest(reqKey);
-      expect(respKey, isNotNull);
-      expect((respKey!.result as Map<String, dynamic>)['isError'], isNull);
-      expect(patService.isAuthenticated, isTrue);
-      expect(patService.currentUserEmail, 'owner@example.com');
-
-      // 2. Pass as 'key' with matching email
-      final reqKeyWithEmail = JsonRpcRequest(
-        id: 1052,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'key': 'trippy_pat_test_roljs_123',
-            'email': 'owner@example.com',
-          },
-        },
-      );
-      final respKeyWithEmail = await patServer.handleRequest(reqKeyWithEmail);
-      expect(respKeyWithEmail, isNotNull);
-      expect((respKeyWithEmail!.result as Map<String, dynamic>)['isError'], isNull);
-      expect(patService.currentUserEmail, 'owner@example.com');
-    });
-
-    test('Personal Access Token (PAT) strictly blocks impersonation of other emails', () async {
-      final patService = TrippyMcpService(
-        projectId: 'trippy-prod-4524f',
-        isHttpMode: true,
-        preconfiguredPats: {
-          'trippy_pat_test_roljs_123': {
-            'userId': 'user_owner_sample',
-            'userEmail': 'owner@example.com',
-            'name': 'Grok Bot PAT',
-          },
-        },
-      );
-      final patServer = TrippyMcpServer(service: patService);
-
-      // Caller attempts to use roljs's PAT to log in as traveler@example.com
-      final req = JsonRpcRequest(
-        id: 106,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'token': 'trippy_pat_test_roljs_123',
-            'email': 'traveler@example.com',
-          },
-        },
-      );
-      final resp = await patServer.handleRequest(req);
-      expect(resp, isNotNull);
-      final result = resp!.result as Map<String, dynamic>;
-      expect(result['isError'], isTrue);
-      expect(result['content'].first['text'], contains('Security Violation'));
-      expect(result['content'].first['text'], contains('cryptographically bound to "owner@example.com"'));
+      for (final email in [null, 'ann@example.com']) {
+        final caller = patService.forCaller();
+        expect(
+          await caller.authenticate(
+              key: 'trippy_pat_test_ann_123', email: email),
+          isNull,
+        );
+        expect(caller.isAuthenticated, isTrue);
+        expect(caller.currentUserEmail, 'ann@example.com');
+        expect(caller.currentUserId, 'uid_ann');
+      }
       expect(patService.isAuthenticated, isFalse);
     });
 
-    test('trippy_generate_pat creates a new token and trippy_revoke_pat revokes it', () async {
-      final authService = TrippyMcpService(
-        projectId: 'trippy-prod-4524f',
-        initialUserId: 'user_owner_sample',
-        initialUserEmail: 'owner@example.com',
-      );
-      final authServer = TrippyMcpServer(service: authService);
-
-      // 1. Generate new PAT
-      final genReq = JsonRpcRequest(
-        id: 107,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_generate_pat',
-          'arguments': {
-            'name': 'Cursor IDE Bot',
-          },
-        },
-      );
-      final genResp = await authServer.handleRequest(genReq);
-      expect(genResp, isNotNull);
-      final genResult = genResp!.result as Map<String, dynamic>;
-      final genData = genResult['data'] as Map<String, dynamic>;
-      expect(genData['success'], isTrue);
-      final rawToken = genData['token'] as String;
-      expect(rawToken, startsWith('trippy_pat_'));
-      expect(genData['userEmail'], 'owner@example.com');
-      expect(genData['userId'], 'user_owner_sample');
-
-      // 2. Authenticate another service using the newly generated PAT
-      final newService = TrippyMcpService(
+    test('a Personal Access Token cannot be used for another email', () async {
+      final patService = TrippyMcpService(
         projectId: 'trippy-prod-4524f',
         isHttpMode: true,
-      );
-      // Pre-seed into static PAT cache of new service for unit test isolation
-      newService.setHttpApiKey(rawToken);
-      final authResp = await newService.executeTool('trippy_authenticate', {
-        'token': rawToken,
-      });
-      expect(authResp, isNotNull);
-      // In unit test without real Firestore write, static local cache on authService works:
-      final directAuthResp = await authService.executeTool('trippy_authenticate', {
-        'token': rawToken,
-      });
-      expect(directAuthResp['data'], isNull); // text response
-      expect(authService.isAuthenticated, isTrue);
-      expect(authService.currentUserEmail, 'owner@example.com');
-
-      // 3. Revoke PAT
-      final revokeReq = JsonRpcRequest(
-        id: 108,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_revoke_pat',
-          'arguments': {
-            'token': rawToken,
+        preconfiguredPats: {
+          'trippy_pat_test_ann_123': {
+            'userId': 'uid_ann',
+            'userEmail': 'ann@example.com',
+            'name': 'Grok Bot PAT',
           },
         },
       );
-      final revokeResp = await authServer.handleRequest(revokeReq);
-      expect(revokeResp, isNotNull);
+      expect(
+        await patService.authenticate(
+            key: 'trippy_pat_test_ann_123', email: 'ben@example.com'),
+        contains('another account'),
+      );
+      expect(patService.isAuthenticated, isFalse);
     });
 
-    test('authenticating with owner@example.com automatically resolves Firebase UID user_owner_sample', () async {
-      final req = JsonRpcRequest(
-        id: 11,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'owner@example.com',
-          },
-        },
-      );
-
-      final resp = await server.handleRequest(req);
-      expect(resp, isNotNull);
+    test('an editor sees the trips of others that they are on', () async {
+      expect(await service.authenticate(
+          userId: 'uid_ben', email: 'ben@example.com'), isNull);
       expect(service.isAuthenticated, isTrue);
-      expect(service.currentUserEmail, 'owner@example.com');
-      expect(service.currentUserId, 'user_owner_sample');
-    });
+      expect(service.currentUserEmail, 'ben@example.com');
+      expect(service.currentUserId, 'uid_ben');
 
-    test('authenticating with traveler@example.com automatically resolves Firebase UID user_traveler_sample and lists co-edited trips', () async {
-      final req = JsonRpcRequest(
-        id: 112,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'email': 'traveler@example.com',
-          },
-        },
-      );
-
-      final resp = await server.handleRequest(req);
-      expect(resp, isNotNull);
-      expect(service.isAuthenticated, isTrue);
-      expect(service.currentUserEmail, 'traveler@example.com');
-      expect(service.currentUserId, 'user_traveler_sample');
-
-      // Create a trip owned by roljs where traveler is an editor
+      // Create a trip owned by Ann where Ben is an editor
       final now = DateTime.now();
       final coEditedTrip = Trip(
-        id: 'trip_sample',
-        title: 'Thailandia 2026',
-        destination: 'Bangkok & Chiang Mai',
+        id: 'trip_shared_2026',
+        title: 'Portugal together',
+        destination: 'Lisbon & Porto',
         startDate: DateTime(2026, 11, 1),
         endDate: DateTime(2026, 11, 15),
-        ownerId: 'user_owner_sample',
-        inviteCode: 'THAI26',
+        ownerId: 'uid_ann',
+        inviteCode: 'PORTO26',
         defaultInviteRole: MemberRole.editor,
         members: {
-          'user_owner_sample': MemberRole.owner,
-          'user_traveler_sample': MemberRole.editor,
+          'uid_ann': MemberRole.owner,
+          'uid_ben': MemberRole.editor,
         },
         createdAt: now,
         updatedAt: now,
@@ -609,7 +381,7 @@ void main() {
         flights: const [],
       ));
 
-      // Call trippy_list_trips as traveler
+      // Call trippy_list_trips as Ben
       final listResp = await server.handleRequest(JsonRpcRequest(
         id: 113,
         method: 'tools/call',
@@ -618,42 +390,12 @@ void main() {
 
       expect(listResp, isNotNull);
       final listData = (listResp!.result as Map<String, dynamic>)['data'] as Map<String, dynamic>;
-      expect(listData['currentUserId'], 'user_traveler_sample');
+      expect(listData['currentUserId'], 'uid_ben');
       expect(listData['count'], 1);
       final trips = listData['trips'] as List<dynamic>;
-      expect(trips.first['id'], 'trip_sample');
+      expect(trips.first['id'], 'trip_shared_2026');
       expect(trips.first['userRole'], 'editor');
       expect(trips.first['isCurrentUser'], isTrue);
-    });
-
-    test('calling trippy_authenticate with sample_user reverts back to unauthenticated mode', () async {
-      // 1. Authenticate first
-      await service.executeTool('trippy_authenticate', {'email': 'owner@example.com'});
-      expect(service.isAuthenticated, isTrue);
-
-      // 2. Revert back to unauthenticated sample mode
-      final req = JsonRpcRequest(
-        id: 12,
-        method: 'tools/call',
-        params: {
-          'name': 'trippy_authenticate',
-          'arguments': {
-            'userId': 'sample_user',
-          },
-        },
-      );
-
-      final resp = await server.handleRequest(req);
-      expect(resp, isNotNull);
-      expect(service.isAuthenticated, isFalse);
-      expect(service.currentUserId, 'sample_user');
-      expect(service.currentUserEmail, isNull);
-
-      // Verify sample trip is restored
-      final listResult = await service.executeTool('trippy_list_trips', {});
-      expect(listResult['data']['count'], 1);
-      final trips = listResult['data']['trips'] as List<dynamic>;
-      expect(trips.first['id'], 'trip_sample_pnw');
     });
 
     test('attachments accept a category and a pin, and keep them', () async {

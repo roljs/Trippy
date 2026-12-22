@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/models.dart';
@@ -75,6 +76,10 @@ void main() {
     });
 
     test('prefetchTripForOffline executes progress callbacks and marks downloaded', () async {
+      // The only file of this trip that comes from the network
+      final trip = await repo.getTripById('trip_japan_2026');
+      await AttachmentCacheService()
+          .cacheBytesDirectly(trip!.coverImageUrl!, Uint8List.fromList([1]));
       final progressSteps = <String>[];
       final progressValues = <double>[];
 

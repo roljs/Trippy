@@ -7,13 +7,14 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/logistics/widgets/compact_itinerary_view.dart';
 import 'package:trippy/views/logistics/widgets/day_column_widget.dart';
+import '../helpers/day.dart';
 
 void main() {
   group('Compact Itinerary View & Switcher Tests', () {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -46,7 +47,7 @@ void main() {
       );
     }
 
-    testWidgets('Renders SegmentedButton switcher and starts in Full View by default',
+    testWidgets('Renders switcher and starts in Full View by default',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -63,16 +64,16 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check view switcher exists
-      expect(find.byType(SegmentedButton<ItineraryViewMode>), findsOneWidget);
-      expect(find.text('Full View'), findsOneWidget);
-      expect(find.text('Compact View'), findsOneWidget);
+      expect(keyed('itinerary_mode'), findsOneWidget);
+      expect(find.text('Full'), findsOneWidget);
+      expect(find.text('Compact'), findsOneWidget);
 
       // Verify Full View widgets are present by default
       expect(find.byType(DayColumnWidget), findsWidgets);
       expect(find.byType(CompactItineraryView), findsNothing);
     });
 
-    testWidgets('Tapping Compact View switches to vertical tabular summary with 25 rows',
+    testWidgets('Tapping Compact View switches to a row for each of the 25 days',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -89,56 +90,28 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap on Compact View
-      await tester.tap(find.text('Compact View'));
+      await tester.tap(find.text('Compact'));
       await tester.pumpAndSettle();
 
       // Verify CompactItineraryView is now active and Full View widgets are gone
       expect(find.byType(CompactItineraryView), findsOneWidget);
       expect(find.byType(DayColumnWidget), findsNothing);
 
-      // Verify Table Column Headers (Iteration 16: Day of the Week consolidated into Date column)
-      expect(find.text('Date'), findsOneWidget);
-      expect(find.text('Day of the Week'), findsNothing);
-      expect(find.text('Sleep At'), findsOneWidget);
-      expect(find.text('Places to Visit'), findsOneWidget);
-      expect(find.text('Notes'), findsOneWidget);
-
-      // Verify specific data rows
-      expect(find.text('1-Nov'), findsOneWidget);
-      expect(find.text('Sunday'), findsWidgets);
-      expect(find.text('Fly'), findsOneWidget);
-      expect(find.text('Flight'), findsWidgets);
-
-      expect(find.text('2-Nov'), findsOneWidget);
-      expect(find.text('Monday'), findsWidgets);
-      expect(find.text('Flight, Tokyo'), findsOneWidget);
-      expect(find.text('Tokyo'), findsWidgets);
-
-      expect(find.text('3-Nov'), findsOneWidget);
-      expect(find.text('Tuesday'), findsWidgets);
-      expect(find.text('Tokyo, Nikko'), findsOneWidget);
-      expect(find.text('Nikko'), findsWidgets);
-
-      expect(find.text('7-Nov'), findsOneWidget);
-      expect(find.text('Saturday'), findsWidgets);
-      expect(find.text('Halong Bay Cruise'), findsWidgets);
-
-      expect(find.text('14-Nov'), findsOneWidget);
-      expect(find.text('Siem Reap, Bangkok'), findsOneWidget);
-      expect(find.text('Bangkok'), findsWidgets);
-
-      expect(find.text('19-Nov'), findsOneWidget);
-      expect(find.text('Bangkok, Singapore'), findsOneWidget);
-      expect(find.text('Singapore'), findsWidgets);
-
-      expect(find.text('21-Nov'), findsOneWidget);
-      expect(find.text('Singapore, Seoul'), findsOneWidget);
-      expect(find.text('Seoul'), findsWidgets);
-
-      expect(find.text('25-Nov'), findsOneWidget);
-      expect(find.text('Wednesday'), findsWidgets);
-      expect(find.text('Seoul, Flight, Seattle'), findsOneWidget);
-      expect(find.text('Seattle'), findsOneWidget);
+      // A row says where you sleep, where you go and what is planned
+      Finder inDay(int day, String text) => find.descendant(
+          of: keyed('compact_day_$day'), matching: find.textContaining(text));
+      for (var day = 1; day <= 25; day++) {
+        expect(keyed('compact_day_$day'), findsOneWidget);
+      }
+      expect(inDay(1, 'Sun'), findsOneWidget);
+      expect(inDay(1, 'Overnight flight'), findsOneWidget);
+      expect(inDay(1, '11:25 AM'), findsOneWidget);
+      expect(inDay(2, 'APA Hotel Asakusa'), findsWidgets);
+      expect(inDay(2, 'Mon'), findsOneWidget);
+      expect(inDay(3, 'Nikko'), findsWidgets);
+      expect(inDay(14, 'Siem Reap'), findsWidgets);
+      expect(inDay(19, 'Bangkok'), findsWidgets);
+      expect(inDay(25, 'Wed'), findsOneWidget);
     });
 
     testWidgets('Tapping Full View switches back to horizontal DayColumn board',
@@ -158,12 +131,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Compact View
-      await tester.tap(find.text('Compact View'));
+      await tester.tap(find.text('Compact'));
       await tester.pumpAndSettle();
       expect(find.byType(CompactItineraryView), findsOneWidget);
 
       // Switch back to Full View
-      await tester.tap(find.text('Full View'));
+      await tester.tap(find.text('Full'));
       await tester.pumpAndSettle();
 
       expect(find.byType(CompactItineraryView), findsNothing);
@@ -190,12 +163,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Compact View
-      await tester.tap(find.text('Compact View'));
+      await tester.tap(find.text('Compact'));
       await tester.pumpAndSettle();
 
-      // Tap on a Tokyo sleep at cell (e.g. day 2 hotel)
-      final tokyoStayCell = find.text('Tokyo').first;
-      await tester.tap(tokyoStayCell);
+      await tester.tap(keyed('compact_stay_2'));
       await tester.pumpAndSettle();
 
       expect(tappedStay, isNotNull);

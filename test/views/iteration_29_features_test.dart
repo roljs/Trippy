@@ -10,6 +10,8 @@ import 'package:trippy/views/day_planner/widgets/day_route_directions_dialog.dar
 import 'package:trippy/views/settings/settings_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:trippy/services/auth/auth_service.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _FakeUser extends Fake implements User {
   @override
@@ -30,6 +32,9 @@ class _FakeAuthService extends Fake implements AuthService {
 
   @override
   User? get currentUser => _user;
+
+  @override
+  Stream<User?> get authStateChanges => Stream.value(_user);
 }
 
 void main() {
@@ -179,8 +184,7 @@ void main() {
           );
         }
         expect(checkboxFinder, findsOneWidget);
-        final checkbox = tester.widget<Checkbox>(checkboxFinder);
-        return checkbox.value == true;
+        return routeStopChosen(tester, stopId);
       }
 
       // Stop 0: Wake up at Kata Beach Resort -> PRESELECTED
@@ -207,8 +211,8 @@ void main() {
       // Stop 7: Sleep at (Kata Beach Resort) -> NOT preselected
       expect(await isCheckboxChecked('stop_sleepat'), isFalse);
 
-      // Header summary should show: (3/10 selected)
-      expect(find.textContaining('3/10 selected'), findsOneWidget);
+      // Header summary should show: 3 chosen
+      expect(find.textContaining('3 chosen'), findsOneWidget);
 
       // User can still manually toggle any unchecked stop
       final sleepAtCheckbox = find.byKey(const ValueKey('route_stop_checkbox_stop_sleepat'));
@@ -222,7 +226,7 @@ void main() {
       await tester.tap(sleepAtCheckbox);
       await tester.pumpAndSettle();
       expect(await isCheckboxChecked('stop_sleepat'), isTrue);
-      expect(find.textContaining('4/10 selected'), findsOneWidget);
+      expect(find.textContaining('4 chosen'), findsOneWidget);
     });
 
     testWidgets('Req 1: Preselects up to a maximum of 10 distinct locations',
@@ -267,19 +271,20 @@ void main() {
 
       // Total stops = 1 (Wake up) + 12 (acts) + 1 (Sleep at) = 14 stops
       // Only first 10 distinct locations should be preselected
-      expect(find.textContaining('10/10 selected'), findsOneWidget);
+      expect(find.textContaining('10 chosen'), findsOneWidget);
     });
 
     // -------------------------------------------------------------------------
     // Requirement 2: Settings Screen Save Home Location Button Visibility
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 2: Save Home Location button is hidden if no changes have been made',
+        'Req 2: Home can only be saved after it changed',
         (tester) async {
       final fakeUser = _FakeUser();
       final fakeAuth = _FakeAuthService(fakeUser);
 
       final container = ProviderContainer(
+        retry: (_, _) => null,
         overrides: [
           authServiceProvider.overrideWithValue(fakeAuth),
           tripRepositoryProvider.overrideWithValue(mockRepo),
@@ -298,58 +303,40 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final homeField = find.byKey(const Key('home_location_text_field'));
-      expect(homeField, findsOneWidget);
+      final field = keyed('home_location_text_field');
+      final save = keyed('save_home_location_button');
+      const home = '742 Evergreen Terrace, Springfield';
+      Future<void> type(String text) async {
+        await tester.enterText(field, text);
+        await tester.pumpAndSettle();
+      }
 
-      final saveHomeBtn = find.byKey(const Key('save_home_location_button'));
+      bool canSave() => tester.widget<FilledButton>(save).enabled;
 
-      // 1. Initially when no home location is configured, Save button is HIDDEN
-      expect(saveHomeBtn, findsNothing);
+      // Nothing to save until something is typed
+      await tapKey(tester, 'settings_home_location_card');
+      expect(canSave(), isFalse);
+      await type('123 Main St, Seattle, WA');
+      expect(canSave(), isTrue);
+      await type('');
+      expect(canSave(), isFalse);
 
-      // 2. Type text -> Save button becomes VISIBLE
-      await tester.enterText(homeField, '123 Main St, Seattle, WA');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('save_home_location_button')), findsOneWidget);
+      await type(home);
+      await tapKey(tester, 'save_home_location_button');
+      expect(field, findsNothing);
+      expect(container.read(userHomeLocationProvider), home);
+      expect(find.text(home), findsOneWidget);
 
-      // 3. Clear text back to empty -> changes reverted -> Save button becomes HIDDEN
-      await tester.enterText(homeField, '');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('save_home_location_button')), findsNothing);
+      // Nor when it is the address that is saved
+      await tapKey(tester, 'settings_home_location_card');
+      expect(canSave(), isFalse);
+      await type('$home, OR');
+      expect(canSave(), isTrue);
+      await type(home);
+      expect(canSave(), isFalse);
 
-      // 4. Type address and tap Save -> button becomes HIDDEN after save
-      await tester.enterText(homeField, '742 Evergreen Terrace, Springfield');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('save_home_location_button')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('save_home_location_button')));
-      await tester.pumpAndSettle();
-
-      // Verify snackbar and state
-      expect(find.text('Home location saved successfully'), findsOneWidget);
-      expect(container.read(userHomeLocationProvider), equals('742 Evergreen Terrace, Springfield'));
-
-      // After save, since text matches current saved Home Location, button is HIDDEN
-      expect(find.byKey(const Key('save_home_location_button')), findsNothing);
-
-      // 5. Modify text slightly -> Save button reappears
-      await tester.enterText(homeField, '742 Evergreen Terrace, Springfield, OR');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('save_home_location_button')), findsOneWidget);
-
-      // 6. Revert back to saved address -> Save button disappears again
-      await tester.enterText(homeField, '742 Evergreen Terrace, Springfield');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('save_home_location_button')), findsNothing);
-
-      // 7. Clear button exists and clears location
-      final clearBtn = find.byKey(const Key('clear_home_location_button'));
-      expect(clearBtn, findsOneWidget);
-      await tester.tap(clearBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Home location cleared'), findsOneWidget);
+      await tapKey(tester, 'clear_home_location_button');
       expect(container.read(userHomeLocationProvider), isNull);
-      expect(find.byKey(const Key('save_home_location_button')), findsNothing);
     });
   });
 }

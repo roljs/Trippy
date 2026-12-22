@@ -1,11 +1,16 @@
 import 'dart:typed_data';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/core/utils/attachment_upload_helper.dart';
-import 'package:trippy/views/common/notes_and_attachments_section.dart';
+import 'package:trippy/services/offline/attachment_storage/attachment_storage_memory.dart';
+import 'package:trippy/services/offline/attachment_storage/attachment_storage_platform.dart';
+import 'package:trippy/views/common/docs_and_links_section.dart';
 
 void main() {
+  setUp(() => AttachmentStorage.testOverride = AttachmentStorageMemory());
+
   Future<String> upload(int size) => AttachmentUploadHelper.uploadBytes(
       bytes: Uint8List(size), fileName: 'visa.pdf', tripId: 't');
   Matcher fails(String message) => throwsA(isA<AttachmentUploadException>()
@@ -26,10 +31,9 @@ void main() {
 
   for (final canUpload in [true, false]) {
     testWidgets('upload buttons when canUpload is $canUpload', (tester) async {
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(ProviderScope(child: MaterialApp(
         home: Scaffold(
-          body: NotesAndAttachmentsSection(
-            notesController: TextEditingController(),
+          body: DocsAndLinksSection(
             links: const [],
             onLinksChanged: (_) {},
             attachments: const ['Visa|https://example.com/visa.pdf'],
@@ -37,7 +41,7 @@ void main() {
             canUpload: canUpload,
           ),
         ),
-      ));
+      )));
       final found = canUpload ? findsOneWidget : findsNothing;
       expect(find.byKey(const ValueKey('attachment_upload_button')), found);
       expect(find.byKey(const ValueKey('attachment_paste_button')), found);

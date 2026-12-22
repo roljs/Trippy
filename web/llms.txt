@@ -1,0 +1,7 @@
+# Trippy
+
+> A travel planner. People see their trip day by day, and their AI assistant can plan and change it through MCP.
+
+- [Guide for AI assistants](https://trippy-prod-4524f.web.app/agents.md): how to connect, plan a trip well and stay safe
+- [Connect an assistant](https://trippy-prod-4524f.web.app/connect): for people, step by step for each app
+- MCP server: https://trippy-mcp-server-392329008088.us-central1.run.app/mcp (Streamable HTTP, OAuth sign-in)

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy headers, documents and notes</title>
+<meta name="claude:search" content="Phone screen mockups for the redesign of Trippy, a travel itinerary app. Compares a plain teal header with one that carries a destination picture and collapses while scrolling, and shows new screens for documents and links, long notes, and choosing a trip photo. Interactive, with a light and dark switch.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip}
+html{scroll-padding-top:64px}
+.pg{background:var(--background);color:var(--ink);font:var(--body);font-size:16px}
+.pg>header{background:var(--header);color:var(--on-header);padding:clamp(28px,4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font:var(--display);font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.pg>header p{max-width:64ch;margin:14px 0 0}
+.jump{display:flex;gap:8px;overflow-x:auto;background:var(--header);position:sticky;top:0;z-index:9;padding:8px max(16px,calc((100vw - 1240px)/2),4vw);scrollbar-width:none}
+.jump a,.jump button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-full);background:var(--header-well);color:var(--on-header);font:var(--body-strong);text-decoration:none;cursor:pointer}
+.jump button{background:var(--header-selected);color:var(--on-header-selected)}
+.jump :focus-visible{outline:3px solid var(--on-header);outline-offset:-3px}
+section{padding:clamp(28px,3.6vw,48px) max(16px,calc((100vw - 1240px)/2),4vw) 0}
+section:last-of-type{padding-bottom:56px}
+section>h2{font:var(--title);font-size:28px;letter-spacing:-.01em;margin:0}
+section>p{max-width:70ch;margin:6px 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:32px 28px;align-items:flex-start}
+figure{margin:0;width:min(100%,360px)}figure.w{width:min(100%,748px)}
+figcaption{font:var(--subhead);margin-bottom:10px}figcaption span{display:block;font:var(--label);font-weight:400;color:var(--ink-muted)}
+.ph{height:760px;border-radius:32px;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--line-strong),var(--shadow-raised)}
+.ph.short{height:auto}
+.sc{flex:1;overflow-y:auto;scrollbar-width:none}
+.ph>.sheet{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.ph.on-scrim{background:var(--header);padding-top:26px}
+.pad{padding:16px;display:grid;gap:12px;align-content:start}
+.ph .fab.fl{position:absolute;right:16px;bottom:82px;z-index:3}
+.live .sc{position:absolute;inset:0 0 65px}.live .hd{position:absolute;inset:0 0 auto;z-index:3}.live .nav{position:absolute;inset:auto 0 0;z-index:3}
+.over{position:absolute;inset:0;background:var(--scrim);display:flex;flex-direction:column;justify-content:end;z-index:5}.over .menu{border-radius:var(--radius-sheet) var(--radius-sheet) 0 0;padding-bottom:16px}.over.mid{justify-content:center;padding:12px}
+.pop{position:absolute;inset:0;z-index:6}.pop .menu{position:absolute;right:12px;width:min(260px,calc(100% - 24px))}
+.ttl{display:flex;align-items:center;gap:12px;padding:8px 12px}.ttl b{display:block;font:var(--subhead)}.ttl small{font:var(--label);font-weight:400;color:var(--ink-muted)}
+.kb{background:var(--other);padding:8px 4px 18px;display:grid;gap:7px}.kb div{display:flex;gap:5px;justify-content:center}.kb i{flex:0 1 32px;height:40px;border-radius:var(--radius-small);background:var(--surface-raised);display:grid;place-items:center;font:var(--subhead);font-weight:400}.kb i.s{flex:1 1 auto;max-width:190px}
+.tools{display:flex;align-items:center;gap:4px;padding:4px 16px 4px 8px;border-top:1px solid var(--line);background:var(--surface-raised)}.tools span{margin-left:auto;font:var(--label);font-weight:400;color:var(--ink-muted)}
+.ed{flex:1;overflow:hidden;padding:8px 20px;font:var(--reading)}.ed p,.ed h4,.ed ul{margin:0 0 12px}.ed h4{font:var(--heading)}.ed ul{padding-left:1.2em}
+.frame{height:170px;border-radius:var(--radius-control);overflow:hidden}.frame>*{width:100%;height:100%;display:block;object-fit:cover}
+table{border-collapse:collapse;font:var(--body);margin-top:28px;width:100%;max-width:760px}td,th{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font:var(--body-strong)}
+.win{border-radius:var(--radius-card);overflow:hidden;box-shadow:0 0 0 1px var(--line-strong)}.win .sheet{border-radius:0}.win .bar{gap:8px;padding-block:8px!important}.win .read{padding:20px clamp(16px,5vw,48px) 32px}
+</style>
+</head>
+<body class="pg light">
+<header><h1>Headers, documents and notes</h1><p>These use the Tide colors, the day strip and Plans, as you decided. The phones scroll, so try the headers. All trips, names and codes are invented.</p></header>
+<nav class="jump" aria-label="Sections"><button type="button" id="theme">Dark</button><a href="#headers">Headers</a><a href="#docs">Docs &amp; Links</a><a href="#notes">Notes</a><a href="#photo">Trip picture</a></nav>
+
+<section id="headers"><h2>Tide, or Tide with a picture</h2><p>The second option takes Postcard's picture and large title. Both fold away as you scroll, and what is left is exactly the Tide header. To keep the picture hidden, double-tap the header, push it up, or choose Hide picture in the three-dot menu. The same ways bring it back. Try them here.</p><div class="row" data-p="headers"></div>
+<div style="overflow-x:auto"><table><thead><tr><th></th><th>Tide</th><th>Tide with a picture</th></tr></thead><tbody id="cmp"></tbody></table></div></section>
+<section id="docs"><h2>Docs &amp; Links</h2><p>What you need at the gate comes first and large. Every document shows its type and whether it opens offline. Files save as soon as they're uploaded, as they do today.</p><div class="row" data-p="docs"></div></section>
+<section id="notes"><h2>Notes</h2><p>Notes get their own tab that uses the whole sheet, so there is no small box to scroll inside. You read first, in larger text with working links, and edit when you choose to. Flights, stays, activities and trips all work the same way.</p><div class="row" data-p="notes"></div></section>
+<section id="photo"><h2>Trip picture</h2><p>Trippy picks one of its six drawings until someone adds a photo. Everyone on the trip sees the same picture, and Owners and Editors can change it.</p><div class="row" data-p="photo"></div></section>
+
+<script src="parts.js"></script>
+<script>
+{
+const PHOTO='<img class="pic photo" src="sample-photo.svg" alt="">';
+const fig=(t,s,h,c='')=>`<figure class="${c}"><figcaption>${t}<span>${s}</span></figcaption>${h}</figure>`;
+const day=()=>`<div class="tl" style="height:830px;margin:12px 12px 0">${HRS(7,15,56)}${EV('flight','TAP 202 lands','7:35 AM',AT(43,38),{c:'short'})}${EV('transport','Transfer to Alfama House','8:15 – 9:00 AM',AT(83,48))}${EV('attraction','São Jorge Castle','10:30 AM – 12:30 PM',AT(207,110))}${EV('dining','Lunch in Alfama','1:00 – 2:00 PM',AT(347,54))}${EV('transport','Tram 15E to Belém','3:00 PM',AT(459,38),{c:'short'})}${EV('attraction','Belém Tower','4:00 – 5:30 PM',AT(515,82))}${EV('dining','Dinner with everyone','7:30 – 9:30 PM',AT(711,108),{g:1})}</div>`;
+const plans=()=>`<div class="pad" style="padding-bottom:88px">${CARD('flight','TAP 202','Sunday, December 20',{body:ROUTE('JFK','7:50 PM','LIS','7:35 AM (Mon)','6 h 45 min'),bd:[BD('','Overnight','moon'),BD('ok','Ticketed')],ch:[CH('copy','Seat 24A'),CH('copy','QX7P2M'),CH('clip','Boarding pass')]})}${CARD('flight','United 144','Saturday, December 26',{body:ROUTE('OPO','11:10 AM','EWR','2:20 PM','8 h 10 min'),bd:[BD('brand','Booked')],ch:[CH('copy','Seat 31C'),CH('copy','LK4T9B')]})}</div>`;
+const tide=low=>`<div class="hd">${TOP('Lisbon with friends','Dec 20 – 26')}${low}</div>`;
+const mix=(pic,say,low)=>`<div class="hd mix"><div class="shot">${pic}</div><div class="low"><div class="say">${say}</div>${TOP('Lisbon with friends','Dec 20 – 26')}${low}</div></div>`;
+const ph=(h,b,n,pin='')=>`<div class="ph live t" data-pin="${pin}">${h}<div class="sc" tabindex="0" role="region" aria-label="Scrollable screen">${b}</div>${FAB.replace('"fab"','"fab fl"')}${NAV(n)}</div>`;
+const seg=`<div style="margin-top:8px">${SEG(['Flights','Stays','Activities'],'Flights')}</div>`;
+// A sheet on a phone. docs: the count on the documents tab
+const sheet=(title,on,docs,body,foot='',over='')=>{const d='Docs & Links'+(docs?` (${docs})`:'');return `<div class="ph t on-scrim"><div class="sheet"><div class="bar"><b>${title}</b>${IB('close','Close')}</div>${TABS(['Details','Notes',d],on==='docs'?d:on)}<div class="sc" tabindex="0" role="region" aria-label="${title}">${body}</div>${foot?`<div class="act-bar">${foot}</div>`:''}</div>${over}</div>`};
+const qr='<path d="M150 20h36v36h-36z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M155 25h9v9h-9zM172 25h9v9h-9zM155 42h9v9h-9zM170 40h4v4h-4zM177 45h4v4h-4zM170 48h4v4h-4zM166 25h3v5h-3zM166 36h3v5h-3z" fill="currentColor"/>';
+const paper=wide=>wide?`<svg class="paper" viewBox="0 0 210 104" aria-hidden="true"><path d="M4 0h202a4 4 0 0 1 4 4v100H0V4a4 4 0 0 1 4-4z" fill="var(--surface)"/><path d="M14 18h40v8H14zM14 36h26v14H14zM70 36h26v14H70zM14 62h70v6H14zM14 74h52v6H14z" fill="currentColor" opacity=".55"/><path d="M46 43h18" stroke="currentColor" stroke-width="2"/>${qr}</svg>`:`<svg class="paper" viewBox="0 0 74 78" aria-hidden="true"><path d="M4 0h66a4 4 0 0 1 4 4v74H0V4a4 4 0 0 1 4-4z" fill="var(--surface)"/><path d="M10 12h30v6H10zM10 26h54v4H10zM10 36h54v4H10zM10 46h40v4H10zM10 56h48v4H10z" fill="currentColor" opacity=".5"/></svg>`;
+const doc=(k,n,type,wide)=>`<div class="doc ${wide?'wide':''}" style="${kind(k)}"><div class="th">${paper(wide)}</div>${wide?`<span class="pinned">${BD('solid','Pinned','star')}</span>`:''}<div class="tx"><div><b>${n}</b><small>${I('check','sm')}${type}</small></div>${IB('more','More for '+n)}</div></div>`;
+const link=(n,u)=>`<div style="display:flex;align-items:center"><button type="button" class="prow">${I('link')}<span><b>${n}</b><small>${u}</small></span></button>${IB('more','More for '+n)}</div>`;
+const addFiles=`<div class="btns">${B('second','Add photo','photo')}${B('second','Add file','plus')}</div>`;
+const pass=doc('flight','Boarding pass Kim','Boarding pass',1);
+const docsBody=(viewer)=>`<div class="pad"><div class="panel"><h4>${I('clip')}Documents<span>All open offline</span></h4><div class="docs">${pass}${doc('flight','E-ticket receipt','Ticket')}${doc('other','Travel insurance','Insurance')}</div>${viewer?'':`<div class="part">${addFiles}</div>`}</div><div class="panel"><h4>${I('link')}Links</h4><div class="part">${link('Online check-in','airline.example')}${viewer?'':B('second wide','Add link','plus')}</div></div></div>`;
+const noteText=`<p>Tickets are timed. Arrive by 3:45 PM and wait at the wooden footbridge, not in the long line by the kiosk.</p><h4>Getting there</h4><ul><li>Tram 15E from Praça do Comércio, about 35 minutes</li><li>If the tram is full, take the train from Cais do Sodré to Belém</li><li>From the stop, walk along the river for 10 minutes</li></ul><h4>Inside</h4><p>One narrow spiral stair serves all five floors, and staff let people up and down in turns. Go straight to the top first and see the lower rooms on the way back.</p><ul><li>The rhinoceros is under the northwest turret</li><li>The terrace has the best light after 4:30 PM</li></ul><h4>Afterward</h4><p>Custard tarts at the old bakery near the monastery. The line for takeaway moves faster than it looks. Alex can't have dairy, so check the café next door.</p><p>Opening hours: <a href="#notes">belem-tower.example/visit</a></p>`;
+const P={
+headers:()=>fig('Tide','Day. Scroll it',ph(tide(STRIP()),day(),'Day'))
++fig('Tide with a picture','Day. Scroll it, or double-tap the header',ph(mix(BIGPIC('oldtown'),'Monday in Lisbon',STRIP()),day(),'Day'))
++fig('The same, hidden','Double-tap or pull down the header to open it',ph(mix(BIGPIC('oldtown'),'Monday in Lisbon',STRIP()),day(),'Day','1'))
++fig('Plans with a picture','The same header on every trip screen',ph(mix(BIGPIC('oldtown'),'Your flights',seg),plans(),'Plans'))
++fig('With your own photo','A stand-in for one of yours',ph(mix(PHOTO,'Monday in Lisbon',STRIP()),day(),'Day')),
+docs:()=>fig('A flight\'s documents','The boarding pass is pinned to the top',sheet('TAP 202','docs',4,docsBody()))
++fig('Uploading, and a file that failed','The reason is given, with a way out',sheet('TAP 202','docs',2,`<div class="pad"><div class="note bad">${I('warn')}<div><b>City guide wasn't added</b>Files must be under 25 MB. Try a smaller version, or add a link to it.</div></div><div class="panel"><h4>${I('clip')}Documents</h4><div class="docs">${pass}<div class="doc" style="${kind('other')}"><div class="th">${I('file')}</div><div class="tx"><div style="padding-right:12px"><b>Visa letter</b><div class="bar-p" role="img" aria-label="60 percent" style="margin:8px 0 6px"><i style="width:60%"></i></div><small>Uploading</small></div></div></div></div><div class="part">${addFiles}</div></div></div>`))
++fig('Actions for one document','From its three dots',sheet('TAP 202','docs',4,docsBody(),'',`<div class="over"><div class="menu"><div class="ttl"><span class="ic" style="${kind('flight')}">${I('file')}</span><div><b>E-ticket receipt</b><small>Ticket, opens offline</small></div></div>${[['star','Pin to the top'],['edit','Rename'],['clip','Change type']].map(([i,t])=>`<button type="button">${I(i)}${t}</button>`).join('')}<hr><button type="button" class="del">${I('trash')}Remove</button></div></div>`))
++fig('Adding a link','The name is optional',sheet('TAP 202','docs',4,docsBody(),'',`<div class="over mid"><div class="dlg"><h4>Add a link</h4>${FIELD('Web address','airline.example/check-in',{c:'act'})}${FIELD('Name','',{p:'Optional'})}<div class="acts">${B('quiet','Cancel')}${B('primary','Add link')}</div></div></div>`))
++fig('Nothing added yet','Says why it is worth adding something',sheet('Alfama House','docs',0,`<div class="pad"><div class="panel"><h4>${I('clip')}Documents</h4><div class="part"><p>Keep the booking confirmation here to have it at check-in, even offline.</p>${addFiles}${B('quiet','Paste a copied image','copy')}</div></div><div class="panel"><h4>${I('link')}Links</h4><div class="part"><p>Booking pages, guides or menus.</p>${B('second wide','Add link','plus')}</div></div></div>`))
++fig('What a Viewer sees','Opens everything, changes nothing',sheet('TAP 202','docs',4,docsBody(1).replace(/<button type="button" class="icb" aria-label="More for[\s\S]*?<\/button>/g,''))),
+notes:()=>fig('On a card','The first three lines, then the rest in one tap',`<div class="ph short t"><div class="pad">${CARD('attraction','Belém Tower','Mon, Dec 21 · 4:00 – 5:30 PM',{bd:[BD('ok','Ticketed')],body:'<p class="clip3">Tickets are timed. Arrive by 3:45 PM and wait at the wooden footbridge, not in the long line by the kiosk. Tram 15E from Praça do Comércio, about 35 minutes.</p>',ch:[CH('text','Read notes'),CH('map','Directions'),CH('clip','2 tickets')]})}${CARD('stay','Alfama House','Mon, Dec 21 – Thu, Dec 24 · 3 nights',{body:'<p class="clip3">Ring the bell marked 2B. Breakfast until 10.</p>',ch:[CH('map','Directions'),CH('copy','AH-20931')]})}</div></div>`)
++fig('Reading','The whole sheet. Scroll it',sheet('Belém Tower','Notes',3,`<div class="read" style="padding:16px 20px 24px">${noteText}</div>`,B('second wide','Edit notes','edit')))
++fig('Writing','Full screen, with headings and lists',`<div class="ph t"><div style="display:flex;align-items:center;padding:8px 16px 4px 4px">${IB('close','Close')}<div style="flex:1"><b style="font:var(--subhead)">Notes</b><br><span style="font:var(--label);font-weight:400;color:var(--ink-muted)">Belém Tower</span></div>${B('primary','Save')}</div><div class="ed"><p>Tickets are timed. Arrive by 3:45 PM and wait at the wooden footbridge, not in the long line by the kiosk.</p><h4>Getting there</h4><ul><li>Tram 15E from Praça do Comércio, about 35 minutes</li><li>If the tram is full, take the train<i class="caret"></i></li></ul></div><div class="tools">${IB('head','Heading')}${IB('plans','List')}<span>1,120 of 5,000</span></div><div class="kb" aria-hidden="true">${['qwertyuiop','asdfghjkl','zxcvbnm'].map(r=>`<div>${[...r].map(c=>`<i>${c}</i>`).join('')}</div>`).join('')}<div><i class="s">space</i></div></div></div>`)
++fig('Nothing written yet','A Viewer sees the text without the button',sheet('Fado night','Notes',0,`<div class="empty" style="padding-top:72px">${I('text')}<h4>No notes yet</h4><p>Write down tips, door codes or what to order. Everyone on the trip can read them.</p>${B('primary','Write a note','edit')}</div>`))
++fig('From the item\'s details','Notes and documents are one tap away',sheet('Edit activity','Details',3,`<div class="pad">${FIELD('Title','Belém Tower')}${FIELD('Category','Attraction',{r:'down'})}${FIELD('Location','Avenida Brasília, Belém',{r:'pin'})}${FIELD('Day','Mon, Dec 21',{r:'cal'})}<div class="two">${FIELD('Starts','4:00 PM',{r:'clock'})}${FIELD('Ends','5:30 PM',{r:'clock'})}</div><div class="panel"><h4>Notes &amp; resources</h4><div class="part"><button type="button" class="prow">${I('text')}<span><b>Notes</b><small>Tickets are timed. Arrive by 3:45 PM and wait at the wooden footbridge, not in the long line</small></span>${I('right')}</button></div><div class="part"><button type="button" class="prow">${I('clip')}<span><b>Docs &amp; Links</b><small>2 tickets, 1 link</small></span>${I('right')}</button></div></div></div>`,B('primary wide','Save')))
++fig('In a wide window','A readable column instead of lines across the whole window',`<div class="win t"><div class="sheet"><div class="bar"><b>Belém Tower</b>${B('second','Edit notes','edit')}${IB('close','Close')}</div>${TABS(['Details','Notes','Docs & Links (3)'],'Notes')}<div class="read">${noteText}</div></div></div>`,'w'),
+photo:()=>fig('In the trip editor','A drawing, chosen by Trippy',`<div class="ph short t"><div class="pad"><div class="panel"><h4>${I('photo')}Trip picture</h4><div class="part"><div class="frame">${BIGPIC('oldtown')}</div>${B('second wide','Use your own photo','photo')}</div></div>${FIELD('Trip name','Lisbon with friends')}${FIELD('Destination','Lisbon and Porto',{r:'pin'})}</div></div>`)
++fig('Placing the photo','Before it is uploaded',`<div class="ph short t"><div class="pad"><div style="display:flex;align-items:center"><h4 style="font:var(--heading);flex:1">Place your photo</h4>${IB('close','Close')}</div><div class="frame" style="height:190px;box-shadow:0 0 0 3px var(--primary)">${PHOTO}</div><p>Drag to move, pinch to zoom. The photo's location data is removed before it is uploaded.</p><div class="btns">${B('quiet','Cancel')}${B('primary','Use photo')}</div></div></div>`)
++fig('With a photo','Removing it brings the drawing back',`<div class="ph short t"><div class="pad"><div class="panel"><h4>${I('photo')}Trip picture</h4><div class="part"><div class="frame">${PHOTO}</div><div class="btns">${B('second','Change','photo')}${B('danger quiet','Remove')}</div></div></div></div></div>`)
++fig('On the Trips screen','Large for the current trip, small for the others',`<div class="ph short t"><div class="pad"><div class="trip">${PHOTO}<div class="in"><div class="ch"><div><h4>Lisbon with friends</h4><small>Lisbon and Porto · Dec 20 – 26 · Day 2 of 7</small></div>${IB('more','More for Lisbon with friends')}</div><div class="chips">${CH('share','Invite')}</div></div></div>${TROW('skyline','Weekend in Mexico City','Feb 12 – 15, 2027 · 4 days')}</div></div>`)
+};
+document.querySelectorAll('[data-p]').forEach(e=>{e.innerHTML=P[e.dataset.p]()});
+const setTheme=d=>{[document.body,...document.querySelectorAll('.ph,.win')].forEach(p=>{p.classList.toggle('dark',d);p.classList.toggle('light',!d)});document.getElementById('theme').textContent=d?'Light':'Dark'};
+document.getElementById('theme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
+setTheme(false);
+
+// Headers that fold. --k runs from 0 (open) to 1 (folded, the same as Tide).
+// Scrolling folds for now. A double tap, a push or the menu hides until it is undone.
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const tall={};
+const live=[...document.querySelectorAll('.live')].map(p=>{
+  const h=p.querySelector('.hd'),s=p.querySelector('.sc'),m=h.classList.contains('mix');
+  let open=0,shut=0,hidden=!!p.dataset.pin,k=hidden?1:0,from=0,busy=false;
+  const set=v=>{k=v;h.style.setProperty('--k',v)};
+  const draw=()=>{if(!m||busy)return;if(hidden)return set(1);from=Math.min(from,s.scrollTop);set(Math.min(1,(s.scrollTop-from)/(open-shut)))};
+  const size=()=>{if(m){set(0);open=h.offsetHeight;set(1);shut=h.offsetHeight}else open=shut=h.offsetHeight;
+    s.style.paddingTop=(hidden?shut:open)+'px';
+    if(h.querySelector('.strip')){if(m){tall.open=open;tall.shut=shut}else tall.tide=open}draw()};
+  // Moves header and content together, so that the content keeps its place below the header
+  const hide=v=>{if(busy||v===hidden)return;hidden=v;busy=true;
+    const range=open-shut,k0=k,k1=v?1:0,p0=v?open:shut,p1=v?shut:open,s0=s.scrollTop,s1=v?Math.max(0,s0-range*k0):s0,t0=performance.now();
+    const step=t=>{const x=calm?1:Math.min(1,Math.max(0,(t-t0)/220)),e=1-(1-x)**3,mid=(a,b)=>a+(b-a)*e;
+      set(mid(k0,k1));s.style.paddingTop=mid(p0,p1)+'px';s.scrollTop=mid(s0,s1);
+      if(x<1)requestAnimationFrame(step);else{from=s.scrollTop;setTimeout(()=>{busy=false},60)}};
+    calm?step(t0):requestAnimationFrame(step)};
+  s.addEventListener('scroll',draw,{passive:true});
+  if(m){
+    const reopen=()=>{from=s.scrollTop;const t0=performance.now(),k0=k;busy=true;const step=t=>{const x=calm?1:Math.min(1,Math.max(0,(t-t0)/220));set(k0*(1-x)**3);if(x<1)requestAnimationFrame(step);else busy=false};requestAnimationFrame(step)};
+    const show=()=>hidden?hide(false):reopen();
+    h.addEventListener('dblclick',e=>{if(!e.target.closest('button,.strip'))!hidden&&k<.5?hide(true):show()});
+    let y=null;
+    h.addEventListener('pointerdown',e=>{y=e.clientY});
+    addEventListener('pointermove',e=>{if(y===null)return;const d=e.clientY-y;if(d<-24){y=null;hide(true)}else if(d>24){y=null;show()}});
+    addEventListener('pointerup',()=>{y=null});addEventListener('pointercancel',()=>{y=null});
+    const dots=h.querySelector('[aria-label="Trip menu"]');
+    dots.onclick=()=>{const on=!hidden&&k<.5,o=document.createElement('div');o.className='pop';
+      o.innerHTML=`<div class="menu" style="top:${dots.getBoundingClientRect().bottom-p.getBoundingClientRect().top}px">${[['edit','Trip details'],['text','Trip notes'],['photo',on?'Hide picture':'Show picture'],['cloud','Save for offline']].map(([i,t])=>`<button type="button">${I(i)}${t}</button>`).join('')}</div>`;
+      const close=()=>{o.remove();dots.focus()};
+      o.onclick=e=>{const b=e.target.closest('button');close();if(b&&/picture/.test(b.textContent))on?hide(true):show()};
+      o.onkeydown=e=>{if(e.key==='Escape')close()};
+      p.append(o);o.querySelectorAll('button')[2].focus()}}
+  size();return size;
+});
+const table=()=>{const hours=n=>Math.round((760-65-n)/56);document.getElementById('cmp').innerHTML=[['Header height',`${tall.tide} px`,`${tall.open} px open, ${tall.shut} px folded`],['Hours visible on Day',`About ${hours(tall.tide)}`,`About ${hours(tall.open)} open, ${hours(tall.shut)} folded`],['Folded',"It's always like this",'Exactly the same as Tide'],['Best at','Finding things quickly','Making each trip feel like its own'],['Cost','Nothing extra','More work to build, and movement while scrolling']].map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')};
+const again=()=>{live.forEach(f=>f());table()};
+again();document.fonts&&document.fonts.ready.then(again);addEventListener('resize',again);
+}
+</script>
+</body>
+</html>

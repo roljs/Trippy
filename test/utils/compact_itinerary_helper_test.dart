@@ -5,11 +5,11 @@ import 'package:trippy/core/utils/compact_itinerary_helper.dart';
 import 'package:trippy/models/models.dart';
 
 void main() {
-  group('CompactItineraryHelper Tests with Thailandia 2026 Trip', () {
+  group('CompactItineraryHelper Tests with the sample Asia trip', () {
     late TripBundle bundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       bundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -83,7 +83,7 @@ void main() {
       expect(day6.dayOfWeek, 'Friday');
       expect(day6.placesToVisit, 'Tokyo, Hanoi');
       expect(day6.sleepAt, 'Hanoi');
-      expect(day6.notes, contains('Expedia itinerary'));
+      expect(day6.notes, contains('VN385'));
       expect(day6.rowColor, CityColorHelper.getPastelColorForCity('Hanoi'));
 
       // Row 7 (Nov 7): 7-Nov, Saturday, Hanoi, HaLong Bay Cruise, Halong Bay Cruise
@@ -132,7 +132,7 @@ void main() {
       expect(day19.dayOfWeek, 'Thursday');
       expect(day19.placesToVisit, 'Bangkok, Singapore');
       expect(day19.sleepAt, 'Singapore');
-      expect(day19.notes, contains('Expedia itinerary'));
+      expect(day19.notes, contains('SQ707'));
       expect(day19.rowColor, CityColorHelper.getPastelColorForCity('Singapore'));
 
       // Row 21 (Nov 21): 21-Nov, Saturday, Singapore, Seoul, Seoul
@@ -150,7 +150,7 @@ void main() {
       expect(day25.dayOfWeek, 'Wednesday');
       expect(day25.placesToVisit, 'Seoul, Flight, Seattle');
       expect(day25.sleepAt, 'Seattle');
-      expect(day25.notes, contains('Delta One'));
+      expect(day25.notes, contains('DL196'));
       expect(day25.rowColor, CityColorHelper.getPastelColorForCity('Seattle'));
     });
 
@@ -168,7 +168,7 @@ void main() {
       expect(day2.stayTonight, isNotNull);
       expect(day2.stayTonight!.name, 'APA Hotel Asakusa Tawaramachi Ekimae');
       expect(day2.stayTonight!.address, contains('Tokyo'));
-      expect(day2.stayTonight!.confirmationCode, '20260821060007');
+      expect(day2.stayTonight!.confirmationCode, 'SAMPLE-APA-01');
 
       // Night 3 has Nikko Ryokan
       final day3 = summaries[2];

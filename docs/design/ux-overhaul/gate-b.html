@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy components</title>
+<meta name="claude:search" content="Component library mockup for the redesign of Trippy, a travel itinerary app. Every part is shown in a light and a dark theme: destination pictures on trip cards, colors, text styles, buttons, chips, form fields, flight, stay and activity cards, timeline blocks, headers, navigation, sheets, dialogs and empty or error states. A design system review page in teal.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip}
+html{scroll-padding-top:72px}
+.pg{background:var(--background);color:var(--ink);font:var(--body);font-size:16px}
+.pg>header{background:var(--header);color:var(--on-header);padding:clamp(28px,4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font:var(--display);font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.pg>header p{max-width:64ch;margin:14px 0 0;color:var(--on-header)}
+.jump{display:flex;gap:8px;overflow-x:auto;background:var(--header);position:sticky;top:0;z-index:9;padding:8px max(16px,calc((100vw - 1240px)/2),4vw)}
+.jump a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--radius-full);background:var(--header-well);color:var(--on-header);font:var(--body-strong);text-decoration:none}
+.jump a:focus-visible{outline:3px solid var(--message-action);outline-offset:-3px}
+section{padding:clamp(28px,3.600vw,48px) max(16px,calc((100vw - 1240px)/2),4vw) 0}
+section:last-of-type{padding-bottom:48px}
+section>h2{font:var(--title);font-size:28px;letter-spacing:-.01em;margin:0}
+section>p{max-width:70ch;margin:6px 0 18px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:860px){.pair{grid-template-columns:minmax(0,1fr)}}
+.pan{border-radius:var(--radius-sheet);border:1px solid var(--line);padding:clamp(14px,2vw,24px);display:grid;gap:18px;align-content:start}
+.pan .col{max-width:400px;display:grid;gap:12px}
+.pan .line{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cap{font:var(--label);color:var(--ink-muted);margin-top:4px!important}
+.sws{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(104px*var(--text-scale,1))),1fr));gap:8px}
+.sws span{border-radius:var(--radius-control);padding:10px;min-height:58px;font:var(--label);display:flex;align-items:end;border:1px solid var(--line)}
+.scn{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.scn .pic{width:100%;height:88px;border-radius:var(--radius-control);display:block}.scn span{font:var(--label)}
+.scr{background:var(--scrim);border-radius:var(--radius-card);padding:20px 16px;display:grid;gap:16px}
+.big{--text-scale:2;max-width:360px}
+.rnd{border-radius:var(--radius-card);overflow:hidden;border:1px solid var(--line)}
+.sizes{display:flex;flex-wrap:wrap;gap:12px}.sizes i{width:76px;height:60px;background:var(--primary-tint);display:grid;place-items:center;font:var(--label);color:var(--on-primary-tint)}
+</style>
+</head>
+<body class="pg light">
+<header><h1>Trippy components in Tide</h1><p>Every part the new screens are built from, in light and dark. Updated with your feedback: labels inside form fields, a calmer danger color and the day strip.</p></header>
+<nav class="jump" aria-label="Sections"><a href="#trips">Trips</a><a href="#basics">Colors and text</a><a href="#buttons">Buttons</a><a href="#cards">Cards</a><a href="#timeline">Timeline</a><a href="#navigation">Navigation</a><a href="#forms">Forms</a><a href="#sheets">Sheets</a><a href="#states">States</a></nav>
+
+<section id="trips"><h2>Trips with pictures</h2><p>Six drawn scenes ship with the app and work offline. Trippy picks one from the destination, or the open road when it doesn't know the place. You can use your own photo instead.</p><div class="pair" data-p="trips"></div></section>
+<section id="basics"><h2>Colors and text</h2><p>Category colors only ever say what kind of item something is. Teal is the color for things you can tap. City colors appear only on stay bridges and day rows. All 130 checked color pairs meet the contrast minimum.</p><div class="pair" data-p="basics"></div></section>
+<section id="buttons"><h2>Buttons, chips and badges</h2><p>One primary button per screen. The add button looks the same everywhere. Danger is now a muted brick instead of a bright red, and is used only for deleting and for problems.</p><div class="pair" data-p="buttons"></div></section>
+<section id="cards"><h2>Flight, stay and activity cards</h2><p>One card shape for all three: icon, title, date, details, then things to tap. Codes copy when tapped.</p><div class="pair" data-p="cards"></div></section>
+<section id="timeline"><h2>Timeline blocks</h2><p>Your own items are filled. Another party's items have an outline in their color and their initial, so color is never the only sign.</p><div class="pair" data-p="timeline"></div></section>
+<section id="navigation"><h2>Header and navigation</h2><p>The bottom bar is for phones and the side rail for wide windows. The day strip shows a week and slides along for longer trips.</p><div class="pair" data-p="navigation"></div></section>
+<section id="forms"><h2>Forms</h2><p>The label sits inside the field, small and quiet, so that what you entered stands out. Errors say how to fix them.</p><div class="pair" data-p="forms"></div></section>
+<section id="sheets"><h2>Sheets, dialogs and menus</h2><p>All editors share one frame, with Save always in the same place.</p><div class="pair" data-p="sheets"></div></section>
+<section id="states"><h2>Empty, loading and problems</h2><p>Each one says what is going on and what to do next.</p><div class="pair" data-p="states"></div></section>
+
+<script src="parts.js"></script>
+<script>
+{
+const cap=t=>`<p class="cap">${t}</p>`;
+const sw=(b,f,n)=>`<span style="background:var(--${b});color:var(--${f})">${n}</span>`;
+const ev=EV,hrs=HRS,L=TLL;
+const flightCard=CARD('flight','TAP 202','Sunday, December 20',{body:ROUTE('JFK','7:50 PM','LIS','7:35 AM (Mon)','6 h 45 min'),bd:[BD('','Overnight','moon'),BD('ok','Ticketed')],ch:[CH('copy','Seat 24A'),CH('copy','QX7P2M'),CH('clip','Boarding pass')],lk:['tram','Transfer: Airport to Alfama House, 8:15 AM']});
+const P={
+trips:()=>`<div class="col">${cap('Now')}<div class="trip">${BIGPIC('oldtown')}<div class="in"><div class="ch"><div><h4>Lisbon with friends</h4><small>Lisbon and Porto · Dec 20 – 26 · Day 2 of 7</small></div>${IB('more','More for Lisbon with friends')}</div><div class="bds">${BD('brand','Owner')}${BD('ok','Offline ready','cloud')}${BD('','4 documents','clip')}</div><div class="chips">${CH('share','Invite')}</div></div></div>
+${cap('Upcoming')}${TROW('skyline','Weekend in Mexico City','Feb 12 – 15, 2027 · 4 days')}${TROW('mountains','Kyoto in spring','Apr 3 – 12, 2027 · 10 days',`<div class="bds" style="margin-top:4px">${BD('','Viewer','eye')}</div>`)}${cap('Past')}${TROW('coast','Algarve','Aug 8 – 16, 2026 · 9 days')}</div>
+<div>${cap('All six scenes')}<div class="scn" style="margin-top:8px">${[['oldtown','Old town'],['skyline','Big city'],['coast','Coast'],['mountains','Mountains'],['desert','Desert'],['road','Anywhere else']].map(([s,n])=>`<div>${BIGPIC(s)}<span>${n}</span></div>`).join('')}</div></div>`,
+basics:()=>`<div class="sws">${sw('background','ink','Background')}${sw('surface','ink','Surface')}${sw('header','on-header','Header')}${sw('primary','on-primary','Primary')}${sw('primary-tint','on-primary-tint','Primary tint')}${sw('danger','on-danger','Danger')}</div>
+${cap('Categories')}<div class="sws">${Object.keys(KI).map(k=>sw(k,'on-'+k,k[0].toUpperCase()+k.slice(1))).join('')}</div>
+${cap('Cities, one color each')}<div class="sws">${[1,2,3,4,5,6,7,8].map(n=>sw('city'+n,'on-city','City '+n)).join('')}</div>
+${cap('Eight text styles, none below 12')}<div style="display:grid;gap:8px"><span style="font:var(--display)">Display 28</span><span style="font:var(--title)">Title 22</span><span style="font:var(--heading)">Heading 18</span><span style="font:var(--subhead)">Subhead 16</span><span>Body 15, for notes and most text</span><span style="font:var(--body-strong)">Body strong 15, for buttons</span><span style="font:var(--label)">Label 13, for chips and field names</span><span style="font:var(--caption);color:var(--ink-muted)">Caption 12, for hours and badges</span></div>
+${cap('Four corner sizes')}<div class="sizes"><i style="border-radius:var(--radius-small)">8</i><i style="border-radius:var(--radius-control)">12</i><i style="border-radius:var(--radius-card)">16</i><i style="border-radius:var(--radius-sheet)">24</i></div>`,
+buttons:()=>`${cap('Primary: normal, pressed, focused, saving, unavailable')}<div class="line">${B('primary','Save')}${B('primary pressed','Save')}${B('primary focus','Save')}<button type="button" class="btn primary"><span class="spin"></span>Saving</button>${B('off','Save')}</div>
+${cap('Secondary, text and delete')}<div class="line">${B('second','Add transfer','plus')}${B('quiet','Cancel')}${B('danger quiet','Delete','trash')}${B('danger','Delete flight')}</div>
+${cap('Add button and icon buttons')}<div class="line">${FAB}${IB('map','Directions')}${IB('bulb','Suggestions','1')}${IB('more','More')}</div>
+${cap('Filters and actions')}<div class="chips">${CH('check','All','on')}${CH('sight','Attractions','line')}${CH('fork','Dining','line')}${CH('copy','QX7P2M')}${CH('map','Directions')}${CH('clip','Boarding pass')}</div>
+${cap('Other controls: pressed, focused, unavailable')}<div class="line">${B('second pressed','Add')}${B('second focus','Add')}${B('danger pressed','Delete')}<button type="button" class="fab pressed" aria-label="Add, pressed">${I('plus')}</button></div><div class="line">${CH('map','Directions','pressed')}${CH('map','Directions','focus')}${CH('map','Directions','off')}${['pressed','focus','off'].map(c=>`<button type="button" class="icb ${c}" aria-label="Travel Wallet, ${c}">${I('wallet')}</button>`).join('')}</div>
+${cap('Booking status and role')}<div class="bds">${BD('','Planned')}${BD('brand','Booked')}${BD('ok','Ticketed')}${BD('brand','Owner')}${BD('ok','Editor')}${BD('','Viewer','eye')}</div>
+${cap('Sharing, offline and changed by an assistant')}<div class="bds">${BD('brand','Group','group')}${BD('','Private','lock')}${BD('ok','Offline ready','cloud')}${BD('warn','Partly saved','cloud')}${BD('bad','Not saved offline','off')}${BD('','Changed by assistant','robot')}</div>
+${cap('Switch between lists and between tabs')}<div class="col">${SEG(['Flights','Stays','Activities'],'Stays')}${TABS(['Details','Docs & Links (2)'],'Details')}</div>`,
+cards:()=>`<div class="col">${cap('Flight, overnight, with a linked transfer')}${flightCard}
+${cap('Stay')}${CARD('stay','Alfama House','Mon, Dec 21 – Thu, Dec 24 · 3 nights',{bd:[BD('brand','Booked')],ch:[CH('map','Directions'),CH('copy','AH-20931'),CH('clip','Booking')]})}
+${cap('Group stay with a long name')}${CARD('stay','Ribeira Rooms and Riverside Apartments Porto','Thu, Dec 24 – Sat, Dec 26 · 2 nights',{bd:[BD('brand','Group · 3 parties','group')],ch:[CH('map','Directions'),CH('plus','My details')]})}
+${cap('Activities')}${CARD('attraction','Belém Tower','Mon, Dec 21 · 4:00 – 6:00 PM',{bd:[BD('ok','Ticketed')],ch:[CH('map','Directions'),CH('clip','2 tickets')]})}${CARD('entertainment','Fado night','Tue, Dec 22 · 9:00 PM',{bd:[BD('','Planned')]})}
+${cap('Text enlarged to 200% on a 360 wide phone')}<div class="big scaled">${CARD('stay','Alfama House','Mon, Dec 21 – Thu, Dec 24 · 3 nights',{bd:[BD('brand','Booked')],ch:[CH('map','Directions'),CH('copy','AH-20931')]})}</div></div>`,
+timeline:()=>`<div class="tl" style="height:calc(350px*var(--text-scale,1))">${hrs(12,6,56)}${ev('dining','Lunch in Alfama','1:00 – 2:00 PM',L+'top:calc(67px*var(--text-scale,1));height:calc(54px*var(--text-scale,1))')}<div class="now" style="top:calc(94px*var(--text-scale,1))"><span>1:30</span></div>${ev('transport','Tram 15E to Belém','3:00 PM',L+'top:calc(179px*var(--text-scale,1));height:calc(38px*var(--text-scale,1))',{c:'short'})}${ev('attraction','Belém Tower','4:00 – 5:30 PM',L+'top:calc(235px*var(--text-scale,1));height:calc(82px*var(--text-scale,1))',{g:1})}</div>
+${cap('Overlapping with another party')}<div class="tl" style="height:calc(134px*var(--text-scale,1))">${hrs(19,3,56)}${ev('dining','Dinner','7:00 – 9:00 PM','left:calc(62px*min(var(--text-scale,1),1.3));width:calc(50% - 34px*var(--text-scale,1));top:calc(11px*var(--text-scale,1));height:calc(108px*var(--text-scale,1))')}${ev('entertainment','Concert','7:30 – 9:00 PM','left:calc(50% + 32px*var(--text-scale,1));right:0;top:calc(39px*var(--text-scale,1));height:calc(80px*var(--text-scale,1));--p:var(--city3)',{c:'peer',who:'M'})}</div>
+${cap('While dragging, with the new time')}<div class="tl" style="height:calc(78px*var(--text-scale,1));overflow:visible">${ev('attraction','Belém Tower','4:15 – 5:45 PM',L+'top:calc(8px*var(--text-scale,1));height:calc(58px*var(--text-scale,1))',{c:'drag'})}</div>
+${cap('Timeline with text at 200%: hours grow taller, short items show the title only')}<div class="scaled" style="--text-scale:2;max-width:328px"><div class="tl" style="height:calc(180px*2)">${hrs(15,3,56)}${ev('transport','Tram 15E to Belém','3:00 PM',L+'top:calc(11px*2);height:calc(38px*2)',{c:'short'})}${ev('attraction','Belém Tower','4:00 – 5:30 PM',L+'top:calc(67px*2);height:calc(82px*2)',{g:1})}</div></div>
+${cap('Stay bridges in the Itinerary')}<div style="display:flex;gap:4px"><div style="flex:3;background:var(--city1);color:var(--on-city);border-radius:var(--radius-control);padding:10px 12px"><b style="font:var(--body-strong)">Alfama House</b><br><span style="font:var(--label)">Lisbon · 3 nights</span></div><div style="flex:2;background:var(--city4);color:var(--on-city);border-radius:var(--radius-control);padding:10px 12px"><b style="font:var(--body-strong)">Ribeira Rooms</b><br><span style="font:var(--label)">Porto · 2 nights</span></div></div>`,
+navigation:()=>`<div class="col">${cap('Header with the day strip')}<div class="rnd"><div class="hd">${TOP('Lisbon with friends','Dec 20 – 26')}${STRIP()}</div></div>
+${cap('Long name, and a Viewer in a group trip')}<div class="rnd"><div class="hd">${TOP('Grandparents’ golden anniversary across Portugal','Viewer · Dec 20 – 26')}</div><div class="lens">${CH('','You','on')}<button type="button" class="chip line" style="--p:var(--city3)"><span class="who">M</span>Maya</button><button type="button" class="chip line" style="--p:var(--city5)"><span class="who">A</span>Alex</button>${CH('','All','line')}</div></div>
+${cap('Bottom bar on phones')}<div class="rnd">${NAV('Plans')}</div>${cap('Side rail on wide windows')}${RAIL('Day')}</div>`,
+forms:()=>`<div class="col">${cap('Filled, being edited, with a list, and empty')}${FIELD('Title','Belém Tower')}${FIELD('Title','Belém T',{c:'act'})}${FIELD('Category','Attraction',{r:'down'})}${FIELD('Location','',{p:'Address or place',r:'pin'})}
+${cap('With a problem, and unavailable')}<div class="two">${FIELD('Starts','4:00 PM',{r:'clock'})}${FIELD('Ends','3:00 PM',{r:'clock',c:'err'})}</div><span class="msg-err">${I('warn','sm')}Pick an end time after 4:00 PM.</span>${FIELD('Address','Set by the linked stay',{c:'no',r:'lock'})}
+<div class="opt"><div><b style="font:var(--body-strong)">Add check-in and check-out</b><small>Puts both on the timeline</small></div><span class="sw on" role="img" aria-label="On"></span></div><div class="opt"><div><b style="font:var(--body-strong)">Flight transfer</b></div><span class="sw" role="img" aria-label="Off"></span></div>
+<div class="panel"><h4>Notes &amp; resources</h4><div class="part"><button type="button" class="prow">${I('text')}<span><b>Notes</b><small>Go up early, the stairs are narrow</small></span>${I('right')}</button></div><div class="part"><button type="button" class="prow">${I('clip')}<span><b>Docs &amp; Links</b><small>2 tickets, 1 link</small></span>${I('right')}</button></div></div></div>`,
+sheets:()=>`<div class="scr" style="padding:20px 0 0"><div class="sheet"><div class="bar"><b>Add activity</b>${IB('close','Close')}</div>${TABS(['Details','Notes','Docs & Links'],'Details')}<div class="cnt-in">${FIELD('Title','Dinner with everyone')}<div class="two">${FIELD('Day','Mon, Dec 21',{r:'cal'})}${FIELD('Starts','7:30 PM',{r:'clock'})}</div></div><div class="act-bar">${B('primary wide','Save')}</div></div></div>
+<div class="scr"><div class="dlg"><h4>Delete TAP 202?</h4><p>This also deletes the linked transfer from the airport to Alfama House. It can't be undone.</p><div class="acts">${B('quiet','Cancel')}${B('danger','Delete flight')}</div></div><div class="dlg"><h4>Discard your changes?</h4><p>You changed the start time. Files you added are already saved.</p><div class="acts">${B('quiet','Discard')}${B('primary','Keep editing')}</div></div></div>
+<div class="scr"><div class="menu">${[['sight','Activity','attraction'],['plane','Flight','flight'],['bed','Stay','stay']].map(([i,t,k])=>`<button type="button"><span class="ic" style="${kind(k)}">${I(i)}</span>${t}</button>`).join('')}</div><div class="menu">${[['edit','Edit trip'],['cloud','Save for offline'],['out','Export']].map(([i,t])=>`<button type="button">${I(i)}${t}</button>`).join('')}<hr><button type="button" class="del">${I('trash')}Delete trip</button></div></div>`,
+states:()=>`<div class="col">${cap('Nothing there yet')}<div class="card"><div class="empty">${I('compass')}<h4>No activities yet</h4><p>Add sights, meals and tours, and they show up on your timeline.</p>${B('primary','Add activity','plus')}</div></div>
+${cap('For a Viewer')}<div class="card"><div class="empty">${I('compass')}<h4>No activities yet</h4><p>When the trip's editors add some, you'll see them here.</p></div></div>
+${cap('Filters hide everything')}<div class="card"><div class="empty">${I('search')}<h4>Nothing matches</h4><p>No dining on Tue, Dec 22.</p>${B('second','Clear filters')}</div></div>
+${cap('Loading')}<div class="card" role="img" aria-label="Loading"><div class="ch"><div class="ic" style="--c:var(--line)"></div><div class="skel"><i style="width:70%"></i><i style="width:45%"></i></div></div></div>
+${cap('Offline, and a problem')}<div class="note">${I('off')}<div><b>You're offline</b>You see what was saved on this device.</div></div><div class="note bad">${I('warn')}<div><b>Your trips couldn't be loaded</b>Check your connection and try again.</div></div>
+${cap('Brief messages')}<div class="toast">${I('check')}<span>Confirmation code copied</span></div><div class="toast"><span>Couldn't save. Your text is still here.</span><button type="button">Try again</button></div></div>`};
+document.querySelectorAll('[data-p]').forEach(e=>{e.innerHTML=['light','dark'].map(m=>`<div class="pan t ${m}">${P[e.dataset.p]()}</div>`).join('')});
+}
+</script>
+</body>
+</html>

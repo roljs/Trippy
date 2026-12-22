@@ -1,0 +1,219 @@
+{
+  "checked": "2026-12-21",
+  "assistants": [
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "by": "OpenAI",
+      "package": "com.openai.chatgpt",
+      "app": "https://chatgpt.com/",
+      "way": "paste",
+      "open": "https://chatgpt.com/",
+      "steps": [
+        "Tap the button. It copies the Trippy link and opens ChatGPT.",
+        "In ChatGPT, open **Plugins**, choose **+**, then **Add custom MCP server**.",
+        "Paste the link, choose **Create**, then **Allow** when Trippy asks.",
+        "Switch back here."
+      ],
+      "otherwise": [
+        "Don't see Add custom MCP server?",
+        "Your ChatGPT account may not offer it yet. You can start with another assistant today."
+      ],
+      "kind": "chat"
+    },
+    {
+      "id": "grok",
+      "name": "Grok",
+      "by": "xAI",
+      "package": "ai.x.grok",
+      "app": "https://grok.com/",
+      "way": "paste",
+      "open": "https://grok.com/connectors",
+      "steps": [
+        "Tap the button. It copies the Trippy link and opens Grok.",
+        "In Grok, choose **New Connector**, then **Custom**.",
+        "Paste the link, then **Allow** when Trippy asks.",
+        "Switch back here."
+      ],
+      "kind": "chat"
+    },
+    {
+      "id": "claude",
+      "name": "Claude",
+      "by": "Anthropic",
+      "package": "com.anthropic.claude",
+      "app": "https://claude.ai/new",
+      "way": "link",
+      "open": "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Trippy&connectorUrl={encodedAddress}",
+      "steps": [
+        "Tap **Open Claude**. Trippy is already filled in.",
+        "In Claude, choose **Add**, then **Connect**.",
+        "Trippy asks for permission. Choose **Allow**.",
+        "Switch back here."
+      ],
+      "tip": [
+        "Claude Duet",
+        "Duet uses the connectors of your Claude account, so it can plan too once Claude is connected."
+      ],
+      "suggestion": "A chat app that can plan your trips with you.",
+      "needs": [],
+      "free": true,
+      "installed": "Next, one link connects it to Trippy.",
+      "play": "https://play.google.com/store/apps/details?id=com.anthropic.claude",
+      "appStore": "https://apps.apple.com/us/app/claude-by-anthropic/id6473753684",
+      "kind": "chat",
+      "also": [
+        "Claude Duet"
+      ],
+      "detail": "Shares its connection with Claude Duet"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "by": "Google",
+      "package": "com.google.android.apps.bard",
+      "app": "https://gemini.google.com/app",
+      "way": "paste",
+      "open": "https://gemini.google.com/app",
+      "steps": [
+        "Tap the button. It copies the Trippy link and opens Gemini.",
+        "In Gemini, open **Settings**, then **Connected Apps**, then **Add a custom app**.",
+        "Paste the link, choose **Next**, then **Allow** when Trippy asks.",
+        "Switch back here."
+      ],
+      "note": "For now Google offers this to adults in the US, in English, with a personal account and History on. Set it up in a browser, then it also works in the Gemini app.",
+      "kind": "chat"
+    },
+    {
+      "id": "duet",
+      "name": "Claude Duet",
+      "by": "Anthropic",
+      "package": "com.anthropic.aibo",
+      "app": "https://claude.ai/new",
+      "way": "link",
+      "opens": "Claude",
+      "open": "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Trippy&connectorUrl={encodedAddress}",
+      "steps": [
+        "Tap **Open Claude**. Duet uses the connectors of your Claude account, and Trippy is already filled in.",
+        "In Claude, choose **Add**, then **Connect**.",
+        "Trippy asks for permission. Choose **Allow**.",
+        "Switch back here."
+      ],
+      "suggestion": "A personal agent that plans and acts for you, with the connectors of your Claude account.",
+      "needs": [
+        "18+"
+      ],
+      "notIn": [
+        "GB",
+        "CH",
+        "AT",
+        "BE",
+        "BG",
+        "HR",
+        "CY",
+        "CZ",
+        "DK",
+        "EE",
+        "FI",
+        "FR",
+        "DE",
+        "GR",
+        "HU",
+        "IE",
+        "IT",
+        "LV",
+        "LT",
+        "LU",
+        "MT",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SK",
+        "SI",
+        "ES",
+        "SE",
+        "IS",
+        "LI",
+        "NO"
+      ],
+      "installed": "Next, connect Trippy to your Claude account. Duet uses the same one.",
+      "play": "https://play.google.com/store/apps/details?id=com.anthropic.aibo",
+      "appStore": "https://apps.apple.com/us/app/claude-duet-by-anthropic/id6803276000",
+      "kind": "agent",
+      "listedAs": "claude",
+      "detail": "Shares its connection with Claude"
+    },
+    {
+      "id": "grokbot",
+      "name": "Grok Bot",
+      "by": "xAI",
+      "way": "message",
+      "kind": "agent",
+      "detail": "Connects on its own, apart from Grok. Signs in as Cursor.",
+      "signsInAs": [
+        "Cursor",
+        "www.cursor.com"
+      ]
+    },
+    {
+      "id": "muse",
+      "name": "Muse",
+      "by": "Meta",
+      "package": "com.facebook.aura",
+      "way": "message",
+      "suggestion": "A personal agent by Meta that plans and acts for you.",
+      "needs": [
+        "18+"
+      ],
+      "free": true,
+      "onlyIn": [
+        "US",
+        "SG"
+      ],
+      "installed": "Next, one message connects it to Trippy.",
+      "play": "https://play.google.com/store/apps/details?id=com.facebook.aura",
+      "appStore": "https://apps.apple.com/us/app/muse-from-meta/id6760173601",
+      "clientId": "https://trippy-prod-4524f.web.app/clients/muse.json",
+      "steps": [
+        "Muse answers with a link. Tap it.",
+        "Muse asks for a **Client ID**. Paste the one from Trippy, then tap **Add**.",
+        "Sign in to Trippy if asked, then choose **Allow**."
+      ],
+      "kind": "agent"
+    },
+    {
+      "id": "coding",
+      "name": "A coding tool",
+      "called": "your tool",
+      "detail": "Cursor, Claude Code, Codex and others",
+      "way": "tool",
+      "links": [
+        [
+          "Cursor",
+          "cursor://anysphere.cursor-deeplink/mcp/install?name=Trippy&config={cursorConfig}"
+        ],
+        [
+          "VS Code",
+          "vscode:mcp/install?{codeConfig}"
+        ]
+      ],
+      "commands": [
+        [
+          "Claude Code",
+          "claude mcp add --transport http trippy {address}"
+        ],
+        [
+          "Codex",
+          "codex mcp add trippy --url {address}"
+        ]
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Something else",
+      "called": "your assistant",
+      "way": "message"
+    }
+  ]
+}

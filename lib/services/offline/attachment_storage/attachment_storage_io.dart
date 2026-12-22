@@ -114,7 +114,9 @@ class AttachmentStorageIo implements AttachmentStorage {
       if (await dir.exists()) {
         final entities = await dir.list().toList();
         for (final e in entities) {
-          if (e is File) {
+          if (e is File &&
+              !e.uri.pathSegments.last
+                  .startsWith(AttachmentStorage.settingsPrefix)) {
             await e.delete();
           }
         }

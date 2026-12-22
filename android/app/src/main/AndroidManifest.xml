@@ -75,5 +75,13 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- AI assistants, to offer the ones on this phone first. The result
+             stays on the phone. Keep in line with assets/assistants.json. -->
+        <package android:name="com.anthropic.claude"/>
+        <package android:name="com.anthropic.aibo"/>
+        <package android:name="com.facebook.aura"/>
+        <package android:name="com.google.android.apps.bard"/>
+        <package android:name="com.openai.chatgpt"/>
+        <package android:name="ai.x.grok"/>
     </queries>
 </manifest>

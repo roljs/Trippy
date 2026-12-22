@@ -26,9 +26,9 @@ The **Trippy MCP Server** standardizes how AI agents (Claude, Antigravity IDE, C
 │                                                        │
 │ • Port 8080 (auto-injected $PORT)                      │
 │ • High-performance native compiled Dart binary         │
-│ • 16 registered MCP tools                              │
+│ • MCP tools for trips                                  │
 │ • Itinerary translation engine                         │
-│ • Pre-seeded fallback data + Firebase Auth integration │
+│ • Sign-in for assistants, access keys for other tools   │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -69,129 +69,25 @@ The repository includes a multi-stage [Dockerfile](Dockerfile) and [.dockerignor
 
 ## Step 3: Deploy to Cloud Run
 
-Choose the deployment access level that matches your security and client needs:
+Use the command in [deployment commands.md](deployment%20commands.md). The service is public, because assistants connect from their own servers, but without access it answers only with status 401 and where to sign in.
 
-### Option A: Private / IAM-Protected *(Recommended by Google for personal AI agents)*
-Restricts access strictly to Google accounts and service accounts that have the `roles/run.invoker` role:
+`TRIPPY_PUBLIC_URL` is the address of the service. The sign-in uses it, so change it together with the address in the app (`McpTokenService.serverUrl`). `TRIPPY_WEB_URL` is the web app that shows the Allow page.
 
-```powershell
-gcloud run deploy trippy-mcp-server --source . --region us-central1 --port 8080 --no-allow-unauthenticated
-```
-
-### Option B: Public HTTPS with Personal Access Tokens (PATs) *(Recommended for Grok, Gemini, ChatGPT Actions)*
-Deploys with public HTTPS access secured by Firestore-backed Personal Access Tokens (PATs):
-
-```powershell
-gcloud run deploy trippy-mcp-server `
-  --source . `
-  --region us-central1 `
-  --port 8080 `
-  --project trippy-prod-4524f `
-  --allow-unauthenticated
-```
-
-#### Generating a Personal Access Token for Your AI Bots:
-Run the bundled token generator:
-```powershell
-dart run bin/create_pat.dart --email owner@example.com --name "Grok Bot"
-```
-This stores a cryptographically hashed token in Cloud Firestore collection `mcp_api_keys` bound strictly to your account UID.
-
-#### Understanding the Anti-Impersonation Architecture:
-- **Zero Impersonation Vulnerability**:
-  - Each PAT (e.g. `trippy_pat_...`) belongs to **exactly one user**.
-  - When Grok Bot or Gemini connects with `?key=trippy_pat_...`, the server looks up the token hash in Firestore and authenticates as that user.
-  - If a caller tries to specify someone else's email address, the request is **immediately rejected with a Security Violation**.
-- **Instant Revocation**:
-  - Tokens can be revoked anytime via the `trippy_revoke_pat` tool or by deleting the document in Firestore, without redeploying the Cloud Run container.
-- **Default / Unauthenticated Sandbox**:
-  - Requests without a valid PAT or token are quarantined in an in-memory sample sandbox (`sample_trip.json`). Changes never touch Cloud Firestore.
-
-> Once deployment finishes, Cloud Run will print your public Service URL:  
-> `https://trippy-mcp-server-xxxxxxxx-uc.a.run.app`
+- **Assistants** sign in with OAuth. The user chooses **Allow** in Trippy, and can end it in Settings at any time. Each assistant gets access to exactly one account.
+- **Tools that cannot sign in** send an access key from Trippy's Settings in the `Authorization: Bearer` header. Trippy keeps only a hash of it, and it ends after 90 days.
+- **Keys in the address** (`?key=`) are refused from 2027-03-01, because addresses end up in histories and logs.
 
 ---
 
-## Step 4: Connecting Clients to Your Hosted MCP Server
+## Step 4: Check It
 
-### 1. Local Clients (Claude Desktop, Antigravity IDE, Cursor) via Cloud Run Proxy
-When deployed using **Option A (IAM-protected)**, launch the Google Cloud Run local proxy to route requests with your active Google credentials:
-
-```bash
-gcloud run services proxy trippy-mcp-server --region us-central1 --port=8080
-```
-
-Then in your client's MCP configuration (`claude_desktop_config.json` or `mcp_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "trippy": {
-      "url": "http://localhost:8080/sse"
-    }
-  }
-}
-```
-
-*Or with `mcp-remote` if the client only accepts CLI command spawners:*
-
-```json
-{
-  "mcpServers": {
-    "trippy": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:8080/sse"]
-    }
-  }
-}
-```
-
-### 2. Cloud AI Clients (Grok Bot, Gemini, ChatGPT Actions)
-When using **Option B**:
-- **Base URL**: `https://<YOUR-CLOUD-RUN-URL>`
-- **Secured Endpoint (URL Parameter)**: `https://<YOUR-CLOUD-RUN-URL>/mcp?key=YOUR_CHOSEN_PASSCODE&email=user@example.com`
-- **SSE Endpoint**: `https://<YOUR-CLOUD-RUN-URL>/sse?key=YOUR_CHOSEN_PASSCODE`
-- **Prompt Authentication**: If not included in the URL, prompt your AI model:
-  > *"Authenticate with Trippy using user@example.com and passcode YOUR_CHOSEN_PASSCODE."*
-
----
-
-## Step 5: Verification & Health Check
-
-Test that your deployed service is active and responsive:
-
-### 1. Check Service Health
 ```bash
 curl https://<YOUR-CLOUD-RUN-URL>/health
-```
-**Expected Response**:
-```json
-{
-  "status": "online",
-  "server": "Trippy MCP Server",
-  "version": "1.0.0",
-  "project": "trippy-prod-4524f",
-  "currentUser": "sample_user",
-  "authenticated": false,
-  "toolsCount": 16
-}
+curl -i -X POST https://<YOUR-CLOUD-RUN-URL>/mcp -d '{}'
+curl https://<YOUR-CLOUD-RUN-URL>/.well-known/oauth-protected-resource/mcp
 ```
 
-### 2. Verify MCP Tool Discovery
-```bash
-curl -X POST https://<YOUR-CLOUD-RUN-URL>/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
-```
-**Expected Response**:
-JSON-RPC 2.0 response returning all 16 tools, including:
-- `trippy_apply_suggested_itinerary`
-- `trippy_list_trips`
-- `trippy_get_trip_details`
-- `trippy_create_activity`, `trippy_update_activity`, `trippy_delete_activity`
-- `trippy_create_stay`, `trippy_update_stay`, `trippy_delete_stay`
-- `trippy_create_flight`, `trippy_update_flight`, `trippy_delete_flight`
-- `trippy_authenticate`
+The first answers `"status": "online"`, the second status 401 with a `WWW-Authenticate` header, and the third names the service and its sign-in server.
 
 ---
 
@@ -199,7 +95,5 @@ JSON-RPC 2.0 response returning all 16 tools, including:
 
 | Task | Command |
 |---|---|
-| **Deploy to Cloud Run** | `gcloud run deploy trippy-mcp-server --source . --region us-central1 --port 8080` |
-| **Start Local IAM Proxy** | `gcloud run services proxy trippy-mcp-server --region us-central1 --port=8080` |
 | **View Service Logs** | `gcloud run services logs tail trippy-mcp-server --region us-central1` |
 | **Update Service Config** | `gcloud run services update trippy-mcp-server --region us-central1` |

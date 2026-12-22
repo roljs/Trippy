@@ -1,49 +1,34 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
 import 'firestore_rest_client.dart';
+import 'trippy_mcp_models.dart';
 
 /// Service implementing the business logic for all Trippy MCP tools.
+///
+/// An instance belongs to one caller: it holds that caller's identity and
+/// trips. The HTTP server must use a new [forCaller] for every request.
 class TrippyMcpService {
   final String projectId;
   final String? serverApiKey;
-  String? _httpApiKey;
-  bool _isHttpMode = false;
+  final bool _isHttpMode;
   String? _authToken;
   String _currentUserId = 'sample_user';
   String? _currentUserEmail;
   bool _isAuthenticated = false;
-  Map<String, dynamic>? _activePat;
-  final Map<String, Map<String, String>> _staticPats = {};
+  bool _canChange = true;
 
-  void setHttpApiKey(String? key) {
-    _httpApiKey = key;
-  }
+  /// Set when the trips of the user could not be loaded, which must not look
+  /// like having no trips.
+  bool _tripsUnavailable = false;
 
-  void setIsHttpMode(bool isHttp) {
-    _isHttpMode = isHttp;
-  }
+  /// The account that [serverApiKey] opens over HTTP.
+  final String? _configuredUserId;
+  final String? _configuredUserEmail;
 
-  bool get _hasActiveAuthorization {
-    if (!_isHttpMode) return true;
-    if (_activePat != null) return true;
-    final expectedKey = serverApiKey ??
-        Platform.environment['TRIPPY_API_KEY'] ??
-        Platform.environment['TRIPPY_PASSCODE'] ??
-        Platform.environment['TRIPPY_MCP_KEY'];
-    if (expectedKey != null && expectedKey.isNotEmpty) {
-      if (_httpApiKey == expectedKey) return true;
-    }
-    if (_authToken != null && _authToken!.isNotEmpty) return true;
-    if (_httpApiKey != null && _httpApiKey!.isNotEmpty) {
-      final hash = FirestoreRestClient.hashPat(_httpApiKey!);
-      if (_staticPats.containsKey(hash)) return true;
-    }
-    return false;
-  }
+  final Map<String, Map<String, String>> _staticPats;
 
   void _loadStaticPats(String? envPats) {
     if (envPats == null || envPats.trim().isEmpty) return;
@@ -70,9 +55,8 @@ class TrippyMcpService {
       if (parts.length == 2) {
         final email = parts[0].trim();
         final token = parts[1].trim();
-        final uid = resolveKnownUid(email) ?? email;
         _staticPats[FirestoreRestClient.hashPat(token)] = {
-          'userId': uid,
+          'userId': email,
           'userEmail': email,
           'name': 'Preconfigured PAT',
         };
@@ -97,26 +81,6 @@ class TrippyMcpService {
       return _staticPats[hash];
     }
     return await _firestore.lookupPersonalAccessToken(clean);
-  }
-
-  static const Map<String, String> _knownEmailUidMap = {
-    'owner@example.com': 'user_owner_sample',
-    'traveler@example.com': 'user_traveler_sample',
-  };
-
-  static String? resolveKnownUid(String? email) {
-    if (email == null) return null;
-    final norm = email.trim().toLowerCase();
-    if (_knownEmailUidMap.containsKey(norm)) {
-      return _knownEmailUidMap[norm];
-    }
-    if (norm.contains('roljs')) {
-      return 'user_owner_sample';
-    }
-    if (norm.contains('traveler')) {
-      return 'user_traveler_sample';
-    }
-    return null;
   }
 
   final FirestoreRestClient _firestore;
@@ -148,7 +112,12 @@ class TrippyMcpService {
     Map<String, Map<String, String>>? preconfiguredPats,
     FirestoreRestClient? firestore,
     this._isHttpMode = false,
-  })  : serverApiKey = serverApiKey ??
+  })  : _staticPats = {},
+        _configuredUserId =
+            initialUserId ?? Platform.environment['TRIPPY_USER_ID'],
+        _configuredUserEmail =
+            initialUserEmail ?? Platform.environment['TRIPPY_USER_EMAIL'],
+        serverApiKey = serverApiKey ??
             Platform.environment['TRIPPY_API_KEY'] ??
             Platform.environment['TRIPPY_PASSCODE'] ??
             Platform.environment['TRIPPY_MCP_KEY'],
@@ -183,10 +152,6 @@ class TrippyMcpService {
         (_authToken != null && _authToken!.isNotEmpty) ||
         (_currentUserId != 'sample_user' && _currentUserId.isNotEmpty)) {
       _isAuthenticated = true;
-      final known = resolveKnownUid(_currentUserEmail) ?? resolveKnownUid(_currentUserId);
-      if (known != null) {
-        _currentUserId = known;
-      }
     } else {
       _isAuthenticated = false;
       _currentUserId = 'sample_user';
@@ -195,9 +160,26 @@ class TrippyMcpService {
     }
   }
 
-  bool get isAuthenticated => _isAuthenticated && _hasActiveAuthorization;
-  String get currentUserId => _hasActiveAuthorization ? _currentUserId : 'sample_user';
-  String? get currentUserEmail => _hasActiveAuthorization ? _currentUserEmail : null;
+  /// A service without identity or trips for one HTTP request. It shares only
+  /// what is the same for everybody: configuration and the database client.
+  TrippyMcpService forCaller() => TrippyMcpService._forCaller(this);
+
+  TrippyMcpService._forCaller(TrippyMcpService server)
+      : projectId = server.projectId,
+        serverApiKey = server.serverApiKey,
+        _isHttpMode = true,
+        _staticPats = server._staticPats,
+        _configuredUserId = server._configuredUserId,
+        _configuredUserEmail = server._configuredUserEmail,
+        _firestore = server._firestore,
+        _pristineSampleBundle = server._pristineSampleBundle,
+        _sampleTripId = server._sampleTripId {
+    resetSampleData();
+  }
+
+  bool get isAuthenticated => _isAuthenticated;
+  String get currentUserId => _currentUserId;
+  String? get currentUserEmail => _currentUserEmail;
   String? get authToken => _authToken;
 
   void _loadSampleBundle() {
@@ -274,7 +256,6 @@ class TrippyMcpService {
     String? token,
     String? userId,
     String? email,
-    Map<String, dynamic>? patRecord,
   }) {
     final hasValidToken = token != null && token.isNotEmpty;
     final hasValidEmail =
@@ -282,31 +263,23 @@ class TrippyMcpService {
     final hasValidUser =
         userId != null && userId.isNotEmpty && userId != 'sample_user';
 
-    if (hasValidToken || hasValidEmail || hasValidUser || patRecord != null) {
+    if (hasValidToken || hasValidEmail || hasValidUser) {
       _isAuthenticated = true;
-      _activePat = patRecord;
       if (hasValidToken && !token.startsWith('trippy_pat_')) {
         _authToken = token;
-        _firestore.setToken(token);
+        // Over HTTP the client is shared, and must not act as one user
+        if (!_isHttpMode) _firestore.setToken(token);
       }
-      if (hasValidEmail) {
-        _currentUserEmail = email.trim();
-        final known = resolveKnownUid(email);
-        if (known != null) {
-          _currentUserId = known;
-        } else {
-          _currentUserId = userId ?? email.trim();
-        }
-      } else if (hasValidUser) {
-        final known = resolveKnownUid(userId);
-        if (known != null) {
-          _currentUserId = known;
-        } else {
-          _currentUserId = userId;
-        }
-        if (userId.contains('@')) {
+      if (hasValidEmail) _currentUserEmail = email.trim();
+      if (hasValidUser) {
+        // A user ID always wins over an email address, which callers can
+        // choose freely
+        _currentUserId = userId;
+        if (!hasValidEmail && userId.contains('@')) {
           _currentUserEmail = userId.trim();
         }
+      } else if (hasValidEmail) {
+        _currentUserId = email.trim();
       }
       // Clear sample trip data when authenticating into live user context
       _trips.clear();
@@ -320,12 +293,17 @@ class TrippyMcpService {
     } else {
       // Revert to sample unauthenticated mode
       _isAuthenticated = false;
-      _activePat = null;
       _currentUserId = 'sample_user';
       _currentUserEmail = null;
       _authToken = null;
       resetSampleData();
     }
+  }
+
+  /// Signs in an assistant that the user allowed.
+  void signInAssistant(String userId, {required bool canChange}) {
+    setAuth(userId: userId);
+    _canChange = canChange;
   }
 
   String _resolveTripId(String? requestedTripId) {
@@ -457,9 +435,18 @@ class TrippyMcpService {
     final args = arguments ?? const <String, dynamic>{};
 
     try {
+      final denied = await _checkTripAccess(name, args);
+      if (denied != null) return denied;
+
       switch (name) {
         case 'trippy_authenticate':
-          return await _handleAuthenticate(args);
+        case 'trippy_generate_pat':
+        case 'trippy_revoke_pat':
+          return _error(
+            'Trippy does not take or create keys in a conversation. Ask the '
+            'user to set up the connection in the settings of this app, and '
+            'to manage access in Trippy under Settings. Never ask for a key.',
+          );
         case 'trippy_list_trips':
           return await _handleListTrips(args);
         case 'trippy_get_trip_details':
@@ -492,17 +479,57 @@ class TrippyMcpService {
           return await _handleApplySuggestedItinerary(args);
         case 'trippy_add_link':
           return await _handleAddLink(args);
-        case 'trippy_generate_pat':
-          return await _handleGeneratePat(args);
-        case 'trippy_revoke_pat':
-          return await _handleRevokePat(args);
         default:
           return _error('Unknown tool: $name');
       }
     } catch (e, st) {
-      return _error('Tool execution failed ($name): $e\n$st');
+      stderr.writeln('Tool $name failed: ${e.runtimeType}\n$st');
+      return _error('Tool execution failed ($name): $e');
     }
   }
+
+  MemberRole? _roleOn(Trip trip) => trip.ownerId == _currentUserId
+      ? MemberRole.owner
+      : trip.members[_currentUserId];
+
+  /// The database lets this server read and write everything, so membership
+  /// and role are checked here, for every tool that works on a trip.
+  Future<Map<String, dynamic>?> _checkTripAccess(
+    String name,
+    Map<String, dynamic> args,
+  ) async {
+    if (!_canChange && !TrippyMcpToolDefinitions.onlyRead.contains(name)) {
+      return _error('The user allowed you to see trips, not to change them. '
+          'To change that, they connect you to Trippy again.');
+    }
+    if (!_isAuthenticated ||
+        name == 'trippy_list_trips' ||
+        name == 'trippy_create_trip' ||
+        !TrippyMcpToolDefinitions.tools.any((t) => t.name == name)) {
+      return null;
+    }
+    await _ensureTripsLoaded();
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
+    final role = trip == null ? null : _roleOn(trip);
+    if (role == null) {
+      return _tripsUnavailable
+          ? _tripsUnavailableError()
+          : _error('Trip "$tripId" not found.');
+    }
+    if (name != 'trippy_get_trip_details' && !role.canEdit) {
+      return _error(
+        'Permission denied: the user is a Viewer of "${trip!.title}" and '
+        'cannot change it. The owner of the trip can change that in Trippy.',
+      );
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _tripsUnavailableError() => _error(
+        'The trips could not be loaded right now. Try again in a moment, and '
+        'do not create a trip again that may already exist.',
+      );
 
   // ---------------------------------------------------------------------------
   // User Resolution & Sync Helpers
@@ -513,11 +540,6 @@ class TrippyMcpService {
     if (!_isAuthenticated) return;
     if (_currentUserEmail != null &&
         (_currentUserId == _currentUserEmail || _currentUserId == 'sample_user')) {
-      final known = resolveKnownUid(_currentUserEmail);
-      if (known != null) {
-        _currentUserId = known;
-        return;
-      }
       try {
         final lookedUpUid = await _firestore.lookupUidByEmail(_currentUserEmail!);
         if (lookedUpUid != null && lookedUpUid.isNotEmpty) {
@@ -535,6 +557,7 @@ class TrippyMcpService {
     await _ensureUserUidResolved();
     try {
       final remoteTrips = await _firestore.getTrips();
+      _tripsUnavailable = remoteTrips == null && _trips.isEmpty;
       if (remoteTrips != null && remoteTrips.isNotEmpty) {
         _trips.clear();
         for (final t in remoteTrips) {
@@ -545,6 +568,7 @@ class TrippyMcpService {
         }
       }
     } catch (e) {
+      _tripsUnavailable = _trips.isEmpty;
       stderr.writeln('Firestore sync failed: $e');
     }
   }
@@ -560,249 +584,86 @@ class TrippyMcpService {
   // Handlers
   // ---------------------------------------------------------------------------
 
-  Future<Map<String, dynamic>> _handleAuthenticate(Map<String, dynamic> args) async {
-    final idToken = args['idToken'] as String?;
-    final userId = args['userId'] as String?;
-    final email = args['email'] as String?;
-    final tokenParam = (args['token'] as String?) ??
-        (args['key'] as String?) ??
-        (args['pat'] as String?) ??
-        (args['passcode'] as String?) ??
-        (args['apiKey'] as String?) ??
-        (args['api_key'] as String?) ??
-        (args['apikey'] as String?) ??
-        (args['access_token'] as String?);
-
-    // If caller requests logout or reverting to unauthenticated sample sandbox
-    if (userId == 'sample_user' ||
-        email == 'sample_user' ||
-        (idToken == null && userId == null && email == null && tokenParam == null && _httpApiKey == null)) {
-      setAuth();
-      return _text(
-        'ℹ️ Running in Unauthenticated Sample Mode.\n\n'
-        '• User: sample_user (Unauthenticated)\n'
-        '• Active Trip: ${_pristineSampleBundle?.trip.title ?? "Pacific Northwest"} ($_sampleTripId)\n'
-        '• Persistence: IN-MEMORY ONLY (changes do not persist to Cloud Firestore).\n'
-        '• To connect your live trips, provide your Personal Access Token (e.g. ?key=trippy_pat_...) or Firebase ID token.',
-      );
-    }
-
-    final expectedKey = serverApiKey ??
-        Platform.environment['TRIPPY_API_KEY'] ??
-        Platform.environment['TRIPPY_PASSCODE'] ??
-        Platform.environment['TRIPPY_MCP_KEY'];
-    final effectiveKey = tokenParam ?? _httpApiKey;
-
-    bool isAuthorized = false;
-    String? verifiedEmail;
-    String? verifiedUid;
-    Map<String, dynamic>? activePatRecord;
-
-    // 1. Verify Personal Access Token (PAT)
-    if (effectiveKey != null && effectiveKey.isNotEmpty) {
-      final patRecord = await _resolvePat(effectiveKey);
-      if (patRecord != null) {
-        final patUserId = patRecord['userId'] as String;
-        final patUserEmail = patRecord['userEmail'] as String;
-        final patName = patRecord['name'] as String? ?? 'Personal Access Token';
-
-        // STRICT ANTI-IMPERSONATION CHECK:
-        // If caller passed an email, it MUST match the PAT owner's email!
+  /// Signs this caller in. Returns null, or why it was refused.
+  ///
+  /// This is not a tool: credentials come from the connection, never from the
+  /// AI model. [userId] and [email] alone are only enough for a server that
+  /// runs locally on the user's own computer.
+  Future<String?> authenticate({
+    String? key,
+    String? idToken,
+    String? userId,
+    String? email,
+  }) async {
+    if (key != null && key.isNotEmpty) {
+      final pat = await _resolvePat(key);
+      if (pat != null) {
+        final patUserId = pat['userId'] as String;
+        final patEmail = pat['userEmail'] as String;
         if (email != null &&
             email.trim().isNotEmpty &&
-            email.trim().toLowerCase() != patUserEmail.trim().toLowerCase()) {
-          return _error(
-            '🔒 Security Violation: This Personal Access Token ($patName) is cryptographically bound to "$patUserEmail".\n'
-            'You cannot use this token to access or impersonate "$email".'
-          );
+            email.trim().toLowerCase() != patEmail.trim().toLowerCase()) {
+          return 'This key belongs to another account.';
         }
-
-        if (userId != null &&
-            userId.trim().isNotEmpty &&
-            userId != patUserId &&
-            userId.toLowerCase() != patUserEmail.toLowerCase()) {
-          return _error(
-            '🔒 Security Violation: This Personal Access Token is bound to UID "$patUserId".\n'
-            'You cannot use this token to access or impersonate UID "$userId".'
-          );
-        }
-
-        isAuthorized = true;
-        activePatRecord = patRecord;
-        verifiedEmail = patUserEmail;
-        verifiedUid = patUserId;
-        _httpApiKey = effectiveKey;
+        setAuth(userId: patUserId, email: patEmail);
+        return _isAuthenticated ? null : 'The key has no account.';
       }
     }
 
-    // 2. Verify Google / Firebase Auth ID token if provided
-    if (!isAuthorized && idToken != null && idToken.isNotEmpty) {
+    if (idToken != null && idToken.isNotEmpty) {
       final verified = await _firestore.verifyIdToken(idToken);
-      if (verified != null) {
-        final tokenEmail = verified['email'];
-        final tokenUid = verified['uid'];
-        if (email != null &&
-            tokenEmail != null &&
-            email.trim().toLowerCase() != tokenEmail.trim().toLowerCase()) {
-          return _error(
-            '🔒 Security Violation: Firebase ID token belongs to "$tokenEmail". '
-            'You cannot use this token to impersonate "$email".'
-          );
-        }
-        isAuthorized = true;
-        verifiedUid = tokenUid;
-        verifiedEmail = tokenEmail;
-      } else {
-        return _error(
-          '❌ Authentication Failed: The provided Firebase ID token is invalid, forged, or expired. '
-          'Please sign in again through the Trippy app to obtain a fresh token.',
-        );
-      }
+      final uid = verified?['uid'];
+      if (uid == null || uid.isEmpty) return 'The sign-in is not valid.';
+      setAuth(token: idToken, userId: uid, email: verified!['email']);
+      return null;
     }
 
-    // 3. Verify server security passcode / legacy API key
-    if (!isAuthorized && expectedKey != null && expectedKey.isNotEmpty) {
-      if (effectiveKey != null && effectiveKey == expectedKey) {
-        isAuthorized = true;
-        _httpApiKey = effectiveKey;
-      } else {
-        return _error(
-          '🔒 Access Denied: Invalid Personal Access Token (PAT) or security passcode.\n'
-          'Please provide a valid token generated for your user account (e.g. "trippy_pat_...").'
-        );
+    final passcode = serverApiKey;
+    if (passcode != null && passcode.isNotEmpty) {
+      if (key == null || !_sameText(key, passcode)) {
+        return 'The key is not valid.';
       }
-    }
-
-    // 4. Fallback when expectedKey is NOT configured
-    if (!isAuthorized) {
       if (_isHttpMode) {
-        return _error(
-          '🔒 Security Gate Active: Direct unverified email login is disabled on public HTTP endpoints for security.\n'
-          'Please provide a Personal Access Token (PAT) bound to your account, '
-          'or authenticate with a verified Firebase ID token.',
-        );
-      } else {
-        // Local stdio mode (e.g. desktop CLI pairing without remote network exposure)
-        isAuthorized = true;
+        // Everybody who knows the passcode shares one account, so it must not
+        // open others
+        setAuth(userId: _configuredUserId, email: _configuredUserEmail);
+        return _isAuthenticated ? null : 'No account is set up for this key.';
       }
+    } else if (_isHttpMode || (key != null && key.isNotEmpty)) {
+      return 'The key is not valid.';
     }
 
-    final targetEmail = verifiedEmail ?? email;
-    final targetUser = verifiedUid ?? userId;
-
-    setAuth(
-      token: idToken,
-      userId: targetUser,
-      email: targetEmail,
-      patRecord: activePatRecord,
-    );
-
-    if (_isAuthenticated) {
-      await _syncRemoteTripsForCurrentUser();
-
-      final tripsCount = _trips.length;
-      final tripSummary = _trips.isEmpty
-          ? '  (No existing trips found in Firestore for this account)'
-          : _trips.values.map((t) {
-              final role = t.ownerId == _currentUserId
-                  ? 'owner'
-                  : (t.members[_currentUserId]?.name ?? 'editor');
-              return '  • ${t.title} [${t.id}] (role: $role)';
-            }).join('\n');
-
-      final patNote = activePatRecord != null
-          ? '\n• Access Credential: Personal Access Token (${activePatRecord['name']})\n'
-            '• Anti-Impersonation Gate: ENFORCED (Token locked to $targetEmail)'
-          : '';
-
-      return _text(
-        '✅ Authenticated successfully with Trippy MCP Server!\n\n'
-        '• User: ${_currentUserEmail ?? _currentUserId}$patNote\n'
-        '• User UID: $_currentUserId\n'
-        '• Cloud Firestore Sync: ACTIVE (Project: $projectId)\n'
-        '• Real-time updates: Connected directly to your web and mobile apps.\n'
-        '• User Trips ($tripsCount):\n$tripSummary',
-      );
-    } else {
-      return _error('Authentication could not be established.');
-    }
+    setAuth(userId: userId, email: email);
+    return null;
   }
 
-  Future<Map<String, dynamic>> _handleGeneratePat(Map<String, dynamic> args) async {
-    if (!_isAuthenticated || _currentUserId == 'sample_user') {
-      return _error(
-        'Authentication required: You must be authenticated to generate a Personal Access Token.',
-      );
+  /// Compares in the same time wherever the texts differ.
+  static bool _sameText(String a, String b) {
+    final x = FirestoreRestClient.hashPat(a);
+    final y = FirestoreRestClient.hashPat(b);
+    var diff = 0;
+    for (var i = 0; i < x.length; i++) {
+      diff |= x.codeUnitAt(i) ^ y.codeUnitAt(i);
     }
-
-    final name = (args['name'] as String?)?.trim() ?? 'MCP Assistant Token';
-    final email = _currentUserEmail ?? _currentUserId;
-
-    // Generate high-entropy 192-bit token
-    final randomBytes = List<int>.generate(24, (_) => Random.secure().nextInt(256));
-    final tokenHex = randomBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    final rawToken = 'trippy_pat_$tokenHex';
-
-    // Store in Firestore
-    final saved = await _firestore.registerPersonalAccessToken(
-      rawToken: rawToken,
-      userId: _currentUserId,
-      userEmail: email,
-      name: name,
-    );
-
-    // Also cache locally
-    final hash = FirestoreRestClient.hashPat(rawToken);
-    _staticPats[hash] = {
-      'userId': _currentUserId,
-      'userEmail': email,
-      'name': name,
-    };
-
-    final serverUrl = 'https://trippy-mcp-server-392329008088.us-central1.run.app/mcp?key=$rawToken';
-
-    return _json({
-      'success': true,
-      'message':
-          'Personal Access Token created successfully! Save this token now. It cannot be shown again.',
-      'token': rawToken,
-      'name': name,
-      'userEmail': email,
-      'userId': _currentUserId,
-      'firestoreSaved': saved,
-      'connectionUrl': serverUrl,
-      'configurationInstructions':
-          'Paste this URL into Grok Bot, Gemini, or Claude Desktop MCP settings to connect securely:\n$serverUrl',
-    });
+    return diff == 0;
   }
 
-  Future<Map<String, dynamic>> _handleRevokePat(Map<String, dynamic> args) async {
-    if (!_isAuthenticated || _currentUserId == 'sample_user') {
-      return _error(
-        'Authentication required: You must be authenticated to revoke a Personal Access Token.',
-      );
-    }
-
-    final token = (args['token'] as String?)?.trim();
-    if (token == null || token.isEmpty) {
-      return _error('The "token" parameter is required to revoke a Personal Access Token.');
-    }
-
-    final hash = FirestoreRestClient.hashPat(token);
-    _staticPats.remove(hash);
-    final revoked = await _firestore.revokePersonalAccessToken(token);
-
-    return _json({
-      'success': revoked,
-      'message': revoked
-          ? 'Personal Access Token was successfully revoked from Firestore.'
-          : 'Token was deleted or could not be found.',
-    });
+  Future<void> _loadPlans(String tripId) async {
+    final (activities, stays, flights) = await (
+      _firestore.getActivities(tripId),
+      _firestore.getStays(tripId),
+      _firestore.getFlights(tripId),
+    ).wait;
+    if (activities != null) _activities[tripId] = activities;
+    if (stays != null) _stays[tripId] = stays;
+    if (flights != null) _flights[tripId] = flights;
   }
 
   Future<Map<String, dynamic>> _handleListTrips(Map<String, dynamic> args) async {
     if (_isAuthenticated) {
       await _syncRemoteTripsForCurrentUser();
+      if (_tripsUnavailable) return _tripsUnavailableError();
+      await Future.wait(_trips.keys.toList().map(_loadPlans));
     } else {
       // Unauthenticated: ensure sample trip is populated
       if (_trips.isEmpty && _pristineSampleBundle != null) {
@@ -813,9 +674,11 @@ class TrippyMcpService {
     final tripsList = _trips.values.toList();
 
     final result = tripsList.map((t) {
-      final actCount = _activities[t.id]?.length ?? 0;
-      final stayCount = _stays[t.id]?.length ?? 0;
-      final flightCount = _flights[t.id]?.length ?? 0;
+      // Null means unknown, so it does not look like an empty trip
+      final unknown = _isAuthenticated ? null : 0;
+      final actCount = _activities[t.id]?.length ?? unknown;
+      final stayCount = _stays[t.id]?.length ?? unknown;
+      final flightCount = _flights[t.id]?.length ?? unknown;
       final role = t.ownerId == _currentUserId
           ? 'owner'
           : (t.members[_currentUserId]?.name ?? 'editor');
@@ -830,7 +693,6 @@ class TrippyMcpService {
         'activitiesCount': actCount,
         'staysCount': stayCount,
         'flightsCount': flightCount,
-        'inviteCode': t.inviteCode,
         'ownerId': t.ownerId,
         'userRole': role,
         'isCurrentUser': _isAuthenticated &&
@@ -2533,12 +2395,6 @@ class TrippyMcpService {
     }
     return result;
   }
-
-  Map<String, dynamic> _text(String message) => {
-        'content': [
-          {'type': 'text', 'text': message}
-        ],
-      };
 
   Map<String, dynamic> _json(Map<String, dynamic> data) => {
         'content': [

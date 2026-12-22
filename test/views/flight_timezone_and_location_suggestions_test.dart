@@ -7,6 +7,8 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/flights/flights_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Flight Timezone, Duration Visual, and Location Coverage Tests', () {
@@ -79,11 +81,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('10h 40m'), findsOneWidget);
-      expect(find.text('27h 40m'), findsNothing);
+      expect(find.textContaining('10h 40m'), findsOneWidget);
+      expect(find.textContaining('27h 40m'), findsNothing);
     });
 
-    testWidgets('2) Flight edit dialog displays visual duration graphic between editable departure & arrival fields',
+    testWidgets('2) Flight edit dialog displays the duration between editable departure & arrival fields',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -93,6 +95,7 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([])),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
@@ -106,17 +109,23 @@ void main() {
       await tester.pumpAndSettle();
 
       // Editable departure and arrival fields exist
-      expect(find.text('Departure'), findsOneWidget);
-      expect(find.text('Arrival'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, 'Nov 1 11:25 AM'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, 'Nov 2 3:05 PM'), findsOneWidget);
+      for (final (key, value) in [
+        ('flight_departs_date', 'Nov 1'),
+        ('flight_departs_time', '11:25'),
+        ('flight_arrives_date', 'Nov 2'),
+        ('flight_arrives_time', '3:05'),
+      ]) {
+        expect(
+            find.descendant(
+                of: keyed(key), matching: find.textContaining(value)),
+            findsOneWidget);
+      }
 
-      // Visual duration graphic between them displays 10h 40m with flight icon
-      expect(find.text('10h 40m'), findsOneWidget);
-      expect(find.byIcon(Icons.flight), findsWidgets);
+      // The duration is between them
+      expect(find.textContaining('10h 40m'), findsOneWidget);
     });
 
-    testWidgets('3) Flight edit dialog removes duplicate checkbox panel, keeps Linked Airport Ground Transfers, and filters Link Transfer to transport only',
+    testWidgets('3) Flight edit dialog links a transfer, of transport activities only',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -146,6 +155,7 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([transportAct, museumAct])),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
@@ -158,17 +168,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The duplicate checkbox panel at the bottom must NOT be shown when editing
-      expect(find.widgetWithText(CheckboxListTile, 'Transfer: Hotel to SEA Airport'), findsNothing);
-
-      // "Linked Airport Ground Transfers" section is present with "Link Transfer" button
-      expect(find.textContaining('Linked Airport Ground Transfers'), findsOneWidget);
-      final linkBtn = find.text('Link Transfer');
-      expect(linkBtn, findsOneWidget);
-
-      // Tap Link Transfer button
-      await tester.tap(linkBtn);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'link_transfer');
 
       // In the Link Transfer dialog:
       // Only the transport activity should be selectable, NOT the museum attraction
@@ -238,11 +238,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Suggestions panel suggests adding missing location 'Kamakura'
-      expect(find.text('Add missing location: Kamakura'), findsOneWidget);
-      expect(find.text('+ Add "Kamakura"'), findsOneWidget);
+      expect(find.text('Add Kamakura to the day\'s places'), findsOneWidget);
 
-      // Tap + Add "Kamakura" button
-      await tester.tap(find.text('+ Add "Kamakura"'));
+      await tester.tap(find.descendant(
+          of: keyed('suggestion_place_Kamakura'), matching: find.text('Add')));
       await tester.pumpAndSettle();
 
       // Verify that Kamakura was added to Day 1 locations in repository

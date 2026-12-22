@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/date_formatters.dart';
 
+import '../../../core/utils/date_formatters.dart';
+import '../../ui/ui.dart';
+
+/// The places of a day, with suggestions from the plans of that day.
 class ManageDayLocationsDialog extends StatefulWidget {
-  final int dayNumber;
   final DateTime date;
   final List<String> currentLocations;
-  final String defaultCountry;
+  final List<String> suggestions;
   final ValueChanged<List<String>> onSave;
 
   const ManageDayLocationsDialog({
     super.key,
-    required this.dayNumber,
     required this.date,
     required this.currentLocations,
-    required this.defaultCountry,
+    this.suggestions = const [],
     required this.onSave,
   });
 
@@ -24,240 +24,104 @@ class ManageDayLocationsDialog extends StatefulWidget {
 }
 
 class _ManageDayLocationsDialogState extends State<ManageDayLocationsDialog> {
-  late List<String> _locations;
-  final _textController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _locations = List<String>.from(widget.currentLocations);
-  }
+  late final List<String> _places = [...widget.currentLocations];
+  final _field = TextEditingController();
 
   @override
   void dispose() {
-    _textController.dispose();
+    _field.dispose();
     super.dispose();
   }
 
-  void _addLocation() {
-    final text = _textController.text.trim();
-    if (text.isEmpty) return;
-    if (!_locations.any((l) => l.toLowerCase() == text.toLowerCase())) {
-      setState(() {
-        _locations.add(text);
-        _textController.clear();
-      });
-    }
-  }
+  bool _has(String place) =>
+      _places.any((p) => p.toLowerCase() == place.toLowerCase());
 
-  void _removeLocation(int index) {
+  void _add(String text) {
+    final place = text.trim();
     setState(() {
-      _locations.removeAt(index);
-    });
-  }
-
-  void _resetToDefault() {
-    setState(() {
-      _locations = [widget.defaultCountry];
+      if (place.isNotEmpty && !_has(place)) _places.add(place);
+      _field.clear();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 40,
-        vertical: 24,
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: isMobile ? double.infinity : 440,
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(isMobile ? 16 : 22.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.place_rounded,
-                            color: AppColors.primary,
-                            size: 20,
-                          ),
+    final c = context.tide;
+    final suggestions = [
+      for (final place in widget.suggestions)
+        if (!_has(place)) place,
+    ];
+    return AlertDialog(
+      title: Text('Places on ${DateFormatters.dayHeader.format(widget.date)}'),
+      scrollable: true,
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_places.isEmpty)
+              Text('No places yet',
+                  style: TideText.body.copyWith(color: c.inkMuted))
+            else
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final (index, place) in _places.indexed)
+                  TideChip(
+                    place,
+                    key: ValueKey('day_place_$index'),
+                    icon: Icons.close_rounded,
+                    tooltip: 'Remove $place',
+                    selected: true,
+                    onTap: () => setState(() => _places.removeAt(index)),
+                  ),
+              ]),
+            const SizedBox(height: TideSpace.s4),
+            ValueListenableBuilder(
+              valueListenable: _field,
+              builder: (context, value, _) => TextField(
+                key: const ValueKey('day_place_field'),
+                controller: _field,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: 'Add a place',
+                  hintText: 'City or town',
+                  suffixIcon: value.text.trim().isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.add_rounded),
+                          tooltip: 'Add ${value.text.trim()}',
+                          onPressed: () => _add(_field.text),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Day ${widget.dayNumber} Locations',
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                DateFormatters.dayHeader.format(widget.date),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Default Inferred Location Note
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.grey.shade200),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.flight_land_rounded,
-                        size: 16, color: AppColors.textSecondary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Default Country: ${widget.defaultCountry}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                      ),
-                      onPressed: _resetToDefault,
-                      child: const Text('Use Default',
-                          style: TextStyle(fontSize: 11)),
-                    ),
-                  ],
-                ),
+                onSubmitted: _add,
               ),
-              const SizedBox(height: 16),
-
-              // Active Location Chips
-              const Text(
-                'Locations for this day:',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              if (_locations.isEmpty)
-                Text(
-                  'No locations specified. Default (${widget.defaultCountry}) will be used.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade500,
-                    fontStyle: FontStyle.italic,
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: List.generate(_locations.length, (index) {
-                    final loc = _locations[index];
-                    return Chip(
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      avatar: const Icon(Icons.location_on_outlined, size: 14),
-                      label: Text(loc, style: const TextStyle(fontSize: 12)),
-                      deleteIcon: const Icon(Icons.cancel, size: 16),
-                      onDeleted: () => _removeLocation(index),
-                      backgroundColor: AppColors.primaryContainer.withValues(alpha: 0.5),
-                    );
-                  }),
-                ),
-              const SizedBox(height: 16),
-
-              // Add Location Input
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _textController,
-                      onSubmitted: (_) => _addLocation(),
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. Tokyo, Roppongi, Kyoto...',
-                        hintStyle: TextStyle(fontSize: 13),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _addLocation,
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Add'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-
-              // Footer Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      widget.onSave(_locations);
-                      Navigator.pop(context);
-                    },
-                    child: Text(isMobile ? 'Save' : 'Save Locations'),
-                  ),
-                ],
-              ),
+            ),
+            if (suggestions.isNotEmpty) ...[
+              const GroupTitle('From your plans'),
+              const SizedBox(height: TideSpace.s1),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final place in suggestions)
+                  TideChip(place,
+                      icon: Icons.add_rounded, onTap: () => _add(place)),
+              ]),
             ],
-          ),
+          ],
         ),
       ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            // What was typed but not added is meant as well.
+            _add(_field.text);
+            widget.onSave(_places);
+            Navigator.pop(context);
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

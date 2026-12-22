@@ -61,6 +61,19 @@ class TripOfflineStatus {
   }
 }
 
+/// A file of a trip and whether this device has it
+class OfflineFile {
+  static const tripPhoto = 'Trip photo';
+
+  final String attachment;
+
+  /// What it belongs to
+  final String source;
+  final bool isSaved;
+
+  const OfflineFile(this.attachment, this.source, {this.isSaved = false});
+}
+
 class _TripOfflineBundle {
   final Trip trip;
   final List<Stay> stays;
@@ -206,6 +219,31 @@ class OfflineSyncService {
     return status;
   }
 
+  /// Reads the whole trip, which keeps its plans and notes on this device, and
+  /// returns its files. They are saved one by one with [saveFile].
+  Future<List<OfflineFile>> prepareTrip(String tripId) async {
+    final trip = await repo.getTripById(tripId);
+    if (trip == null) throw Exception('Trip $tripId not found.');
+    final bundle = await _loadTripAndGroupBundle(trip);
+    await _loadPhotoAlbumLinks(trip);
+    final files = _collectFiles(bundle);
+    return [
+      for (final MapEntry(key: attachment, value: source) in files.entries)
+        OfflineFile(attachment, source,
+            isSaved: await _attachmentCache.isCached(attachment)),
+    ];
+  }
+
+  /// Whether it worked
+  Future<bool> saveFile(OfflineFile file) async {
+    try {
+      return await _attachmentCache.downloadAndCache(file.attachment) != null;
+    } catch (e) {
+      debugPrint('A file was not saved for offline: $e');
+      return false;
+    }
+  }
+
   /// Reads the links of photo albums so they are there offline. The photos stay
   /// online: they would crowd out the travel documents.
   Future<void> _loadPhotoAlbumLinks(Trip trip) async {
@@ -320,35 +358,36 @@ class OfflineSyncService {
     );
   }
 
-  /// Extract all unique attachment URLs / paths from a trip, its subcollections,
-  /// opted-in Group Items, and accessible personal/shared detail overlays.
-  List<String> _collectAttachments(_TripOfflineBundle bundle) {
-    final set = <String>{};
-    for (final att in bundle.trip.attachments) {
-      if (att.trim().isNotEmpty) set.add(att.trim());
+  /// Every file of the trip once, its photo, those of its plans and of the
+  /// details of others this user may see, with what it belongs to.
+  Map<String, String> _collectFiles(_TripOfflineBundle bundle) {
+    final files = <String, String>{};
+    void add(List<String> attachments, String source) {
+      for (final attachment in attachments) {
+        final file = attachment.trim();
+        if (file.isNotEmpty) files.putIfAbsent(file, () => source);
+      }
+    }
+
+    add(bundle.trip.attachments, bundle.trip.title);
+    for (final flight in bundle.flights) {
+      add(flight.attachments, '${flight.airline} ${flight.flightNumber}'.trim());
     }
     for (final stay in bundle.stays) {
-      for (final att in stay.attachments) {
-        if (att.trim().isNotEmpty) set.add(att.trim());
-      }
+      add(stay.attachments, stay.name);
     }
-    for (final flight in bundle.flights) {
-      for (final att in flight.attachments) {
-        if (att.trim().isNotEmpty) set.add(att.trim());
-      }
-    }
-    for (final act in bundle.activities) {
-      for (final att in act.attachments) {
-        if (att.trim().isNotEmpty) set.add(att.trim());
-      }
+    for (final activity in bundle.activities) {
+      add(activity.attachments, activity.title);
     }
     for (final details in bundle.accessiblePartyDetails) {
-      for (final att in details.attachments) {
-        if (att.trim().isNotEmpty) set.add(att.trim());
-      }
+      add(details.attachments, details.partyDisplayName);
     }
-    return set.toList();
+    add([bundle.trip.coverImageUrl ?? ''], OfflineFile.tripPhoto);
+    return files;
   }
+
+  List<String> _collectAttachments(_TripOfflineBundle bundle) =>
+      _collectFiles(bundle).keys.toList();
 }
 
 // -----------------------------------------------------------------------------

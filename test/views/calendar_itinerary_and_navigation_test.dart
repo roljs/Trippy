@@ -12,6 +12,9 @@ import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/logistics/widgets/calendar_itinerary_view.dart';
 import 'package:trippy/views/logistics/widgets/day_column_widget.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
+import 'package:trippy/views/common/add_activity_sheet.dart';
 
 void main() {
   group('Day Planner Flight Visual, Navigation, Auto-sync & Calendar View Tests', () {
@@ -19,7 +22,7 @@ void main() {
     late MockTripRepository repo;
 
     setUp(() async {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
 
@@ -69,14 +72,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // On Day 1, there is flight Delta Air Lines DL0167
-      expect(find.text('Delta Air Lines DL0167'), findsOneWidget);
+      expect(find.textContaining('DL0167'), findsWidgets);
       // Verify origin and departure time
       expect(find.textContaining('SEA'), findsWidgets);
       expect(find.textContaining('HND'), findsWidgets);
       // Verify visual duration timeline and non-stop moniker
-      expect(find.text('10h 40m'), findsOneWidget);
-      expect(find.text('Non-stop'), findsOneWidget);
-      expect(find.byIcon(Icons.flight), findsWidgets);
+      expect(find.textContaining('10h 40m'), findsWidgets);
     });
 
     testWidgets('2) Bi-directional navigation: Plan Day button in Full View switches to Day Planner and Itinerary button in Day Planner switches to Full View', (tester) async {
@@ -90,20 +91,14 @@ void main() {
       // Starts on Day Planner tab (index 0)
       expect(find.byType(DayPlannerView), findsOneWidget);
 
-      // Find the "Itinerary" navigation button in the Day Planner day header
-      final itineraryButton = find.text('Itinerary').first;
-      await tester.ensureVisible(itineraryButton);
-      await tester.tap(itineraryButton);
+      await tapKey(tester, 'nav_itinerary');
       await tester.pumpAndSettle();
 
       // Should now be on Itinerary tab (index 1) in Full View
       expect(find.byType(LogisticsView), findsOneWidget);
       expect(find.byType(DayColumnWidget), findsWidgets);
 
-      // Find the "Plan Day" button in Day 1's header
-      final planDayButton = find.text('Plan Day').first;
-      await tester.ensureVisible(planDayButton);
-      await tester.tap(planDayButton);
+      await tapKey(tester, 'board_open_day_2037-11-01');
       await tester.pumpAndSettle();
 
       // Should switch back to Day Planner for Day 1
@@ -127,18 +122,22 @@ void main() {
       // Verify "Sync linked Check-in & Check-out activities" section is REMOVED
       expect(find.text('Sync linked Check-in & Check-out activities'), findsNothing);
 
-      // Verify Delete Activity icon button is available alongside unlink
-      expect(find.byIcon(Icons.delete_outline), findsWidgets);
-      expect(find.byIcon(Icons.link_off_rounded), findsWidgets);
-
-      // Tap Delete icon on one of the linked activities to test dialog confirmation
-      final deleteBtn = find.byIcon(Icons.delete_outline).first;
-      await tester.ensureVisible(deleteBtn);
-      await tester.tap(deleteBtn);
+      // A linked activity can be opened, deleted there, or unlinked here
+      final linked = thaiBundle.activities
+          .firstWhere((a) => stay.linkedActivityIds.contains(a.id));
+      expect(keyed('unlink_activity_${linked.id}'), findsOneWidget);
+      await tester.ensureVisible(find.text(linked.title));
+      await tester.tap(find.text(linked.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddActivitySheet), findsOneWidget);
+      await tester.ensureVisible(keyed('delete_item').last);
+      await tester.pumpAndSettle();
+      await tester.tap(keyed('delete_item').last);
+      await tester.pumpAndSettle();
       await tester.pumpAndSettle();
 
       // Confirmation dialog should appear
-      expect(find.text('Delete Activity'), findsOneWidget);
+      expect(find.text('Delete ${linked.title}?'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -159,16 +158,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify Delete Transfer icon button is available
-      expect(find.byIcon(Icons.delete_outline), findsWidgets);
-
-      final deleteBtn = find.byIcon(Icons.delete_outline).first;
-      await tester.ensureVisible(deleteBtn);
-      await tester.tap(deleteBtn);
+      final linked = thaiBundle.activities
+          .firstWhere((a) => flight.linkedActivityIds.contains(a.id));
+      expect(keyed('unlink_activity_${linked.id}'), findsOneWidget);
+      await tester.ensureVisible(find.text(linked.title));
+      await tester.tap(find.text(linked.title));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(keyed('delete_item').last);
+      await tester.pumpAndSettle();
+      await tester.tap(keyed('delete_item').last);
+      await tester.pumpAndSettle();
       await tester.pumpAndSettle();
 
       // Confirmation dialog should appear
-      expect(find.text('Delete Transfer'), findsOneWidget);
+      expect(find.text('Delete ${linked.title}?'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -205,41 +208,33 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify month header and weekday abbreviations
-      expect(find.textContaining('2026'), findsWidgets);
-      expect(find.text('SUN'), findsWidgets);
-      expect(find.text('MON'), findsWidgets);
+      expect(find.textContaining('2037'), findsWidgets);
+      expect(find.text('Sun'), findsWidgets);
+      expect(find.text('Mon'), findsWidgets);
 
-      // Verify Day 1 info: location tags and activity count (aligned to bottom)
-      expect(find.text('Day 1'), findsOneWidget);
-      expect(find.byIcon(Icons.event_note_rounded), findsWidgets);
+      // A day has the city of the night, its plans and its flights
+      expect(keyed('calendar_night_2037-11-02'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: keyed('calendar_night_2037-11-02'),
+              matching: find.text('Tokyo')),
+          findsOneWidget);
+      expect(find.textContaining(' plans'), findsWidgets);
+      expect(keyed('calendar_flight_icon_2037-11-01'), findsOneWidget);
 
-      // Verify stay overlays are removed (hotel and flight names no longer appear as text overlay banners)
-      expect(find.textContaining('APA Hotel Asakusa'), findsNothing);
-
-      // Verify clickable flight icons exist for DL0167
-      final flightIconButtons = find.widgetWithText(InkWell, 'DL0167');
-      expect(flightIconButtons, findsWidgets);
-
-      // Tap on flight icon
-      await tester.tap(flightIconButtons.first);
-      await tester.pumpAndSettle();
-      expect(tappedFlight, isNotNull);
-      expect(tappedFlight!.flightNumber, 'DL0167');
-
-      // Verify stay icon exists in bottom right corner (e.g. hotel icon on days with stay)
-      final stayIcons = find.byIcon(Icons.hotel_rounded);
-      expect(stayIcons, findsWidgets);
-
-      // Tap on stay icon to show stay details
-      await tester.tap(stayIcons.first);
-      await tester.pumpAndSettle();
-      expect(tappedStay, isNotNull);
+      // The stays and flights of the month open from the list below it
+      final flight =
+          thaiBundle.flights.firstWhere((f) => f.flightNumber == 'DL0167');
+      await tapKey(tester, 'calendar_flight_${flight.id}');
+      expect(tappedFlight, flight);
+      final stay = thaiBundle.stays
+          .firstWhere((s) => s.name.startsWith('APA Hotel Asakusa'));
+      await tapKey(tester, 'calendar_stay_${stay.id}');
+      expect(tappedStay, stay);
 
       // Tap on day square to navigate to Full view
       final day1 = thaiBundle.trip.daysList.first;
-      final day1Square = find.text('Day 1');
-      await tester.tap(day1Square);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'calendar_day_2037-11-01');
       expect(tappedDate, equals(day1));
     });
   });

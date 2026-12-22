@@ -4,11 +4,11 @@ import 'package:trippy/core/utils/trip_map_helper.dart';
 import 'package:trippy/models/models.dart';
 
 void main() {
-  group('TripMapHelper Tests with Thailandia 2026 Trip', () {
+  group('TripMapHelper Tests with the sample Asia trip', () {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -66,7 +66,7 @@ void main() {
           .map((l) => l.moniker)
           .toList();
 
-      // Flights in Thailandia trip include DL0167, VN0385, PG0906, SQ0709, SQ0606, DL0198
+      // Flights in the sample trip include DL0167, VN0385, PG0906, SQ0709, SQ0606, DL0198
       expect(flightMonikers.any((m) => m.contains('DL') || m.contains('167')), isTrue);
       expect(flightMonikers.any((m) => m.contains('VN') || m.contains('PG') || m.contains('SQ')), isTrue);
     });

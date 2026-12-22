@@ -97,16 +97,73 @@ final itineraryViewModeProvider =
     NotifierProvider<ItineraryViewModeNotifier, ItineraryViewMode>(
         ItineraryViewModeNotifier.new);
 
-// Navigation Tab Index: 0 = Day Planner, 1 = Itinerary, 2 = Flights, 3 = Stays, 4 = Activities, 5 = Trips
-class NavTabIndexNotifier extends Notifier<int> {
-  @override
-  int build() => 0;
+/// The main places of the app.
+enum Destination { day, itinerary, plans, trips }
 
-  void setTab(int index) => state = index;
+/// The lists of [Destination.plans].
+enum PlansSection { flights, stays, activities }
+
+class NavigationNotifier extends Notifier<Destination> {
+  @override
+  Destination build() => Destination.day;
+
+  void open(Destination destination) => state = destination;
+
+  /// Opens the day that was open last if [date] is null.
+  void openDay([DateTime? date]) {
+    if (date != null) ref.read(focusedTripDateProvider.notifier).setDate(date);
+    state = Destination.day;
+  }
+
+  void openItinerary() => state = Destination.itinerary;
+
+  /// Opens the section that was open last if [section] is null.
+  void openPlans([PlansSection? section]) {
+    if (section != null) ref.read(plansSectionProvider.notifier).open(section);
+    state = Destination.plans;
+  }
+
+  void openTrips() => state = Destination.trips;
 }
 
-final navTabIndexProvider =
-    NotifierProvider<NavTabIndexNotifier, int>(NavTabIndexNotifier.new);
+final navigationProvider =
+    NotifierProvider<NavigationNotifier, Destination>(NavigationNotifier.new);
+
+class PlansSectionNotifier extends Notifier<PlansSection> {
+  @override
+  PlansSection build() => PlansSection.flights;
+
+  void open(PlansSection section) => state = section;
+}
+
+final plansSectionProvider =
+    NotifierProvider<PlansSectionNotifier, PlansSection>(
+        PlansSectionNotifier.new);
+
+/// The lists of [Destination.trips].
+enum TripsSection { mine, groups }
+
+class TripsSectionNotifier extends Notifier<TripsSection> {
+  @override
+  TripsSection build() => TripsSection.mine;
+
+  void open(TripsSection section) => state = section;
+}
+
+final tripsSectionProvider =
+    NotifierProvider<TripsSectionNotifier, TripsSection>(
+        TripsSectionNotifier.new);
+
+/// The date that is open in [Destination.day].
+class OpenDayNotifier extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void show(DateTime? day) => state = day;
+}
+
+final openDayProvider =
+    NotifierProvider<OpenDayNotifier, DateTime?>(OpenDayNotifier.new);
 
 // Focused Trip Date for cross-view navigation (Day Planner <-> Itinerary <-> Calendar)
 class FocusedTripDateNotifier extends Notifier<DateTime?> {

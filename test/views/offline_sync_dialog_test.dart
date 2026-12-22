@@ -26,6 +26,15 @@ void main() {
   group('OfflineSyncDialog Widget Tests', () {
     late Trip testTrip;
 
+    /// Reading the trip does not finish on the test clock
+    Future<void> finish(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
     setUp(() async {
       AttachmentStorage.testOverride = AttachmentStorageMemory();
       await AttachmentCacheService().cacheBytesDirectly(
@@ -34,7 +43,7 @@ void main() {
       );
 
       testTrip = Trip(
-        id: 'trip_japan_2026',
+        id: 'trip_offline',
         title: 'Japan Cherry Blossom 2026',
         destination: 'Tokyo, Kyoto, Osaka',
         startDate: DateTime(2026, 4, 1),
@@ -48,11 +57,13 @@ void main() {
       );
     });
 
-    testWidgets('Renders offline dialog with trip details and sync button', (tester) async {
+    testWidgets('Saves the plans and files, and removes the files again', (tester) async {
+      final repo = MockTripRepository();
+      await repo.createTrip(testTrip);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            tripRepositoryProvider.overrideWithValue(MockTripRepository()),
+            tripRepositoryProvider.overrideWithValue(repo),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -72,25 +83,26 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      // Verify dialog elements
-      expect(find.text('Offline Travel Mode'), findsOneWidget);
-      expect(find.text('Japan Cherry Blossom 2026'), findsOneWidget);
-      expect(find.text('Stays & Lodgings'), findsOneWidget);
-      expect(find.text('Flights & Transportation'), findsOneWidget);
-      expect(find.text('Daily Activities'), findsOneWidget);
-      expect(find.text('Files & Attachments'), findsOneWidget);
-      expect(find.byType(FilledButton), findsOneWidget);
+      // It starts by itself, and the only file is there already
+      await finish(tester);
+      expect(find.text('Save for offline'), findsOneWidget);
+      expect(find.text('Everything is saved'), findsOneWidget);
+      expect(find.text('Plans, notes and files open without a connection.'),
+          findsOneWidget);
+      expect(find.text('japan_pass.pdf'), findsOneWidget);
 
-      // Tap sync button
-      await tester.tap(find.byType(FilledButton));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      // Verify completion
-      expect(find.text('Ready for Offline Travel'), findsOneWidget);
+      // The files can be removed again
+      await tester.tap(find.byKey(const ValueKey('offline_remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove files').last);
+      await finish(tester);
+      expect(
+          await AttachmentCacheService()
+              .isCached('https://example.com/japan_pass.pdf'),
+          isFalse);
     });
 
-    testWidgets('Shows Group Shared Items breakdown for group-linked trip', (tester) async {
+    testWidgets('Files of the group are saved too', (tester) async {
       final repo = MockTripRepository();
       final now = DateTime(2026, 4, 1);
       final baseTrip = Trip(
@@ -130,6 +142,7 @@ void main() {
         title: 'Group Ramen Tour',
         date: DateTime(2026, 4, 2),
         startTime: '18:00',
+        attachments: const ['Group voucher|https://example.com/group.pdf'],
       );
       await repo.addActivity(groupAct);
       await repo.upgradeActivityToGroup(
@@ -162,8 +175,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('Group Shared Items'), findsOneWidget);
-      expect(find.text('1 active group items included'), findsOneWidget);
+      await finish(tester);
+      expect(find.text('Group voucher'), findsOneWidget);
     });
   });
 }

@@ -34,8 +34,10 @@ void main() {
             canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
-            home: StaysView(
-              onStayTap: (s) => editTapped = true,
+            home: Scaffold(
+              body: StaysView(
+                onStayTap: (s) => editTapped = true,
+              ),
             ),
           ),
         ),
@@ -45,7 +47,6 @@ void main() {
 
       // Card is displayed
       expect(find.text('Grand Hyatt Tokyo'), findsOneWidget);
-      expect(find.text('Add Stay'), findsOneWidget); // FAB exists
 
       // Find the 3-dots menu button on the card
       final moreButtons = find.byIcon(Icons.more_vert);
@@ -56,11 +57,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify menu options
-      expect(find.text('Edit Stay'), findsOneWidget);
-      expect(find.text('Delete Stay'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
 
       // Tap Edit Stay
-      await tester.tap(find.text('Edit Stay'));
+      await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       expect(editTapped, isTrue);
     });
@@ -80,8 +81,10 @@ void main() {
             canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
-            home: AttractionsView(
-              onActivityTap: (a) => editTapped = true,
+            home: Scaffold(
+              body: AttractionsView(
+                onActivityTap: (a) => editTapped = true,
+              ),
             ),
           ),
         ),
@@ -96,10 +99,10 @@ void main() {
       await tester.tap(moreButtons.first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Edit Activity'), findsOneWidget);
-      expect(find.text('Delete Activity'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
 
-      await tester.tap(find.text('Edit Activity'));
+      await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       expect(editTapped, isTrue);
     });

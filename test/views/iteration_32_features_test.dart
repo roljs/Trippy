@@ -10,6 +10,8 @@ import 'package:trippy/views/common/activity_directions_dialog.dart';
 import 'package:trippy/views/common/location_selection_dialog.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/day_planner/widgets/day_route_directions_dialog.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _TestFocusedTripDateNotifier extends FocusedTripDateNotifier {
   final DateTime _initial;
@@ -52,7 +54,7 @@ void main() {
     // Requirement 1: Adaptive Location Lines on Timeline Activity Cards
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 1: Activity cards with multiple locations show "Multiple Locations" when short, and individual locations when tall',
+        'Req 1: Activity cards with multiple locations list as many of the places as fit',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 1000);
       tester.view.devicePixelRatio = 1.0;
@@ -111,13 +113,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // For the short activity (cardHeight < 72), "Multiple Locations" is displayed
-      expect(find.text('Multiple Locations'), findsOneWidget);
-
-      // For the tall activity (cardHeight >= 72), individual locations are displayed
-      expect(find.text('Meiji Jingu'), findsOneWidget);
-      expect(find.text('Shinjuku Gyoen'), findsOneWidget);
-      expect(find.text('Tokyo Tower'), findsOneWidget);
+      // Three hours have room for all of them
+      final text = tester
+          .widgetList<Text>(find.descendant(
+              of: keyed('activity_card_act_tall_multi'),
+              matching: find.byType(Text)))
+          .map((t) => t.data)
+          .join('\n');
+      for (final place in ['Meiji Jingu', 'Shinjuku Gyoen', 'Tokyo Tower']) {
+        expect(text, contains(place));
+      }
     });
 
     // -------------------------------------------------------------------------
@@ -224,13 +229,13 @@ void main() {
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
 
       // Verify 4 tabs exist: Stays, Activities, Airports, Transport
-      expect(find.text('Stays (0)'), findsOneWidget);
-      expect(find.text('Activities (0)'), findsOneWidget);
-      expect(find.text('Airports (0)'), findsOneWidget);
-      expect(find.text('Transport (2)'), findsOneWidget);
+      expect(find.text('Stays'), findsOneWidget);
+      expect(find.text('Activities'), findsOneWidget);
+      expect(find.text('Airports'), findsOneWidget);
+      expect(find.text('Rides'), findsOneWidget);
 
       // Tap on the Transport tab
-      await tester.tap(find.text('Transport (2)'));
+      await tester.tap(find.text('Rides'));
       await tester.pumpAndSettle();
 
       // Verify both From and To rows exist with proper titles, subtitles, and keys
@@ -241,11 +246,11 @@ void main() {
 
       expect(find.byKey(fromRowKey), findsOneWidget);
       expect(find.text('Shinkansen Bullet Train (1/2 - From)'), findsOneWidget);
-      expect(find.text('Tokyo Station, Tokyo'), findsOneWidget);
+      expect(find.textContaining('Tokyo Station, Tokyo'), findsOneWidget);
 
       expect(find.byKey(toRowKey), findsOneWidget);
       expect(find.text('Shinkansen Bullet Train (2/2 - To)'), findsOneWidget);
-      expect(find.text('Kyoto Station, Kyoto'), findsOneWidget);
+      expect(find.textContaining('Kyoto Station, Kyoto'), findsOneWidget);
 
       // Select the "From" row
       await tester.tap(find.byKey(fromRowKey));
@@ -323,11 +328,7 @@ void main() {
       expect(find.text('Tokyo Metro Ginza Line (1/2)'), findsNothing);
 
       // Toggle transport stops switch
-      final transportToggle =
-          find.byKey(const ValueKey('day_route_show_transport_toggle'));
-      expect(transportToggle, findsOneWidget);
-      await tester.tap(transportToggle);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'day_route_show_transport_toggle');
 
       // Verify stops are present now:
       // 1. Wake up at Hotel Chinzanso
@@ -343,25 +344,15 @@ void main() {
 
       // Iteration #33: Avoid preselecting any locations from activities of type Transport.
       // Non-transport stops are preselected up to 10 stops.
-      final wakeUpCheckbox = tester.widget<Checkbox>(
-          find.byKey(const ValueKey('route_stop_checkbox_stop_wakeup')));
-      expect(wakeUpCheckbox.value, isTrue);
+      expect(routeStopChosen(tester, 'stop_wakeup'), isTrue);
 
-      final transportFromCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_trans_metro_0')));
-      expect(transportFromCheckbox.value, isFalse); // Transport NOT preselected!
+      expect(routeStopChosen(tester, 'stop_act_trans_metro_0'), isFalse); // Transport NOT preselected!
 
-      final transportToCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_trans_metro_1')));
-      expect(transportToCheckbox.value, isFalse); // Transport NOT preselected!
+      expect(routeStopChosen(tester, 'stop_act_trans_metro_1'), isFalse); // Transport NOT preselected!
 
-      final actCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_act_shopping')));
-      expect(actCheckbox.value, isTrue);
+      expect(routeStopChosen(tester, 'stop_act_act_shopping'), isTrue);
 
-      final sleepAtCheckbox = tester.widget<Checkbox>(
-          find.byKey(const ValueKey('route_stop_checkbox_stop_sleepat')));
-      expect(sleepAtCheckbox.value, isTrue);
+      expect(routeStopChosen(tester, 'stop_sleepat'), isTrue);
     });
 
     // -------------------------------------------------------------------------
@@ -425,7 +416,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Total locations = 1 (Wake up) + 2 (Transport) + 1 (Attraction) + 1 (Sleep at) = 5 locations
-      expect(find.byTooltip('Day Route Directions (5 locations)'),
+      expect(find.byTooltip('Directions for the day, 5 stops'),
           findsOneWidget);
     });
 
@@ -482,13 +473,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Iteration #33: Transport stops are hidden by default, turn on toggle to edit
-      final transportToggle =
-          find.byKey(const ValueKey('day_route_show_transport_toggle'));
-      expect(transportToggle, findsOneWidget);
-      await tester.tap(transportToggle);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'day_route_show_transport_toggle');
 
       // Edit "From" stop location (index 0)
+      await tapKey(tester, 'route_stop_stop_act_trans_bus_0');
       final fromTextField =
           find.widgetWithText(TextFormField, 'Old Bus Terminal');
       expect(fromTextField, findsOneWidget);

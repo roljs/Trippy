@@ -125,7 +125,6 @@ void main() {
       await tester.pumpAndSettle();
 
       // Oct 2 should display expanded Group Day badge, banner, and the Group Brunch
-      expect(find.byKey(const ValueKey('day_planner_group_day_badge')), findsOneWidget);
       expect(find.byKey(const ValueKey('day_planner_group_day_banner')), findsOneWidget);
       expect(find.text('Group Welcome Brunch'), findsOneWidget);
       expect(find.byKey(const ValueKey('day_planner_party_badge_act_welcome')), findsOneWidget);
@@ -137,7 +136,7 @@ void main() {
       container.read(focusedTripDateProvider.notifier).setDate(DateTime(2026, 10, 4));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('day_planner_group_day_badge')), findsNothing);
+      expect(find.byKey(const ValueKey('day_planner_group_day_banner')), findsNothing);
       expect(find.text('My Shibuya Walk'), findsOneWidget);
       expect(find.text('Maya Coffee Tasting'), findsOneWidget);
       expect(find.byKey(const ValueKey('day_planner_party_badge_act_maya')), findsOneWidget);

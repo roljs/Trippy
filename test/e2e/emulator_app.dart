@@ -1,6 +1,7 @@
 // Runs the real app, or its real Firestore repository, against LOCAL emulators.
 // It never uses the production Firebase options.
 //
+//   firebase emulators:start --only auth,firestore,storage --project demo-trippy
 //   flutter run -d web-server --web-port 5055 -t test/e2e/emulator_app.dart
 //
 //   http://localhost:5055/?user=alex   the app, signed in as a test user

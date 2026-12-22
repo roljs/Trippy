@@ -189,8 +189,7 @@ void main() {
         },
       },
     );
-    await service.executeTool(
-        'trippy_authenticate', {'apiKey': 'trippy_pat_test'});
+    await service.authenticate(key: 'trippy_pat_test');
     final created = await service.executeTool('trippy_create_trip', {
       'title': 'Lisbon',
       'destination': 'Lisbon',

@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
+import 'state/display_providers.dart';
+import 'state/guided_tour_providers.dart';
 import 'state/onboarding_providers.dart';
 import 'views/auth/auth_gate.dart';
+import 'views/onboarding/guided_tour.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -62,10 +65,13 @@ class _TrippyAppState extends ConsumerState<TrippyApp>
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(guidedTourProvider)) return const GuidedTourApp();
     return MaterialApp(
       title: 'Trippy',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ref.watch(themeModeProvider),
       // The address the app was opened with is read by
       // pendingGroupInviteCodeProvider; it is not a screen of its own.
       onGenerateInitialRoutes: (_) => [_home()],

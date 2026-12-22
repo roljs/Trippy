@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -15,6 +16,8 @@ import 'package:trippy/views/flights/flights_view.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/settings/settings_screen.dart';
 import 'package:trippy/views/stays/stays_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _FakeUser extends Fake implements User {
   @override
@@ -40,9 +43,9 @@ class _FakeAuthService extends Fake implements AuthService {
   Stream<User?> get authStateChanges => Stream.value(_user);
 }
 
-class _FakeNavTabIndexNotifier extends NavTabIndexNotifier {
+class _OnItinerary extends NavigationNotifier {
   @override
-  int build() => 1;
+  Destination build() => Destination.itinerary;
 }
 
 void main() {
@@ -80,7 +83,7 @@ void main() {
       );
     });
 
-    testWidgets('Req 1.1: LogisticsView header removes ITINERARY title and chevron arrows, right-aligns icons', (tester) async {
+    testWidgets('Req 1.1: LogisticsView bar has the day and the four views, without arrows', (tester) async {
       await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -113,14 +116,16 @@ void main() {
       expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
       expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
 
-      // Day picker dropdown is present (mobile shows "Day 1")
-      expect(find.text('Day 1'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: keyed('itinerary_day_list_button'),
+              matching: find.textContaining('Day 1')),
+          findsOneWidget);
 
-      // The 4 view mode icons are present
-      expect(find.byIcon(Icons.view_week_rounded), findsOneWidget); // Full View
-      expect(find.byIcon(Icons.table_rows_rounded), findsOneWidget); // Compact View
-      expect(find.byIcon(Icons.map_rounded), findsOneWidget); // Map View
-      expect(find.byIcon(Icons.calendar_month_rounded), findsOneWidget); // Calendar View
+      expect(keyed('itinerary_mode'), findsOneWidget);
+      for (final view in ['Full', 'Compact', 'Calendar', 'Map']) {
+        expect(find.text(view), findsOneWidget);
+      }
     });
 
     testWidgets('Req 1.2: AppNavScaffold top header consolidates Edit Details and Offline mode into 3-dots and removes Settings', (tester) async {
@@ -131,7 +136,7 @@ void main() {
         overrides: [
           tripRepositoryProvider.overrideWithValue(mockRepo),
           authServiceProvider.overrideWithValue(fakeAuth),
-          navTabIndexProvider.overrideWith(_FakeNavTabIndexNotifier.new),
+          navigationProvider.overrideWith(_OnItinerary.new),
           activeTripProvider.overrideWithValue(testTrip),
           activeTripStaysProvider.overrideWith((ref) => Stream.value([])),
           activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
@@ -161,11 +166,11 @@ void main() {
       await tester.tap(moreMenu);
       await tester.pumpAndSettle();
 
-      expect(find.text('Trip Details & Notes'), findsOneWidget);
-      expect(find.text('Offline Travel Mode'), findsOneWidget);
+      expect(find.text('Trip details & notes'), findsOneWidget);
+      expect(find.text('Save for offline'), findsOneWidget);
     });
 
-    testWidgets('Req 1.3 & Req 4: AttractionsView replaces Stay label with icon badge and removes Done checkboxes', (tester) async {
+    testWidgets('Req 1.3 & Req 4: AttractionsView shows the stay of an activity and has no Done checkboxes', (tester) async {
       final attractionActivity = Activity(
         id: 'act_stay_1',
         tripId: testTrip.id,
@@ -209,11 +214,11 @@ void main() {
       // Checkboxes for marking "Done" are removed
       expect(find.byType(Checkbox), findsNothing);
 
-      // Category icon container is present
-      expect(find.byIcon(Icons.account_balance_rounded), findsWidgets);
+      // The icon of its category
+      expect(find.byIcon(Icons.account_balance_outlined), findsWidgets);
 
-      // Stay icon-only badge is present
-      expect(find.byIcon(Icons.hotel_rounded), findsWidgets);
+      // The stay it is linked to
+      expect(find.text('Hotel Gracery Shinjuku'), findsOneWidget);
 
       // Activity title is rendered
       expect(find.text('Visit Rooftop Garden'), findsOneWidget);
@@ -255,105 +260,60 @@ void main() {
       await tester.tap(dashMenu);
       await tester.pumpAndSettle();
 
-      expect(find.text('Import Trip(s) from JSON'), findsOneWidget);
-      expect(find.text('Join a Trip'), findsOneWidget);
+      expect(find.text('Import trips'), findsOneWidget);
+      expect(find.text('Join with a code'), findsOneWidget);
       await tester.tapAt(const Offset(10, 10)); // Dismiss menu
       await tester.pumpAndSettle();
 
       // Verify Trip Card action buttons row exists
       expect(find.byKey(ValueKey('trip_card_actions_${testTrip.id}')), findsOneWidget);
-      expect(find.byKey(ValueKey('trip_edit_btn_${testTrip.id}')), findsOneWidget);
-      expect(find.byKey(ValueKey('trip_delete_btn_${testTrip.id}')), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('trip_card_actions_${testTrip.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Trip details & notes'), findsOneWidget);
+      expect(find.text('Delete trip'), findsOneWidget);
     });
 
-    testWidgets('Req 2 & Req 3: AddActivitySheet has 6 collapsible sections and Notes & Tips fullscreen toggle', (tester) async {
+    testWidgets('Req 2 & Req 3: the editor has tabs for notes and documents, and notes have room to write', (tester) async {
       tester.view.physicalSize = const Size(400, 1000);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final container = ProviderContainer(
-        overrides: [
-          tripRepositoryProvider.overrideWithValue(mockRepo),
-          activeTripProvider.overrideWithValue(testTrip),
-          activeTripStaysProvider.overrideWith((ref) => Stream.value([])),
-          activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
-          activeTripActivitiesProvider.overrideWith((ref) => Stream.value([])),
-        ],
-      );
-      addTearDown(container.dispose);
+      addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: Scaffold(
-              body: AddActivitySheet(),
-            ),
-          ),
+        ProviderScope(
+          overrides: [
+            tripRepositoryProvider.overrideWithValue(mockRepo),
+            activeTripProvider.overrideWithValue(testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
+            activeTripStaysProvider.overrideWith((ref) => Stream.value([])),
+            activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
+            activeTripActivitiesProvider.overrideWith((ref) => Stream.value([])),
+          ],
+          child: const MaterialApp(home: Scaffold(body: AddActivitySheet())),
         ),
       );
       await tester.pumpAndSettle();
 
-      // 1. Verify the section headers are present
-      expect(find.byKey(const ValueKey('section_header_category')), findsOneWidget);
-      expect(find.byKey(const ValueKey('section_header_date_time')), findsOneWidget);
-      expect(find.byKey(const ValueKey('section_header_locations')), findsOneWidget);
-      expect(find.byKey(const ValueKey('section_header_booking_status')), findsOneWidget);
+      expect(keyed('activity_category_dropdown_ActivityCategory.attraction'),
+          findsOneWidget);
+      expect(keyed('activity_start_time'), findsOneWidget);
+      expect(keyed('location_field_0'), findsOneWidget);
+      expect(keyed('sheet_tab_docs'), findsOneWidget);
 
-      // Scroll down to reveal the Notes and Tips section
-      final scrollView = find.byKey(const ValueKey('add_activity_sheet_scroll_view'));
-      await tester.drag(scrollView, const Offset(0, -500));
-      await tester.pumpAndSettle();
+      // What is needed only sometimes opens and closes
+      expect(keyed('activity_code_field'), findsNothing);
+      await tapKey(tester, 'section_header_booking_status');
+      expect(keyed('activity_code_field'), findsOneWidget);
+      await tapKey(tester, 'section_header_booking_status');
+      expect(keyed('activity_code_field'), findsNothing);
 
-      expect(find.byKey(const ValueKey('section_header_notes')), findsOneWidget);
-      // Links and attachments moved to the Docs & Links tab
-      expect(find.byKey(const ValueKey('sheet_tab_docs')), findsOneWidget);
-
-      // 2. Verify Req 2: Subtle toggle on top right of Notes and Tips section
-      final fullscreenToggle = find.byKey(const ValueKey('notes_fullscreen_toggle'));
-      expect(fullscreenToggle, findsOneWidget);
-
-      // Tap subtle toggle to expand to full screen
-      await tester.tap(fullscreenToggle);
-      await tester.pumpAndSettle();
-
-      // In fullscreen view, the full-screen text field and restore button appear
-      expect(find.byKey(const ValueKey('activity_notes_fullscreen_textfield')), findsOneWidget);
-      final restoreBtn = find.byKey(const ValueKey('notes_restore_button'));
-      expect(restoreBtn, findsOneWidget);
-
-      // Tap restore button to restore back to normal view
-      await tester.tap(restoreBtn);
-      await tester.pumpAndSettle();
-
-      // Verify back in normal view with normal notes text field
-      expect(find.byKey(const ValueKey('activity_notes_textfield')), findsOneWidget);
-
-      // Scroll back up to the top
-      await tester.drag(find.byKey(const ValueKey('add_activity_sheet_scroll_view')), const Offset(0, 600));
-      await tester.pumpAndSettle();
-
-      final categoryHeader = find.byKey(const ValueKey('section_header_category'));
-      expect(categoryHeader, findsOneWidget);
-
-      // 3. Test expand/collapse toggle of a section
-      // Category dropdown is visible
-      expect(find.byKey(const ValueKey('activity_category_dropdown_ActivityCategory.attraction')), findsOneWidget);
-
-      // Tap Category section header to collapse
-      await tester.tap(categoryHeader);
-      await tester.pumpAndSettle();
-
-      // Category dropdown is collapsed/hidden
-      expect(find.byKey(const ValueKey('activity_category_dropdown_ActivityCategory.attraction')), findsNothing);
-
-      // Tap Category section header again to expand
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(categoryHeader);
-      await tester.pumpAndSettle();
-
-      // Category dropdown is visible again
-      expect(find.byKey(const ValueKey('activity_category_dropdown_ActivityCategory.attraction')), findsOneWidget);
+      // Notes are written on the whole screen, and are back in the editor
+      await tapKey(tester, 'sheet_tab_notes');
+      await tapKey(tester, 'write_notes');
+      expect(tester.getSize(keyed('notes_field')).height, greaterThan(600));
+      await tester.enterText(keyed('notes_field'), 'Bring the tickets');
+      await tapKey(tester, 'save_notes');
+      expect(keyed('notes_field'), findsNothing);
+      expect(find.textContaining('Bring the tickets'), findsOneWidget);
     });
 
     testWidgets('Req 5: SettingsScreen displays dynamic app version from PackageInfo', (tester) async {
@@ -361,6 +321,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final container = ProviderContainer(
+        retry: (_, _) => null,
         overrides: [
           tripRepositoryProvider.overrideWithValue(mockRepo),
           authServiceProvider.overrideWithValue(fakeAuth),
@@ -384,11 +345,21 @@ void main() {
 
       expect(appInfoCard, findsOneWidget);
 
-      // Should display mock version v1.0.1+20
-      expect(find.text('v1.0.1+20'), findsOneWidget);
+      // Should display mock version
+      expect(find.text('Version 1.0.1 (20)'), findsOneWidget);
     });
 
     testWidgets('Req 7: FlightsView detail badges copy to clipboard and show snackbar', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
       final flight = Flight(
         id: 'flight_1',
         tripId: testTrip.id,
@@ -436,7 +407,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify copied snackbar appears
-      expect(find.text('Gate copied: 42B'), findsOneWidget);
+      expect(find.text('Gate 42B copied'), findsOneWidget);
+      expect(copied, '42B');
     });
 
     testWidgets('Req 8: StaysView unlink button unlinks linked activity', (tester) async {

@@ -1,210 +1,197 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
-import '../../state/trip_providers.dart';
-import '../settings/settings_screen.dart';
 
-void showUserAccountDialog(BuildContext context, WidgetRef ref) {
-  final user = ref.read(authServiceProvider).currentUser;
-  showDialog(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Row(
-        children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: AppColors.primaryContainer,
-            backgroundImage: user?.photoURL != null
-                ? NetworkImage(user!.photoURL!)
-                : null,
-            child: user?.photoURL == null
-                ? Text(
-                    (user?.displayName?.isNotEmpty == true
-                            ? user!.displayName![0]
-                            : user?.isAnonymous == true
-                                ? 'G'
-                                : 'U')
-                        .toUpperCase(),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  )
-                : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user?.displayName ??
-                      (user?.isAnonymous == true
-                          ? 'Guest User'
-                          : user == null
-                              ? 'Not Signed In'
-                              : 'Authenticated User'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (user?.email != null)
-                  Text(
-                    user!.email!,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (user == null) ...[
-            const Text(
-              'Sign in to synchronize and backup your trips to the cloud.',
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                try {
-                  await ref.read(authServiceProvider).signInWithGoogle();
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Sign-in failed: $e')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.login, size: 18),
-              label: const Text('Sign in with Google'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                try {
-                  await ref.read(authServiceProvider).signInAnonymously();
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Guest sign-in failed: $e')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.person_outline, size: 18),
-              label: const Text('Continue as Guest'),
-            ),
-          ] else if (user.isAnonymous == true) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.amber.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amber.shade200),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.info_outline, color: Colors.amber, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'You are using a temporary guest account. Sign in with Google to save your trips permanently.',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                try {
-                  await ref.read(authServiceProvider).signInWithGoogle();
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Sign-in failed: $e')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.login, size: 18),
-              label: const Text('Upgrade with Google'),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (user != null)
-            Text(
-              'UID: ${user.uid}',
-              style: const TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                color: AppColors.textMuted,
-              ),
-            ),
-          const Divider(height: 24),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.primaryContainer.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.settings_outlined,
-                  color: AppColors.primary, size: 20),
-            ),
-            title: const Text(
-              'Settings & AI Tokens',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
-            subtitle: const Text(
-              'Manage Personal Access Tokens for AI assistants (Grok Bot, Gemini, Claude)',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-            onTap: () {
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              );
-            },
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Close'),
+import '../../services/app_update/app_updater.dart';
+import '../../services/auth/auth_service.dart';
+import '../../state/guided_tour_providers.dart';
+import '../../state/trip_providers.dart';
+import '../settings/assistants_screen.dart';
+import '../onboarding/guided_tour.dart';
+import '../settings/settings_screen.dart';
+import '../ui/ui.dart';
+
+/// Signs in, and says so if it does not work. A guest keeps their trips.
+/// True once signed in with Google.
+Future<bool> signInWithGoogle(BuildContext context, WidgetRef ref) {
+  final auth = ref.read(authServiceProvider);
+  return _signIn(context, () async {
+    await auth.signInWithGoogle();
+    return switch (auth.lastGuest) {
+      GuestOutcome.none => null,
+      GuestOutcome.became => 'Your trips are saved to your Google account',
+      GuestOutcome.moved => 'Your trips are now in your Google account',
+    };
+  });
+}
+
+Future<bool> _signIn(
+  BuildContext context,
+  Future<String?> Function() signIn,
+) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final done = await signIn();
+    if (done != null) messenger?.showSnackBar(SnackBar(content: Text(done)));
+    return true;
+  } on GuestNotKept {
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Your trips couldn\'t be moved to that Google account, so you are '
+          'still a guest. Check your connection and try again.',
         ),
-        if (user != null)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red.shade600,
-            ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await ref.read(authServiceProvider).signOut();
-            },
-            icon: const Icon(Icons.logout, size: 16),
-            label: const Text('Sign Out'),
+      ),
+    );
+    return false;
+  } catch (e) {
+    debugPrint('Could not sign in: $e');
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Signing in didn\'t work. Check your connection and '
+          'try again.',
+        ),
+      ),
+    );
+    return false;
+  }
+}
+
+/// Asks guests first, because they would lose their trips.
+Future<void> signOut(BuildContext context, WidgetRef ref) async {
+  final auth = ref.read(authServiceProvider);
+  if ((auth.currentUser?.isAnonymous ?? false) &&
+      !await confirm(
+        context,
+        title: 'Leave as a guest?',
+        text:
+            'Your trips aren\'t tied to an account. You can\'t get them '
+            'back after leaving. Sign in with Google to keep them.',
+        action: 'Leave without them',
+        destructive: true,
+        prefersCancel: true,
+      )) {
+    return;
+  }
+  await auth.signOut();
+}
+
+void openSettings(BuildContext context) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+
+/// Looks for a newer version and starts it right away.
+Future<void> checkForUpdates(BuildContext context, WidgetRef ref) async {
+  showMessage(context, 'Looking for a newer version…');
+  final outcome = await ref.read(appUpdaterProvider).update();
+  if (!context.mounted) return;
+  if (outcome == UpdateOutcome.upToDate) {
+    ref.read(updateWaitingProvider.notifier).upToDate();
+  }
+  final message = switch (outcome) {
+    UpdateOutcome.upToDate => 'You have the newest version of Trippy',
+    UpdateOutcome.updating => 'Updating Trippy…',
+    UpdateOutcome.declined => 'You can update later from this menu',
+    UpdateOutcome.notFromStore =>
+      'This copy can\'t update itself. Install '
+          'Trippy from Google Play.',
+    UpdateOutcome.failed =>
+      'Couldn\'t look for updates. Check your '
+          'connection and try again.',
+  };
+  showMessage(context, message);
+}
+
+String accountName(AuthService auth) {
+  final user = auth.currentUser;
+  if (user == null) return 'Not signed in';
+  if (user.isAnonymous) return 'Guest';
+  final name = user.displayName?.trim() ?? '';
+  return name.isEmpty ? user.email ?? 'Signed in' : name;
+}
+
+/// The account and everything that is not about one trip
+Future<void> showUserAccountMenu(BuildContext context, WidgetRef ref) {
+  final auth = ref.read(authServiceProvider);
+  final user = auth.currentUser;
+  final guest = user?.isAnonymous ?? false;
+  final signedIn = user != null && !guest;
+  return showActions(
+    context,
+    dropsDown: true,
+    head: Row(
+      children: [
+        PersonMark(accountName(auth), photoUrl: user?.photoURL, size: 40),
+        const SizedBox(width: TideSpace.s3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                accountName(auth),
+                style: TideText.bodyStrong.copyWith(color: context.tide.ink),
+              ),
+              Text(
+                signedIn
+                    ? user.email ?? ''
+                    : guest
+                    ? 'Sign in so you don\'t lose your trips'
+                    : 'Sign in to keep your trips in the cloud',
+                style: TideText.detail.copyWith(color: context.tide.inkMuted),
+              ),
+            ],
           ),
+        ),
       ],
     ),
+    [
+      if (!signedIn)
+        MenuAction(
+          Icons.login_rounded,
+          'Sign in with Google',
+          () => signInWithGoogle(context, ref),
+        ),
+      if (user == null)
+        MenuAction(
+          Icons.person_outline_rounded,
+          'Continue as guest',
+          () => _signIn(context, () async {
+            await auth.signInAnonymously();
+            return null;
+          }),
+        ),
+      MenuAction(Icons.settings_outlined, 'Settings', () {
+        if (context.mounted) openSettings(context);
+      }),
+      if (signedIn)
+        MenuAction(Icons.smart_toy_outlined, 'My AI assistants', () {
+          if (context.mounted) AssistantsScreen.open(context);
+        }),
+      if (AppUpdater.canUpdate)
+        MenuAction(
+          Icons.system_update_rounded,
+          ref.read(updateWaitingProvider)
+              ? 'Update Trippy'
+              : 'Check for updates',
+          () {
+            if (context.mounted) checkForUpdates(context, ref);
+          },
+          key: const ValueKey('check_for_updates'),
+          detail: ref.read(updateWaitingProvider)
+              ? 'A newer version is ready'
+              : null,
+          dot: ref.read(updateWaitingProvider),
+        ),
+      MenuAction(Icons.explore_outlined, 'Show me around', () {
+        if (context.mounted) GuidedTour.start(context, ref);
+      }),
+      if (user != null)
+        MenuAction(
+          Icons.logout_rounded,
+          guest ? 'Leave' : 'Sign out',
+          () => signOut(context, ref),
+        ),
+    ],
   );
 }
 
@@ -213,33 +200,24 @@ class UserAccountButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentUser = ref.watch(authServiceProvider).currentUser;
-
+    if (ref.watch(isSampleProvider)) return const SizedBox.shrink();
+    ref.watch(authStateChangesProvider);
+    final auth = ref.watch(authServiceProvider);
+    final update = ref.watch(updateWaitingProvider);
     return IconButton(
-      tooltip: 'Account',
-      icon: CircleAvatar(
-        radius: 14,
-        backgroundColor: AppColors.primaryContainer,
-        backgroundImage: currentUser?.photoURL != null
-            ? NetworkImage(currentUser!.photoURL!)
-            : null,
-        child: currentUser?.photoURL == null
-            ? Text(
-                (currentUser?.displayName?.isNotEmpty == true
-                        ? currentUser!.displayName![0]
-                        : currentUser?.isAnonymous == true
-                            ? 'G'
-                            : 'U')
-                    .toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary,
-                ),
-              )
-            : null,
+      tooltip: update ? 'Account. A newer version is ready' : 'Account',
+      onPressed: () => showUserAccountMenu(context, ref),
+      icon: Badge(
+        key: update ? const ValueKey('account_update_dot') : null,
+        isLabelVisible: update,
+        smallSize: 10,
+        child: PersonMark(
+          accountName(auth),
+          photoUrl: auth.currentUser?.photoURL,
+          color: context.tide.headerSelected,
+          textColor: context.tide.onHeaderSelected,
+        ),
       ),
-      onPressed: () => showUserAccountDialog(context, ref),
     );
   }
 }

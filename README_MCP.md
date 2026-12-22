@@ -15,10 +15,10 @@ The **Trippy MCP Server** enables conversational AI models (Claude, ChatGPT, Gem
 3. **Modification Source & Last-Modified Tracking**:
    - All objects created or edited via MCP are automatically stamped with `lastModifiedSource: "mcp"` and `lastModifiedAt: <timestamp>`.
    - Trippy UI displays a distinct purple robot badge (`MCP Server • <time>`) on all cards and detail sheets when modified via MCP, or a slate badge (`Trippy UI • <time>`) when modified in the app.
-4. **Google & Firebase Authentication**:
-   - Authenticates with Google accounts controlling Firebase access in project `trippy-prod-4524f`.
-   - Supports Bearer ID tokens via HTTP headers, environment variable (`TRIPPY_AUTH_TOKEN`), or the `trippy_authenticate` tool.
-   - Works seamlessly offline with in-memory sample sandbox data (`sample_trip.json`).
+4. **Sign-in without keys**:
+   - On the hosted server, assistants sign in with OAuth: the user sees Trippy's **Allow** page once. `lib/mcp/trippy_sign_in.dart` has the server's part, `lib/views/onboarding/allow_screen.dart` the page.
+   - Tools that cannot sign in use an access key from Trippy (Settings, Assistants, Access keys) in the `Authorization: Bearer` header. Keys end after 90 days.
+   - On your own computer without a key, the server offers a sandbox with a sample trip (`sample_trip.json`).
 
 ---
 
@@ -49,7 +49,7 @@ Add to your `claude_desktop_config.json`:
     "trippy": {
       "command": "dart",
       "args": ["run", "bin/trippy_mcp_server.dart"],
-      "cwd": "C:/Users/roljs/repos/Trippy",
+      "cwd": "/path/to/Trippy",
       "env": {
         "TRIPPY_PROJECT_ID": "trippy-prod-4524f"
       }
@@ -79,21 +79,10 @@ Use the included `mcp_config.json`:
 - **Server-Sent Events (SSE)**: `https://trippy-mcp-server-392329008088.us-central1.run.app/sse`
 - **Health Check**: `https://trippy-mcp-server-392329008088.us-central1.run.app/health`
 
-### Gemini (Web, Mobile & AI Studio)
-- **URL**: `https://trippy-mcp-server-392329008088.us-central1.run.app/mcp?key=YOUR_PERSONAL_ACCESS_TOKEN`
-- **Transport**: HTTP POST (JSON-RPC 2.0)
-- **Authentication**: **Automatic!** When the `key` parameter is set in the URL or query parameters, Gemini is pre-authenticated for every request. You do not need to ask Gemini to authenticate. You can immediately ask:
-  - *"What trips do I have in Trippy?"*
-  - *"Show my itinerary for Thailand"*
-  - *(Optional)* If you do prompt *"Authenticate me with Trippy"*, the server uses the configured key and verifies your email automatically.
+### Hosted assistants (Claude, ChatGPT, Gemini, Grok, Muse, Cursor, VS Code)
+Add a custom remote MCP server with the address `https://trippy-mcp-server-392329008088.us-central1.run.app/mcp` and no key. The assistant opens Trippy's Allow page. The app shows the steps for each assistant under Settings, Assistants, and assistants can read `https://trippy-prod-4524f.web.app/agents.md`.
 
-### ChatGPT (Custom GPTs / Actions)
-- **Connector / Action URL**: `https://trippy-mcp-server-392329008088.us-central1.run.app/mcp?key=YOUR_PERSONAL_ACCESS_TOKEN` (or `/sse?key=YOUR_PERSONAL_ACCESS_TOKEN`)
-
-### Mobile Clients (iOS & Android MCP Apps)
-- In **Chatbox Mobile**, **LibreChat Mobile**, or **TypingMind**:
-  - Add server with URL: `https://trippy-mcp-server-392329008088.us-central1.run.app/mcp?key=YOUR_PERSONAL_ACCESS_TOKEN`
-  - All calls are pre-authenticated with your personal access token bound to your account.
+Keys in the address (`?key=`) end up in histories and logs. They stop working on 2027-03-01.
 
 ---
 
@@ -117,7 +106,6 @@ Use the included `mcp_config.json`:
 | `trippy_update_flight` | Updates a flight booking (supports seats, gates, terminals, notes, links/addLinks, attachments/addAttachments). |
 | `trippy_delete_flight` | Deletes a flight booking. |
 | `trippy_add_link` | Adds a reference link or attachment URL to any stay, activity, or flight. Supports all web URLs (including Expedia, Booking, Airbnb, or session-protected links) without external validation. |
-| `trippy_authenticate` | Authenticates session with Google/Firebase Auth credentials. |
 
 ---
 

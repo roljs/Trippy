@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/mock_trip_repository.dart';
+import '../../state/allow_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/app_nav_scaffold.dart';
+import '../onboarding/allow_screen.dart';
 import '../onboarding/group_invite_landing_screen.dart';
 import 'sign_in_screen.dart';
 
@@ -19,6 +21,9 @@ class AuthGate extends ConsumerWidget {
     }
 
     final authState = ref.watch(authStateChangesProvider);
+    if (ref.watch(pendingAllowProvider) != null && !authState.isLoading) {
+      return const AllowScreen();
+    }
 
     return authState.when(
       data: (user) {

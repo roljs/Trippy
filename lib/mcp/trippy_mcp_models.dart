@@ -20,9 +20,26 @@ class McpTool {
 
   Map<String, dynamic> toMap() => {
         'name': name,
+        'title': title,
         'description': description,
         'inputSchema': inputSchema,
+        // Lets assistants ask the user before something is changed or lost
+        'annotations': {
+          'title': title,
+          'readOnlyHint': TrippyMcpToolDefinitions.onlyRead.contains(name),
+          'destructiveHint':
+              RegExp('^trippy_(delete|update|set|apply)_').hasMatch(name),
+          'idempotentHint':
+              RegExp('^trippy_(delete|update|set)_').hasMatch(name),
+          'openWorldHint': false,
+        },
       };
+
+  /// 'trippy_create_trip' as 'Create trip'
+  String get title {
+    final words = name.replaceFirst('trippy_', '').replaceAll('_', ' ');
+    return words[0].toUpperCase() + words.substring(1);
+  }
 }
 
 /// JSON-RPC 2.0 Request
@@ -104,55 +121,10 @@ class JsonRpcResponse {
 
 /// Definitions of all Trippy MCP tools.
 class TrippyMcpToolDefinitions {
-  static final List<McpTool> tools = [
-    // 1. Authentication
-    const McpTool(
-      name: 'trippy_authenticate',
-      description:
-          'Authenticate the Trippy MCP session to access Cloud Firestore trips. '
-          'Requires either a Personal Access Token (PAT) (token/apiKey), '
-          'a pre-configured server key, or a verified Google/Firebase Auth ID token (idToken). '
-          'To log out or revert to the unauthenticated in-memory sample sandbox, '
-          'pass userId: "sample_user" or call with empty arguments.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'token': {
-            'type': 'string',
-            'description': 'Personal Access Token (e.g. "trippy_pat_...") or verified Firebase ID token.',
-          },
-          'key': {
-            'type': 'string',
-            'description': 'Personal Access Token (e.g. "trippy_pat_...") or API key.',
-          },
-          'pat': {
-            'type': 'string',
-            'description': 'Personal Access Token (e.g. "trippy_pat_...").',
-          },
-          'apiKey': {
-            'type': 'string',
-            'description': 'Alias for token or Personal Access Token.',
-          },
-          'passcode': {
-            'type': 'string',
-            'description': 'Alias for apiKey / token.',
-          },
-          'email': {
-            'type': 'string',
-            'description': 'User email address to verify against the Personal Access Token.',
-          },
-          'idToken': {
-            'type': 'string',
-            'description': 'Verified Google or Firebase Auth Bearer ID token.',
-          },
-          'userId': {
-            'type': 'string',
-            'description': 'User UID, or "sample_user" to revert to unauthenticated mode.',
-          },
-        },
-      },
-    ),
+  /// The tools that change nothing
+  static const onlyRead = {'trippy_list_trips', 'trippy_get_trip_details'};
 
+  static final List<McpTool> tools = [
     // 2. List Trips
     const McpTool(
       name: 'trippy_list_trips',
@@ -811,39 +783,5 @@ class TrippyMcpToolDefinitions {
       },
     ),
 
-    // 18. Generate Personal Access Token
-    const McpTool(
-      name: 'trippy_generate_pat',
-      description:
-          'Generate a new Personal Access Token (PAT) for the current user. '
-          'The token is cryptographically bound to your specific account UID/email and prevents any impersonation. '
-          'Use this token in Grok Bot, Gemini, ChatGPT Actions, or IDEs (e.g. ?key=trippy_pat_...).',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'name': {
-            'type': 'string',
-            'description': 'Friendly label for the token (e.g. "Grok Bot", "Cursor IDE", "Phone Assistant").',
-          },
-        },
-      },
-    ),
-
-    // 19. Revoke Personal Access Token
-    const McpTool(
-      name: 'trippy_revoke_pat',
-      description:
-          'Revoke an existing Personal Access Token (PAT) so it can no longer be used.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'token': {
-            'type': 'string',
-            'description': 'The token string (e.g. "trippy_pat_...") to revoke.',
-          },
-        },
-        'required': ['token'],
-      },
-    ),
   ];
 }

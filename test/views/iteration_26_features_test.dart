@@ -8,11 +8,10 @@ import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/app_nav_scaffold.dart';
 import 'package:trippy/views/common/user_account_button.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
-import 'package:trippy/views/settings/settings_screen.dart';
 import 'package:trippy/views/dashboard/trip_dashboard_screen.dart';
 
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:trippy/services/auth/auth_service.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? _initialId;
@@ -20,27 +19,6 @@ class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
 
   @override
   String? build() => _initialId;
-}
-
-class _FakeUser extends Fake implements User {
-  @override
-  final String uid = 'user_1';
-  @override
-  final String email = 'user@example.com';
-  @override
-  final String? displayName = 'Test User';
-  @override
-  final String? photoURL = null;
-  @override
-  final bool isAnonymous = false;
-}
-
-class _FakeAuthService extends Fake implements AuthService {
-  final User? _user;
-  _FakeAuthService([this._user]);
-
-  @override
-  User? get currentUser => _user;
 }
 
 void main() {
@@ -135,7 +113,7 @@ void main() {
     });
 
     testWidgets(
-        'Req 2: Top-level buttons order and web trip share chip next to trip title',
+        'Req 2: Top-level buttons order and no invite code on the header',
         (tester) async {
       // 1. Web / Desktop view
       tester.view.physicalSize = const Size(1280, 900);
@@ -156,16 +134,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Trip share button (code 'TYO-26') should be visible on web next to trip title
-      expect(find.text('TYO-26'), findsOneWidget);
+      // The code is in Invite people of the trip
+      expect(find.text('TYO-26'), findsNothing);
 
       // Verify actions order
       // Since iteration 34, notes and offline are in the 3-dots menu and
       // settings is in the account menu.
-      final menu = find.byIcon(Icons.more_vert);
+      final menu = keyed('trip_header_more_menu');
       final accountBtn = find.byType(UserAccountButton);
       expect(menu, findsOneWidget);
       expect(accountBtn, findsOneWidget);
+      // No dot that looks like something unread
+      expect(find.descendant(of: menu, matching: find.byType(Badge)),
+          findsNothing);
       expect(tester.getCenter(menu).dx < tester.getCenter(accountBtn).dx, isTrue,
           reason: 'The menu should be to the left of Account');
 
@@ -201,24 +182,21 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter activity title & location in Kamakura (a new city for this day)
-      final titleField = find.widgetWithText(TextField, 'Activity Title');
+      final titleField = keyed('activity_title_field');
       await tester.enterText(titleField, 'Great Buddha Visit');
 
-      final locationField = find.widgetWithText(TextField, 'Location / Address');
+      final locationField = keyed('location_field_0');
       await tester.enterText(locationField, 'Kotoku-in Temple, Kamakura');
 
       // Tap save button
-      final saveBtn = find.text('Add to Day');
-      await tester.ensureVisible(saveBtn);
-      await tester.tap(saveBtn);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'save_item');
 
       // Verify dialog appears asking to add 'Kamakura'
-      expect(find.text('Add to Day Locations?'), findsOneWidget);
+      expect(find.text('Add Kamakura to Sunday?'), findsOneWidget);
       expect(find.textContaining('Kamakura'), findsWidgets);
 
-      // User rejects via "No, Thanks"
-      final rejectBtn = find.text('No, Thanks');
+      // The user declines
+      final rejectBtn = find.text('No, thanks');
       expect(rejectBtn, findsOneWidget);
       await tester.tap(rejectBtn);
       await tester.pumpAndSettle();
@@ -257,22 +235,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter activity in Nikko
-      final titleField = find.widgetWithText(TextField, 'Activity Title');
+      final titleField = keyed('activity_title_field');
       await tester.enterText(titleField, 'Toshogu Shrine');
 
-      final locationField = find.widgetWithText(TextField, 'Location / Address');
+      final locationField = keyed('location_field_0');
       await tester.enterText(locationField, 'Nikko Toshogu, Nikko');
 
-      final saveBtn = find.text('Add to Day');
-      await tester.ensureVisible(saveBtn);
-      await tester.tap(saveBtn);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'save_item');
 
       // Verify dialog appears
-      expect(find.text('Add to Day Locations?'), findsOneWidget);
+      expect(find.text('Add Nikko to Sunday?'), findsOneWidget);
 
-      // User accepts via "Add Location"
-      final acceptBtn = find.text('Add Location');
+      final acceptBtn = find.text('Add Nikko');
       expect(acceptBtn, findsOneWidget);
       await tester.tap(acceptBtn);
       await tester.pumpAndSettle();
@@ -318,56 +292,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // On mobile, top-right drag handle uses LongPressDraggable to prevent accidental drags when scrolling
-      final dragHandleFinder = find.byKey(const ValueKey('activity_drag_handle_act_drag_test'));
-      expect(dragHandleFinder, findsOneWidget);
-
-      final lpd = tester.widget<LongPressDraggable<Activity>>(dragHandleFinder);
-      expect(lpd.delay, equals(const Duration(milliseconds: 600)));
+      // On a phone the whole card moves after a hold, so that scrolling is safe
+      final draggable = find.byKey(const ValueKey('activity_draggable_act_drag_test'));
+      expect(draggable, findsOneWidget);
+      expect(tester.widget<LongPressDraggable<Activity>>(draggable).delay,
+          greaterThanOrEqualTo(const Duration(milliseconds: 500)));
 
       // Resize handle at bottom of activity card is present
       final resizeHandle = find.byKey(const ValueKey('activity_resize_handle_act_drag_test'));
       expect(resizeHandle, findsOneWidget);
     });
 
-    testWidgets(
-        'Req 5: Settings screen mobile layout stacks PAT text above Generate Token button',
-        (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            tripRepositoryProvider.overrideWithValue(mockRepo),
-            authServiceProvider.overrideWithValue(_FakeAuthService(_FakeUser())),
-          ],
-          child: const MaterialApp(
-            home: SettingsScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // In mobile mode, the PAT section has text above the button
-      final patTitle = find.text('Personal Access Tokens (AI Assistants)');
-      final generateBtn = find.text('Generate Token');
-      await tester.scrollUntilVisible(generateBtn, 200,
-          scrollable: find.byType(Scrollable).first);
-      await tester.pumpAndSettle();
-
-      expect(patTitle, findsOneWidget);
-      expect(generateBtn, findsOneWidget);
-
-      final patTitleY = tester.getTopLeft(patTitle).dy;
-      final generateBtnY = tester.getTopLeft(generateBtn).dy;
-      expect(patTitleY < generateBtnY, isTrue,
-          reason: 'PAT title text should be stacked on top of Generate Token button on mobile');
-    });
-
-    testWidgets(
-        'Req 6: Day Planner collapsible header toggles via double-tap',
+    testWidgets('Req 6: the header opens with where the day starts and ends',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -389,37 +325,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Iteration 27: Compact mode is default, hiding Wake up at and Sleep at initially
-      expect(find.text('WAKE UP AT'), findsNothing);
-      expect(find.text('SLEEP AT'), findsNothing);
-      expect(find.byKey(const ValueKey('day_planner_header_expand_arrow')), findsWidgets);
-      expect(find.text('Itinerary'), findsWidgets);
-
-      // Double tap on header to expand
-      final headerGesture = find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      await tester.tap(headerGesture);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(headerGesture);
-      await tester.pumpAndSettle();
-
-      // Expanded mode shows Wake up at and Sleep at
-      expect(find.text('WAKE UP AT'), findsWidgets);
-      expect(find.text('SLEEP AT'), findsWidgets);
-
-      // Double tap again to collapse back
-      await tester.tap(headerGesture);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(headerGesture);
-      await tester.pumpAndSettle();
-
-      // Compact mode returns
-      expect(find.text('WAKE UP AT'), findsNothing);
-      expect(find.text('SLEEP AT'), findsNothing);
-      expect(find.byKey(const ValueKey('day_planner_header_expand_arrow')), findsWidgets);
+      // Lower while the plans need the room, open at the top of the day
+      expect(find.text('Wake up').hitTestable(), findsNothing);
+      final hours = keyed('day_planner_timeline_scroll_view');
+      for (var i = 0; i < 5; i++) {
+        await tester.drag(hours, const Offset(0, 400));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Wake up'), findsOneWidget);
+      expect(find.text('Sleep at'), findsOneWidget);
+      expect(keyed('day_open_itinerary'), findsOneWidget);
     });
 
     testWidgets(
-        'Req 7: Trips tab has FloatingActionButton and compact action icons on trip cards',
+        'Req 7: Trips has the actions of a trip on its card',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -433,29 +352,23 @@ void main() {
             currentUserIdProvider.overrideWith((ref) => 'user_1'),
           ],
           child: const MaterialApp(
-            home: TripDashboardScreen(),
+            home: Scaffold(body: TripDashboardScreen()),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // FAB is present on Trips tab
-      final fabFinder = find.byKey(const ValueKey('create_trip_fab'));
-      expect(fabFinder, findsOneWidget);
-
-      // The top AppBar action '+' button is removed
-      final addIconInAppBar = find.descendant(
-        of: find.byType(AppBar),
-        matching: find.byIcon(Icons.add_rounded),
-      );
-      expect(addIconInAppBar, findsNothing);
 
       // Action icons on the card do not overflow and are present
-      expect(find.byIcon(Icons.edit_note_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.cloud_sync_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.share_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.file_download_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      await tapKey(tester, 'trip_card_actions_${testTrip.id}');
+      expect(keyed('trip_invite_${testTrip.id}'), findsOneWidget);
+      for (final action in [
+        'Trip details & notes',
+        'Save for offline',
+        'Delete trip',
+      ]) {
+        expect(find.text(action), findsOneWidget, reason: action);
+      }
     });
 
     testWidgets(
@@ -481,6 +394,7 @@ void main() {
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
             tripRepositoryProvider.overrideWithValue(mockRepo),
+            canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -502,7 +416,6 @@ void main() {
       // Day Planner navigation button is rendered
       final navBtnFinder = find.byKey(const ValueKey('navigate_to_day_planner_button'));
       expect(navBtnFinder, findsOneWidget);
-      expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
     });
   });
 }

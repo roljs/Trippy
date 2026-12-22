@@ -93,3 +93,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Carries an invite through the install from Google Play
+    implementation("com.android.installreferrer:installreferrer:2.2")
+}

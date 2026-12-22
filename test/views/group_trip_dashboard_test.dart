@@ -31,10 +31,10 @@ void main() {
       // Open 3-dots menu and select Create Group Trip
       await tester.tap(find.byKey(const ValueKey('dashboard_more_menu')));
       await tester.pumpAndSettle();
-      expect(find.text('Create Group Trip'), findsOneWidget);
-      expect(find.text('Join Group Trip'), findsOneWidget);
+      expect(find.text('New group trip'), findsOneWidget);
+      expect(find.text('Join with a code'), findsOneWidget);
 
-      await tester.tap(find.text('Create Group Trip'));
+      await tester.tap(find.text('New group trip'));
       await tester.pumpAndSettle();
 
       // Linking is optional; choosing a trip fills in the group's details
@@ -48,7 +48,8 @@ void main() {
       await tapKey(tester, 'create_group_submit_button');
 
       // Lands on the new group's page
-      expect(find.text('Alex & Sam (You)'), findsOneWidget);
+      expect(find.text('Alex & Sam'), findsOneWidget);
+      expect(find.textContaining('Your party'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -102,22 +103,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Group Settings from the trip card badge
-      await tester.tap(find.byKey(const ValueKey('trip_group_badge_trip_japan_2026')));
+      // Open Group Settings from the trip card
+      await tapKey(tester, 'trip_card_actions_trip_japan_2026');
+      await tester.tap(find.text('Group settings'));
       await tester.pumpAndSettle();
 
       expect(find.text('Tokyo Squad 2026'), findsOneWidget);
       expect(find.text('GRP-7777'), findsOneWidget);
 
-      // Attempt to Leave Group -> should show blocking owned items panel!
-      await tester.tap(find.byKey(const ValueKey('leave_group_button')));
-      await tester.pumpAndSettle();
+      // Leaving says what happens to the plan that others see
+      await tapKey(tester, 'unlink_trip_trip_japan_2026');
       expect(find.byKey(const ValueKey('leave_group_blocking_panel')), findsOneWidget);
 
-      // Downgrade the owned item -> blocking panel clears!
-      await tester.tap(find.text('Downgrade'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('leave_group_blocking_panel')), findsNothing);
+      expect(find.text(act.title), findsOneWidget);
+      expect(find.text('It goes back to your own trip.'), findsOneWidget);
+
+      await tapKey(tester, 'unlink_trip_confirm_button');
+      expect((await repo.getTripById(hostTrip.id))!.isInGroup, isFalse);
+      final mine = (await repo.getActivities(hostTrip.id))
+          .where((a) => a.title == act.title);
+      expect(mine.single.isGroupItem, isFalse);
     });
 
     Future<void> pickDate(WidgetTester tester, String key, String day) async {
@@ -137,7 +142,8 @@ void main() {
           home: const TripDashboardScreen(),
           size: size,
         );
-        await tapKey(tester, 'group_trips_tab');
+        await tester.tap(find.text('Group Trips'));
+        await tester.pumpAndSettle();
         await tapKey(tester, 'group_tab_create_button');
 
         await tapKey(tester, 'create_group_submit_button');

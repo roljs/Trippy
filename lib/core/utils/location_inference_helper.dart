@@ -1,5 +1,6 @@
 import 'city_color_helper.dart';
 import '../../models/models.dart';
+import 'world_cities.dart';
 
 /// Helper to infer default country or location for a day based on the most
 /// recent flight or transport booking in the itinerary.
@@ -322,7 +323,7 @@ class LocationInferenceHelper {
       'chicago', 'miami', 'orlando', 'honolulu', 'denver', 'austin',
     };
 
-    return knownCities.contains(lower);
+    return knownCities.contains(lower) || WorldCity.byName(lower) != null;
   }
 
   static bool isCountryName(String lower) {

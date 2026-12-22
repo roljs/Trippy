@@ -8,6 +8,8 @@ import 'package:trippy/views/attractions/attractions_view.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
 import 'package:trippy/views/stays/stays_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Stay & Check-in/out Activity Bi-directional Linking & Cascading Delete', () {
@@ -123,6 +125,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([checkInActivity, checkOutActivity])),
           ],
@@ -136,10 +139,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify Check-in / Check-out Activities section is rendered
-      expect(find.textContaining('Check-in / Check-out Activities (2)'), findsOneWidget);
       expect(find.text('Check-in: The Chedi Andermatt'), findsOneWidget);
       expect(find.text('Check-out: The Chedi Andermatt'), findsOneWidget);
-      expect(find.text('Link Activity'), findsOneWidget);
+      await tapKey(tester, 'stay_menu_${stay.id}');
+      expect(find.text('Link an activity'), findsOneWidget);
     });
 
     testWidgets('StaysView unlinks an activity when unlink button is pressed', (tester) async {
@@ -152,6 +155,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([checkInActivity, checkOutActivity])),
           ],
@@ -164,7 +168,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final unlinkButtons = find.byTooltip('Unlink Activity');
+      final unlinkButtons = find.byIcon(Icons.link_off_rounded);
       expect(unlinkButtons, findsNWidgets(2));
 
       await tester.tap(unlinkButtons.first);
@@ -195,6 +199,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([hotelDiningActivity])),
           ],
@@ -221,6 +226,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([checkInActivity, checkOutActivity])),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
@@ -235,16 +241,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check that linked activities section renders
-      expect(find.textContaining('Linked Check-in / Check-out Activities (2)'), findsOneWidget);
       expect(find.text('Check-in: The Chedi Andermatt'), findsOneWidget);
       expect(find.text('Check-out: The Chedi Andermatt'), findsOneWidget);
       expect(find.text('Sync linked Check-in & Check-out activities'), findsNothing);
-      expect(find.byIcon(Icons.delete_outline), findsWidgets);
+      expect(keyed('link_activity'), findsOneWidget);
 
-      // Tap "Save Changes"
-      final saveButton = find.text('Save Changes');
-      await tester.ensureVisible(saveButton);
-      await tester.tap(saveButton);
+      await tester.tap(keyed('save_item'));
       await tester.pumpAndSettle();
 
       // Verify that no duplicate activities were created
@@ -288,6 +290,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([checkInActivity, checkOutActivity, testTransfer])),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([testFlight])),
@@ -302,14 +305,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check that linked transfers section renders
-      expect(find.textContaining('Linked Airport Ground Transfers (1)'), findsOneWidget);
       expect(find.text('Transport: Hotel to ZRH Airport'), findsOneWidget);
-      expect(find.text('Link Transfer'), findsOneWidget);
+      expect(find.text('Link a transfer'), findsOneWidget);
 
-      // Tap "Save Changes"
-      final saveButton = find.text('Save Changes');
-      await tester.ensureVisible(saveButton);
-      await tester.tap(saveButton);
+      await tester.tap(keyed('save_item'));
       await tester.pumpAndSettle();
 
       // Verify no duplicate transfer activities created

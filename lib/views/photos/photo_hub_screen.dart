@@ -1,17 +1,16 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/photo_hub_providers.dart';
 import '../../state/trip_providers.dart';
+import '../plans/plan_parts.dart';
+import '../ui/ui.dart';
 import 'photo_album_dialog.dart';
 import 'share_to_trip_sheet.dart';
-
-final _dayFormat = DateFormat('EEE, MMM d');
 
 IconData photoProviderIcon(PhotoProviderType provider) => switch (provider) {
       PhotoProviderType.lightroom => Icons.camera_rounded,
@@ -38,8 +37,7 @@ Future<void> openPhotoAlbum(BuildContext context, PhotoAlbum album) async {
   }
   if (!opened) {
     messenger.showSnackBar(
-      SnackBar(content: Text('Could not open "${album.title}".')),
-    );
+        SnackBar(content: Text('${album.title} could not be opened')));
   }
 }
 
@@ -70,187 +68,107 @@ class PhotoHubScreen extends ConsumerWidget {
             a.externalAlbumId != null &&
             adapters[a.provider]!.supportsDirectUpload);
 
-    return Scaffold(
+    final albumList = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: TideSpace.s3,
+      children: [
+        const GroupTitle('Albums'),
+        RowBlock(children: [
+          for (final (i, album) in albums.indexed)
+            _AlbumRow(
+              album: album,
+              isPrimary: i == 0 && album.isPrimary,
+              albums: albums,
+            ),
+        ]),
+      ],
+    );
+    return PageFrame(
       key: const ValueKey('photo_hub_screen'),
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Photo Hub',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            if (trip != null)
-              Text(
-                trip.title,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
-        actions: [
-          if (canUpload)
-            IconButton(
-              key: const ValueKey('photo_hub_upload'),
-              tooltip: 'Upload photos',
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              onPressed: () => _upload(context, ref),
-            ),
-          if (canEdit && albums.isNotEmpty)
-            IconButton(
+      title: 'Photos',
+      subtitle: trip?.title,
+      actions: [
+        if (canUpload)
+          IconButton(
+            key: const ValueKey('photo_hub_upload'),
+            tooltip: 'Add photos',
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            onPressed: () => _upload(context, ref),
+          ),
+      ],
+      floatingActionButton: canEdit && albums.isNotEmpty
+          ? FloatingActionButton(
               key: const ValueKey('photo_hub_add_album'),
               tooltip: 'Link an album',
-              icon: const Icon(Icons.add_link_rounded),
               onPressed: () => PhotoAlbumDialog.show(context),
-            ),
-          const SizedBox(width: 4),
-        ],
-      ),
+              child: const Icon(Icons.add_rounded),
+            )
+          : null,
       body: albums.isEmpty
-          ? _EmptyHub(canEdit: canEdit)
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1100),
-                child: CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      sliver: SliverToBoxAdapter(
-                        child: _AlbumCards(albums: albums),
-                      ),
-                    ),
-                    const _PhotoGrid(),
-                    const SliverToBoxAdapter(child: SizedBox(height: 32)),
-                  ],
+          ? EmptyState(
+              icon: Icons.photo_library_outlined,
+              title:
+                  canEdit ? 'Everyone\'s photos together' : 'No albums yet',
+              text: canEdit
+                  ? 'Link an album from Google Drive, OneDrive, Lightroom, '
+                      'Google Photos or iCloud. The photos stay where they are.'
+                  : 'Albums that are linked to this trip appear here.',
+              actions: [
+                if (canEdit)
+                  FilledButton.icon(
+                    key: const ValueKey('photo_hub_add_first_album'),
+                    onPressed: () => PhotoAlbumDialog.show(context),
+                    icon: const Icon(Icons.add_link_rounded),
+                    label: const Text('Link an album'),
+                  ),
+              ],
+            )
+          : LayoutBuilder(builder: (context, box) {
+              final side = box.maxWidth > 1032
+                  ? (box.maxWidth - 1000) / 2
+                  : TideSpace.s4;
+              return CustomScrollView(slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+                  sliver: SliverToBoxAdapter(child: albumList),
                 ),
-              ),
-            ),
-    );
-  }
-}
-
-class _EmptyHub extends StatelessWidget {
-  final bool canEdit;
-
-  const _EmptyHub({required this.canEdit});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.photo_library_outlined,
-                size: 52, color: AppColors.textMuted),
-            const SizedBox(height: 14),
-            Text(
-              canEdit
-                  ? 'Bring everyone\'s photos together.\n'
-                      'Link an album from Google Photos, iCloud, Lightroom or '
-                      'wherever you keep yours.'
-                  : 'No photo albums yet.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-            if (canEdit) ...[
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                key: const ValueKey('photo_hub_add_first_album'),
-                onPressed: () => PhotoAlbumDialog.show(context),
-                icon: const Icon(Icons.add_link_rounded, size: 18),
-                label: const Text('Link an album'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AlbumCards extends StatelessWidget {
-  final List<PhotoAlbum> albums;
-
-  const _AlbumCards({required this.albums});
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final columns = box.maxWidth < 600 ? 1 : (box.maxWidth < 900 ? 2 : 3);
-        final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-        return Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          children: [
-            for (final (i, album) in albums.indexed)
-              SizedBox(
-                width: width,
-                child: _AlbumCard(
-                  album: album,
-                  isPrimary: i == 0 && album.isPrimary,
-                  albums: albums,
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  sliver: const _PhotoGrid(),
                 ),
-              ),
-          ],
-        );
-      },
+                SliverToBoxAdapter(
+                    child: SizedBox(
+                        height: 92 + MediaQuery.paddingOf(context).bottom)),
+              ]);
+            }),
     );
   }
 }
 
-class _AlbumCard extends ConsumerWidget {
+class _AlbumRow extends ConsumerWidget {
   final PhotoAlbum album;
   final bool isPrimary;
   final List<PhotoAlbum> albums;
 
-  const _AlbumCard({
+  const _AlbumRow({
     required this.album,
     required this.isPrimary,
     required this.albums,
   });
 
-  Future<void> _run(BuildContext context, Future<void> Function() work) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await work();
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text('Could not update the album: $e'),
-        backgroundColor: Colors.red.shade700,
-      ));
-    }
-  }
+  Future<void> _run(BuildContext context, Future<void> Function() work) =>
+      attempt(context, work, failed: 'The album could not be changed');
 
   Future<void> _remove(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove this album?'),
-        content: Text(
-          'Trippy will forget the link to "${album.title}". The album and its '
-          'photos stay in ${album.provider.label}.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm_remove_album'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    final agreed = await confirm(
+      context,
+      title: 'Remove ${album.title}?',
+      text: 'Trippy forgets the link. The album and its photos stay in '
+          '${album.provider.label}.',
+      action: 'Remove',
+      destructive: true,
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!agreed || !context.mounted) return;
     await _run(
       context,
       () => ref.read(tripRepositoryProvider).deletePhotoAlbum(album),
@@ -278,106 +196,45 @@ class _AlbumCard extends ConsumerWidget {
     final source = !album.isSharedWithGroup && (trip?.isInGroup ?? false)
         ? 'Only your trip'
         : album.ownerPartyName;
-
-    return Card(
-      key: ValueKey('photo_album_${album.id}'),
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: isPrimary ? AppColors.primary : Colors.grey.shade200,
-          width: isPrimary ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        onTap: () => openPhotoAlbum(context, album),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(photoProviderIcon(album.provider),
-                    size: 22, color: AppColors.primary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      album.title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      [album.provider.label, ?source].join(' · '),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (isPrimary)
-                      const Text(
-                        'Primary',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.open_in_new_rounded,
-                  size: 16, color: AppColors.textMuted),
-              if (isMine || canMakePrimary || ownsGroup)
-                PopupMenuButton<VoidCallback>(
-                  key: ValueKey('photo_album_menu_${album.id}'),
-                  tooltip: 'Album options',
-                  icon: const Icon(Icons.more_vert_rounded, size: 18),
-                  onSelected: (action) => action(),
-                  itemBuilder: (_) => [
-                    if (canMakePrimary)
-                      PopupMenuItem(
-                        value: () => _run(
-                          context,
-                          () => ref
-                              .read(tripRepositoryProvider)
-                              .setPrimaryPhotoAlbum(album, siblings: albums),
-                        ),
-                        child: const Text('Make primary'),
-                      ),
-                    if (isMine)
-                      PopupMenuItem(
-                        value: () =>
-                            PhotoAlbumDialog.show(context, album: album),
-                        child: const Text('Edit'),
-                      ),
-                    if (isMine || ownsGroup)
-                      PopupMenuItem(
-                        value: () => _remove(context, ref),
-                        child: const Text('Remove'),
-                      ),
-                  ],
-                )
-              else
-                const SizedBox(width: 12),
-            ],
+    final actions = [
+      if (canMakePrimary)
+        MenuAction(
+          Icons.star_outline_rounded,
+          'Make it the main album',
+          () => _run(
+            context,
+            () => ref
+                .read(tripRepositoryProvider)
+                .setPrimaryPhotoAlbum(album, siblings: albums),
           ),
         ),
-      ),
+      if (isMine)
+        MenuAction(Icons.edit_outlined, 'Edit',
+            () => PhotoAlbumDialog.show(context, album: album)),
+      if (isMine || ownsGroup)
+        MenuAction(Icons.link_off_rounded, 'Remove', () => _remove(context, ref),
+            destructive: true),
+    ];
+    return RowEntry(
+      key: ValueKey('photo_album_${album.id}'),
+      icon: photoProviderIcon(album.provider),
+      title: album.title,
+      subtitle: [
+        if (isPrimary) 'Main album',
+        album.provider.label,
+        ?source,
+      ].join(' · '),
+      onTap: () => openPhotoAlbum(context, album),
+      padding: EdgeInsets.fromLTRB(16, 6, actions.isEmpty ? 16 : 4, 6),
+      end: actions.isEmpty
+          ? Icon(Icons.open_in_new_rounded,
+              size: 20, color: context.tide.inkMuted)
+          : ActionsButton(
+              key: ValueKey('photo_album_menu_${album.id}'),
+              tooltip: 'More for ${album.title}',
+              title: album.title,
+              actions: actions,
+            ),
     );
   }
 }
@@ -395,7 +252,7 @@ class _PhotoGrid extends ConsumerWidget {
     };
     if (services.isEmpty) {
       return const SliverToBoxAdapter(
-        child: _Note('Tap an album to see its photos where they are kept.'),
+        child: _Hint('Tap an album to see its photos where they are kept.'),
       );
     }
 
@@ -411,12 +268,22 @@ class _PhotoGrid extends ConsumerWidget {
     return SliverMainAxisGroup(
       slivers: [
         for (final service in unconnected)
-          SliverToBoxAdapter(child: _ConnectBanner(service: service)),
+          SliverToBoxAdapter(child: _ConnectNote(service: service)),
         for (final entry in feed.failed.entries)
           SliverToBoxAdapter(
-            child: _Note(
-              'Could not load "${entry.key.title}". ${entry.value}',
-              onRetry: () => ref.invalidate(activeTripPhotoFeedProvider),
+            child: Padding(
+              padding: const EdgeInsets.only(top: TideSpace.s3),
+              child: NoteBanner(
+                icon: Icons.warning_amber_rounded,
+                tone: NoteTone.warn,
+                title: '${entry.key.title} couldn\'t be loaded',
+                text: '${entry.value}',
+                action: TextButton(
+                  onPressed: () =>
+                      ref.invalidate(activeTripPhotoFeedProvider),
+                  child: const Text('Try again'),
+                ),
+              ),
             ),
           ),
         if (feedState.isLoading && photos.isEmpty)
@@ -430,29 +297,22 @@ class _PhotoGrid extends ConsumerWidget {
             feed.failed.isEmpty &&
             unconnected.length < services.length)
           const SliverToBoxAdapter(
-            child: _Note('No photos in the connected albums yet.'),
+            child: _Hint('No photos in the connected albums yet.'),
           ),
         for (final day in feed.days) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-              child: Text(
-                day.date == null
-                    ? day.label
-                    : '${day.label} · ${_dayFormat.format(day.date!)}',
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+              padding: const EdgeInsets.only(top: 12, bottom: 8),
+              child: GroupTitle(day.date == null
+                  ? day.label
+                  : '${day.label} · ${DateFormatters.dayHeader.format(day.date!)}'),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: _dayGrid(
-              context,
-              photos,
-              (offset += day.photos.length) - day.photos.length,
-              day.photos.length,
-            ),
+          _dayGrid(
+            context,
+            photos,
+            (offset += day.photos.length) - day.photos.length,
+            day.photos.length,
           ),
         ],
       ],
@@ -481,7 +341,7 @@ class _PhotoGrid extends ConsumerWidget {
             key: ValueKey('photo_${photo.id}'),
             onTap: () => PhotoLightbox.open(context, photos, first + i),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(TideRadius.small),
               child: _NetworkPhoto(
                 url: photo.thumbnailUrl,
                 headers: photo.headers,
@@ -512,68 +372,44 @@ class _NetworkPhoto extends StatelessWidget {
         headers: headers.isEmpty ? null : headers,
         fit: fit,
         errorBuilder: (_, _, _) => Container(
-          color: Colors.grey.shade200,
+          color: context.tide.line,
           alignment: Alignment.center,
-          child: const Icon(Icons.broken_image_outlined,
-              color: AppColors.textMuted),
+          child: Icon(Icons.broken_image_outlined,
+              color: context.tide.inkMuted),
         ),
       );
 }
 
-class _Note extends StatelessWidget {
+class _Hint extends StatelessWidget {
   final String text;
-  final VoidCallback? onRetry;
-
-  const _Note(this.text, {this.onRetry});
+  const _Hint(this.text);
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-            if (onRetry != null)
-              TextButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
+        padding: const EdgeInsets.only(top: TideSpace.s4),
+        child: Text(text,
+            style: TideText.body.copyWith(color: context.tide.inkMuted)),
       );
 }
 
-class _ConnectBanner extends ConsumerWidget {
+class _ConnectNote extends ConsumerWidget {
   final PhotoProviderType service;
-
-  const _ConnectBanner({required this.service});
+  const _ConnectNote({required this.service});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Connect ${service.label} to see its photos here.',
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+        padding: const EdgeInsets.only(top: TideSpace.s3),
+        child: NoteBanner(
+          icon: Icons.cloud_outlined,
+          title: 'See the photos here',
+          text: 'Connect ${service.label} for this.',
+          action: TextButton(
             key: ValueKey('connect_${service.id}'),
             onPressed: () => connectPhotoService(context, ref, service),
             child: const Text('Connect'),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      );
 }
 
 /// Signs in to a photo service. Returns whether it worked.
@@ -638,13 +474,13 @@ class _PhotoLightboxState extends State<PhotoLightbox> {
     final at = photo.capturedAt;
     return Scaffold(
       key: const ValueKey('photo_lightbox'),
-      backgroundColor: Colors.black,
+      backgroundColor: TideFixed.viewer,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: TideFixed.viewer,
+        foregroundColor: TideFixed.onViewer,
         title: Text(
           '${_index + 1} of ${widget.photos.length}',
-          style: const TextStyle(fontSize: 15),
+          style: TideText.bodyStrong,
         ),
       ),
       body: Column(
@@ -671,10 +507,11 @@ class _PhotoLightboxState extends State<PhotoLightbox> {
                 [
                   ?photo.ownerPartyName,
                   photo.albumTitle,
-                  if (at != null) _dayFormat.format(at),
+                  if (at != null) DateFormatters.dayHeader.format(at),
                 ].join(' · '),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
+                style: TideText.detail
+                    .copyWith(color: context.tide.onHeaderMuted),
               ),
             ),
           ),

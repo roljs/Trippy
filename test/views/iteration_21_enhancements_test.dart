@@ -8,9 +8,10 @@ import 'package:trippy/data/repositories/trip_repository.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_activity_sheet.dart';
-import 'package:trippy/views/common/notes_and_attachments_section.dart';
+import 'package:trippy/views/common/docs_and_links_section.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
-import 'package:trippy/views/logistics/widgets/stay_header_bridge_widget.dart';
+import '../helpers/day.dart';
+import 'package:trippy/views/logistics/logistics_view.dart';
 
 class TestTripRepository extends MockTripRepository {
   final List<Activity> updatedActivities = [];
@@ -27,7 +28,7 @@ void main() {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -94,11 +95,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1. Booking details are kept on the stay itself
-        expect(find.text('Linked to Stay'), findsWidgets);
-        expect(find.text('Confirmation / Booking Reference'), findsNothing);
+        expect(find.text('Address and booking come from the stay'), findsOneWidget);
+        expect(keyed('section_header_booking_status'), findsNothing);
 
         // 2. Redundant "Location / Address (Linked Stay)" field should NOT be displayed
-        expect(find.text('Location / Address (Linked Stay)'), findsNothing);
+        expect(keyed('location_field_0'), findsNothing);
       });
 
       testWidgets('Shows Booking Status and Confirmation Ref for standard attraction activities',
@@ -121,9 +122,13 @@ void main() {
         await tester.pumpAndSettle();
 
         // Booking Status and Confirmation Ref should be present for attractions
-        expect(find.text('Booking Status'), findsOneWidget);
-        expect(find.text('Confirmation / Booking Reference'), findsOneWidget);
-        expect(find.text('Location / Address'), findsOneWidget);
+        final booking = keyed('section_header_booking_status');
+        expect(booking, findsOneWidget);
+        expect(keyed('location_field_0'), findsOneWidget);
+        await tester.ensureVisible(booking);
+        await tester.tap(booking);
+        await tester.pumpAndSettle();
+        expect(keyed('activity_code_field'), findsOneWidget);
       });
     });
 
@@ -155,7 +160,7 @@ void main() {
         expect(AttachmentUploadHelper.formatAttachmentLabel(encodedAttachment), 'Hotel Voucher');
       });
 
-      testWidgets('NotesAndAttachmentsSection displays friendly names and allows editing',
+      testWidgets('DocsAndLinksSection displays friendly names and allows editing',
           (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1280, 1000);
         tester.view.devicePixelRatio = 1.0;
@@ -163,21 +168,21 @@ void main() {
 
         List<String> links = <String>['My Booking Guide|https://example.com/guide'];
         List<String> attachments = <String>['Passport Copy|passport_scan.png'];
-        final notesController = TextEditingController();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: StatefulBuilder(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
                 builder: (context, setState) {
-                  return NotesAndAttachmentsSection(
-                    notesController: notesController,
+                  return DocsAndLinksSection(
                     links: links,
                     onLinksChanged: (updated) => setState(() => links = updated),
                     attachments: attachments,
                     onAttachmentsChanged: (updated) => setState(() => attachments = updated),
                   );
                 },
+                ),
               ),
             ),
           ),
@@ -190,17 +195,17 @@ void main() {
         expect(find.text('https://example.com/guide'), findsNothing);
 
         // 2. Edit link dialog test: tap edit button on link chip
-        final editLinkBtn = find.byKey(const ValueKey('link_chip_edit_0'));
-        expect(editLinkBtn, findsOneWidget);
-        await tester.tap(editLinkBtn);
+        await tester.tap(find.byKey(const ValueKey('link_menu_0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Edit Link'), findsOneWidget);
+        expect(find.text('Edit link'), findsOneWidget);
         expect(find.text('My Booking Guide'), findsWidgets); // TextField value
         expect(find.text('https://example.com/guide'), findsWidgets); // TextField value
 
         // Enter new friendly name
-        final nameField = find.byKey(const ValueKey('edit_link_name_field'));
+        final nameField = find.byKey(const ValueKey('entry_name_field'));
         await tester.enterText(nameField, 'Updated Guide');
         await tester.tap(find.text('Save'));
         await tester.pumpAndSettle();
@@ -211,7 +216,7 @@ void main() {
     });
 
     group('3. Itinerary Full View Stay Header Badge Removal', () {
-      testWidgets('StayHeaderBridgeWidget does not show redundant hotel-1N badge',
+      testWidgets('The bar of a stay does not show redundant hotel-1N badge',
           (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1280, 1000);
         tester.view.devicePixelRatio = 1.0;
@@ -219,20 +224,16 @@ void main() {
 
         final stay = thaiBundle.stays.first;
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: StayHeaderBridgeWidget(
-                stay: stay,
-                cityName: 'Bangkok',
-                width: 600.0,
-              ),
-            ),
-          ),
+          createProviderScope(child: const LogisticsView()),
         );
         await tester.pumpAndSettle();
 
         // Verify Stay name is displayed
-        expect(find.text(stay.name), findsOneWidget);
+        expect(
+            find.descendant(
+                of: keyed('board_stay_${stay.id}'),
+                matching: find.text(stay.name)),
+            findsOneWidget);
 
         // Verify the old badge like "HOTEL • 1N" or "RESORT • 2N" is NOT displayed
         expect(find.text('${stay.type.displayName.toUpperCase()} • ${stay.nights}N'), findsNothing);
@@ -316,8 +317,9 @@ void main() {
         final dragTarget = tester.widget<DragTarget<Activity>>(dragTargetFinder);
         final targetBox = tester.renderObject(dragTargetFinder) as RenderBox;
 
+        // The first hour starts 10 below the top of the target
         // Test 1: Drop at minute 860 (14:20) -> snaps to 14:15
-        final dropPos1 = targetBox.localToGlobal(const Offset(100, 860.0));
+        final dropPos1 = targetBox.localToGlobal(const Offset(100, 10 + 860.0));
         dragTarget.onAcceptWithDetails!(
           DragTargetDetails<Activity>(
             data: testActivity,
@@ -330,8 +332,8 @@ void main() {
         expect(repo.updatedActivities.last.startTime, '14:15');
         expect(repo.updatedActivities.last.endTime, '15:15');
 
-        // Test 2: Drop at minute 865 (14:25) -> snaps to 14:30
-        final dropPos2 = targetBox.localToGlobal(const Offset(100, 865.0));
+        // Test 2: Drop at minute 868 (14:28) -> snaps to 14:30
+        final dropPos2 = targetBox.localToGlobal(const Offset(100, 10 + 868.0));
         dragTarget.onAcceptWithDetails!(
           DragTargetDetails<Activity>(
             data: testActivity,
@@ -376,7 +378,7 @@ void main() {
 
         final targetBox = tester.renderObject(dragTargetFinder) as RenderBox;
         // Hover at 11:38 (698 minutes) -> snaps to 11:45 (705 minutes)
-        final globalHoverPos = targetBox.localToGlobal(const Offset(100, 698.0));
+        final globalHoverPos = targetBox.localToGlobal(const Offset(100, 10 + 698.0));
 
         dragTarget.onMove!(
           DragTargetDetails<Activity>(
@@ -389,8 +391,11 @@ void main() {
         // Verify ghost card appears
         final ghostCard = find.byKey(const ValueKey('timeline_ghost_card'));
         expect(ghostCard, findsOneWidget);
-        expect(find.text('Drop here (15m)'), findsOneWidget);
-        expect(find.text('11:45 – 12:45'), findsOneWidget);
+        // From 11:45, an hour long, on the grid of the drag target
+        final ghost = tester.getRect(ghostCard);
+        final grid = tester.getRect(dragTargetFinder);
+        final hour = ghost.height;
+        expect((ghost.top - grid.top - 10) / hour, closeTo(11.75, .02));
 
         // onLeave clears the ghost card
         dragTarget.onLeave!(testActivity);

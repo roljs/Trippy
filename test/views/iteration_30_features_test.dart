@@ -11,6 +11,7 @@ import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/location_selection_dialog.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/widgets/activity_card_widget.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _TestFocusedTripDateNotifier extends FocusedTripDateNotifier {
   final DateTime _initial;
@@ -106,21 +107,21 @@ void main() {
       await tester.tap(find.text('Open Dialog'));
       await tester.pumpAndSettle();
 
-      // Dialog is open and shows 3 tabs
+      // Dialog is open and shows the kinds of places
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
-      expect(find.text('Stays (1)'), findsOneWidget);
-      expect(find.text('Activities (0)'), findsOneWidget);
-      expect(find.text('Airports (2)'), findsOneWidget);
+      expect(find.text('Stays'), findsOneWidget);
+      expect(find.text('Activities'), findsOneWidget);
+      expect(find.text('Airports'), findsOneWidget);
 
       // Switch to Airports tab
-      await tester.tap(find.text('Airports (2)'));
+      await tester.tap(find.text('Airports'));
       await tester.pumpAndSettle();
 
       // Both departure and arrival airports are rendered
       expect(find.byKey(const ValueKey('location_picker_airport_Bangkok (BKK)')), findsOneWidget);
       expect(find.byKey(const ValueKey('location_picker_airport_Chiang Mai (CNX)')), findsOneWidget);
-      expect(find.text('Departure • Thai Airways TG 102'), findsOneWidget);
-      expect(find.text('Arrival • Thai Airways TG 102'), findsOneWidget);
+      expect(find.textContaining('Departure, Thai Airways TG 102'), findsOneWidget);
+      expect(find.textContaining('Arrival, Thai Airways TG 102'), findsOneWidget);
 
       // Select Chiang Mai (CNX)
       await tester.tap(find.byKey(const ValueKey('location_picker_airport_Chiang Mai (CNX)')));
@@ -179,8 +180,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
-      expect(find.text('Airports (2)'), findsOneWidget);
-      await tester.tap(find.text('Airports (2)'));
+      expect(find.text('Airports'), findsOneWidget);
+      await tester.tap(find.text('Airports'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('location_picker_airport_Chiang Mai Airport (CNX)')));
@@ -190,9 +191,9 @@ void main() {
       expect(find.text('Chiang Mai Airport (CNX)'), findsWidgets);
 
       // 2. Switch category to Transport
-      final transportChip = find.byKey(const ValueKey('category_chip_transport'));
-      await tester.ensureVisible(transportChip);
-      await tester.tap(transportChip);
+      await tapKey(
+          tester, 'activity_category_dropdown_ActivityCategory.attraction');
+      await tester.tap(find.text('Transport').last);
       await tester.pumpAndSettle();
 
       // 3. Test transport From location picker button
@@ -202,7 +203,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
-      await tester.tap(find.text('Airports (2)'));
+      await tester.tap(find.text('Airports'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('location_picker_airport_Suvarnabhumi Airport (BKK)')));
@@ -222,7 +223,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
-      await tester.tap(find.text('Airports (2)'));
+      await tester.tap(find.text('Airports'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('location_picker_airport_Chiang Mai Airport (CNX)')));
@@ -238,7 +239,7 @@ void main() {
     // -------------------------------------------------------------------------
     // Requirement 2: Flight Title Formatting for Wake-Up and Sleep-At
     // -------------------------------------------------------------------------
-    testWidgets('Req 2: Display title for flight-backed Wake-Up and Sleep-At is formatted strictly as "Flight: Airline FlightNumber"',
+    testWidgets('Req 2: Display title for flight-backed Wake-Up and Sleep-At is formatted as "Flight: FlightNumber"',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -294,21 +295,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Double tap header to expand from compact mode so Wake-Up and Sleep-At are shown
-      final headerGesture = find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      expect(headerGesture, findsOneWidget);
-      await tester.tap(headerGesture);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(headerGesture);
-      await tester.pumpAndSettle();
-
       // Check Wake Up title
-      expect(find.text('WAKE UP AT'), findsOneWidget);
-      expect(find.text('Flight: Singapore Airlines SQ 970'), findsOneWidget);
+      expect(find.text('Wake up'), findsOneWidget);
+      expect(find.text('Flight: SQ 970'), findsOneWidget);
 
       // Check Sleep At title
-      expect(find.text('SLEEP AT'), findsOneWidget);
-      expect(find.text('Flight: Thai Airways TG 678'), findsOneWidget);
+      expect(find.text('Sleep at'), findsOneWidget);
+      expect(find.text('Flight: TG 678'), findsOneWidget);
 
       // Verify that the old titles are not present
       expect(find.textContaining('Arrival Flight ('), findsNothing);

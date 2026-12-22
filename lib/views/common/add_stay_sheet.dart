@@ -1,1111 +1,522 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
 import '../../core/utils/date_formatters.dart';
-import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
-import '../../state/travel_wallet_providers.dart';
+import '../../state/plan_actions.dart';
 import '../../state/trip_providers.dart';
-import 'add_activity_sheet.dart';
+import '../plans/plan_parts.dart';
+import '../ui/ui.dart';
 import 'group_item_controls_section.dart';
 import 'group_party_details_section.dart';
-import 'details_docs_tabs.dart';
-import 'notes_and_attachments_section.dart';
+import 'item_tabs.dart';
 import 'modification_source_badge.dart';
+import 'open_editors.dart';
+import 'plan_editor.dart';
 
 class AddStaySheet extends ConsumerStatefulWidget {
   final Stay? stayToEdit;
   final DateTime? initialCheckInDate;
   final DateTime? initialCheckOutDate;
+  final ItemTab initialTab;
 
   const AddStaySheet({
     super.key,
     this.stayToEdit,
     this.initialCheckInDate,
     this.initialCheckOutDate,
+    this.initialTab = ItemTab.details,
   });
 
   @override
   ConsumerState<AddStaySheet> createState() => _AddStaySheetState();
 }
 
-class _AddStaySheetState extends ConsumerState<AddStaySheet> {
-  final _nameController = TextEditingController();
-  final _addressController = TextEditingController();
-  final _confirmationController = TextEditingController();
-  final _notesController = TextEditingController();
-  List<String> _links = [];
-  List<String> _attachments = [];
-  Map<String, AttachmentMeta> _attachmentMeta = {};
-  bool _showDocs = false;
-  bool _isSaving = false;
+class _AddStaySheetState extends ConsumerState<AddStaySheet>
+    with PlanEditor<AddStaySheet> {
+  final _name = TextEditingController();
+  final _address = TextEditingController();
+  final _code = TextEditingController();
 
-  // Overnight Flight fields
-  final _flightAirlineController = TextEditingController();
-  final _flightNumController = TextEditingController();
-  final _flightOriginController = TextEditingController();
-  final _flightDestController = TextEditingController();
+  // Only for a night in the air
+  final _airline = TextEditingController();
+  final _number = TextEditingController();
+  final _from = TextEditingController();
+  final _to = TextEditingController();
 
-  late StayType _stayType;
-  late DateTime _checkInDate;
-  late DateTime _checkOutDate;
-  String _checkInTime = '15:00';
-  String _checkOutTime = '11:00';
-  bool _createCheckInOutActivities = true;
-  bool? _userSetCheckInOut;
-  bool _isVisibleToGroup = true;
+  late StayType _type;
+  late DateTime _checkIn;
+  late DateTime _checkOut;
+  TimeOfDay _timeIn = const TimeOfDay(hour: 15, minute: 0);
+  TimeOfDay _timeOut = const TimeOfDay(hour: 11, minute: 0);
+  bool _addsEntries = true;
+
+  Stay? get _edited => widget.stayToEdit;
+
+  @override
+  Object? get original => _edited;
+
+  @override
+  GroupItemType get type => GroupItemType.stay;
+
+  @override
+  AttachmentCategory get documentCategory =>
+      AttachmentCategory.hotelConfirmation;
+
+  List<TextEditingController> get _controllers =>
+      [_name, _address, _code, _airline, _number, _from, _to];
+
+  @override
+  List<Object?> get fields => [
+        for (final c in _controllers) c.text,
+        _type,
+        _checkIn,
+        _checkOut,
+        _timeIn,
+        _timeOut,
+      ];
 
   @override
   void initState() {
     super.initState();
-    final edit = widget.stayToEdit;
+    final edit = _edited;
     if (edit != null) {
-      _stayType = edit.type;
-      _nameController.text = edit.name;
-      _addressController.text = edit.address ?? '';
-      _confirmationController.text = edit.confirmationCode ?? '';
-      _notesController.text = edit.notes ?? '';
-      _links = edit.links.toList();
-      _attachments = edit.attachments.toList();
-      _attachmentMeta = edit.attachmentMeta;
-      _checkInDate = edit.checkInDate;
-      _checkOutDate = edit.checkOutDate;
-      _checkInTime = edit.checkInTime ?? '15:00';
-      _checkOutTime = edit.checkOutTime ?? '11:00';
-      _isVisibleToGroup = edit.isVisibleToGroup;
-
-      if (edit.overnightFlight != null) {
-        _flightAirlineController.text = edit.overnightFlight!.airline;
-        _flightNumController.text = edit.overnightFlight!.flightNumber;
-        _flightOriginController.text = edit.overnightFlight!.departureAirport;
-        _flightDestController.text = edit.overnightFlight!.arrivalAirport;
+      _type = edit.type;
+      _name.text = edit.name;
+      _address.text = edit.address ?? '';
+      _code.text = edit.confirmationCode ?? '';
+      notes = edit.notes ?? '';
+      links = [...edit.links];
+      attachments = [...edit.attachments];
+      attachmentMeta = edit.attachmentMeta;
+      _checkIn = edit.checkInDate;
+      _checkOut = edit.checkOutDate;
+      _timeIn = parseTime(edit.checkInTime) ?? _timeIn;
+      _timeOut = parseTime(edit.checkOutTime) ?? _timeOut;
+      visibleToGroup = edit.isVisibleToGroup;
+      final flight = edit.overnightFlight;
+      if (flight != null) {
+        _airline.text = flight.airline;
+        _number.text = flight.flightNumber;
+        _from.text = flight.departureAirport;
+        _to.text = flight.arrivalAirport;
       }
     } else {
-      _stayType = StayType.hotel;
-      final activeTrip = ref.read(activeTripProvider);
-      _isVisibleToGroup =
-          activeTrip?.groupDefaultVisibility.defaultItemVisible ?? true;
-      final defaultStart = activeTrip?.startDate ?? DateTime.now();
-      _checkInDate = widget.initialCheckInDate ?? defaultStart;
-      _checkOutDate = widget.initialCheckOutDate ??
-          DateTime(_checkInDate.year, _checkInDate.month, _checkInDate.day + 1);
+      _type = StayType.hotel;
+      final trip = ref.read(activeTripProvider);
+      visibleToGroup = trip?.groupDefaultVisibility.defaultItemVisible ?? true;
+      _checkIn =
+          widget.initialCheckInDate ?? trip?.startDate ?? DateTime.now();
+      _checkOut = widget.initialCheckOutDate ??
+          DateTime(_checkIn.year, _checkIn.month, _checkIn.day + 1);
     }
-  }
-
-  /// Null for an item that is not saved yet.
-  SaveAttachment? _attachmentSaver() {
-    final id = widget.stayToEdit?.id;
-    if (id == null) return null;
-    final item = editableItemProvider((type: GroupItemType.stay, id: id));
-    if (ref.watch(item) == null) return null;
-    return (attachment, {replaces, meta}) => saveAttachment(
-          ref.read(tripRepositoryProvider),
-          ref.read(item)!,
-          attachment,
-          replaces: replaces,
-          meta: meta,
-        );
+    startEditor();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final activeTrip = ref.watch(activeTripProvider);
-    final repo = ref.watch(tripRepositoryProvider);
-    final isEditing = widget.stayToEdit != null;
-
-    if (activeTrip == null) return const SizedBox.shrink();
-
-    final isOvernightFlight = _stayType == StayType.overnightFlight;
-    final allActivities = ref.watch(activeTripActivitiesProvider).value ?? [];
-    final linkedActivities = isEditing
-        ? allActivities.where((a) =>
-            widget.stayToEdit!.linkedActivityIds.contains(a.id) ||
-            a.stayId == widget.stayToEdit!.id).toList()
-        : <Activity>[];
-
-    final checkInActs = linkedActivities.where((a) {
-      final title = a.title.toLowerCase();
-      return title.contains('check-in') ||
-          title.contains('check in') ||
-          a.id.endsWith('_in');
-    }).toList();
-
-    final checkOutActs = linkedActivities.where((a) {
-      final title = a.title.toLowerCase();
-      return title.contains('check-out') ||
-          title.contains('checkout') ||
-          title.contains('check out') ||
-          a.id.endsWith('_out');
-    }).toList();
-
-    final hasLinkedCheckIn = checkInActs.isNotEmpty;
-    final hasLinkedCheckOut = checkOutActs.isNotEmpty;
-
-    if (_userSetCheckInOut == null && isEditing) {
-      _createCheckInOutActivities = (hasLinkedCheckIn || hasLinkedCheckOut);
+  void dispose() {
+    for (final c in _controllers) {
+      c.dispose();
     }
-
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final effectiveBottomPadding = bottomInset + 16;
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: EdgeInsets.only(
-          top: 20,
-          left: 20,
-          right: 20,
-          bottom: effectiveBottomPadding,
-        ),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isEditing ? 'Edit Stay / Transition' : 'Add Stay / Transition',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    if (isEditing &&
-                        (widget.stayToEdit!.lastModifiedAt != null ||
-                            widget.stayToEdit!.lastModifiedSource != null)) ...[
-                      const SizedBox(height: 4),
-                      ModificationSourceBadge(
-                        lastModifiedAt: widget.stayToEdit!.lastModifiedAt,
-                        lastModifiedSource: widget.stayToEdit!.lastModifiedSource,
-                      ),
-                    ],
-                  ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            DetailsDocsTabs(
-              showDocs: _showDocs,
-              docsCount: _links.length + _attachments.length,
-              onChanged: (docs) => setState(() => _showDocs = docs),
-            ),
-            const SizedBox(height: 14),
-
-            // Kept alive behind the other tab, so nothing typed gets lost.
-            Visibility(
-              visible: !_showDocs,
-              maintainState: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-            // Stay Type Segmented Button
-            const Text(
-              'Stay / Transition Type',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            SegmentedButton<StayType>(
-              segments: const [
-                ButtonSegment(
-                  value: StayType.hotel,
-                  label: Text('Hotel'),
-                  icon: Icon(Icons.hotel_rounded, size: 16),
-                ),
-                ButtonSegment(
-                  value: StayType.rental,
-                  label: Text('Rental'),
-                  icon: Icon(Icons.holiday_village_rounded, size: 16),
-                ),
-                ButtonSegment(
-                  value: StayType.overnightFlight,
-                  label: Text('Night Flight'),
-                  icon: Icon(Icons.flight_takeoff_rounded, size: 16),
-                ),
-              ],
-              selected: {_stayType},
-              onSelectionChanged: (set) {
-                setState(() => _stayType = set.first);
-              },
-            ),
-            const SizedBox(height: 16),
-
-            // Dates Spanned
-            const Text(
-              'Dates of Transition / Stay',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final range = await showDateRangePicker(
-                  context: context,
-                  firstDate: activeTrip.startDate.subtract(const Duration(days: 2)),
-                  lastDate: activeTrip.endDate.add(const Duration(days: 2)),
-                  initialDateRange:
-                      DateTimeRange(start: _checkInDate, end: _checkOutDate),
-                );
-                if (range != null) {
-                  setState(() {
-                    _checkInDate = range.start;
-                    _checkOutDate = range.end;
-                  });
-                }
-              },
-              icon: const Icon(Icons.calendar_month_rounded, size: 18),
-              label: Text(
-                '${DateFormatters.shortDate.format(_checkInDate)} → ${DateFormatters.shortDate.format(_checkOutDate)} (${DateTime.utc(_checkOutDate.year, _checkOutDate.month, _checkOutDate.day).difference(DateTime.utc(_checkInDate.year, _checkInDate.month, _checkInDate.day)).inDays} nights)',
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            if (!isOvernightFlight) ...[
-              // Hotel / Rental Fields
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Lodging Name',
-                  hintText: 'e.g. Grand Hyatt Tokyo',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _addressController,
-                decoration: InputDecoration(
-                  labelText: 'Address',
-                  hintText: 'e.g. 6-10-3 Roppongi, Minato City',
-                  prefixIcon: IconButton(
-                    icon: const Icon(Icons.location_on_outlined, size: 18),
-                    tooltip: 'Open in Map',
-                    onPressed: () => MapLauncherHelper.openAddress(_addressController.text),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Check-in Time',
-                        hintText: '15:00',
-                      ),
-                      onChanged: (val) => _checkInTime = val,
-                      controller: TextEditingController(text: _checkInTime),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Check-out Time',
-                        hintText: '11:00',
-                      ),
-                      onChanged: (val) => _checkOutTime = val,
-                      controller: TextEditingController(text: _checkOutTime),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _confirmationController,
-                decoration: const InputDecoration(
-                  labelText: 'Confirmation Code',
-                  hintText: 'e.g. GH-82910',
-                ),
-              ),
-            ] else ...[
-              // Overnight Flight Fields
-              TextField(
-                controller: _flightAirlineController,
-                decoration: const InputDecoration(
-                  labelText: 'Airline',
-                  hintText: 'e.g. Japan Airlines',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _flightNumController,
-                decoration: const InputDecoration(
-                  labelText: 'Flight Number',
-                  hintText: 'e.g. JL060',
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _flightOriginController,
-                      decoration: const InputDecoration(
-                        labelText: 'Origin Airport',
-                        hintText: 'e.g. KIX',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _flightDestController,
-                      decoration: const InputDecoration(
-                        labelText: 'Destination Airport',
-                        hintText: 'e.g. SFO',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
-
-
-            // Linked Check-in / Check-out Activities Section (shown when editing or when linked activities exist)
-            if (linkedActivities.isNotEmpty) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.stayContainer.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.stay.withValues(alpha: 0.3)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.hotel_rounded, size: 16, color: AppColors.stay),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Linked Check-in / Check-out Activities (${linkedActivities.length})',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.stay,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (widget.stayToEdit != null)
-                          InkWell(
-                            onTap: () => _showLinkActivityDialog(context, ref, widget.stayToEdit!, allActivities),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: AppColors.stay.withValues(alpha: 0.4)),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.add_link_rounded, size: 13, color: AppColors.stay),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Link Activity',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.stay,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...linkedActivities.map((act) {
-                      final isCheckIn = act.title.toLowerCase().contains('check-in') ||
-                          act.title.toLowerCase().contains('check in') ||
-                          act.id.endsWith('_in');
-                      final isCheckOut = act.title.toLowerCase().contains('check-out') ||
-                          act.title.toLowerCase().contains('checkout') ||
-                          act.id.endsWith('_out');
-                      final icon = isCheckIn
-                          ? Icons.login_rounded
-                          : (isCheckOut ? Icons.logout_rounded : Icons.hotel_rounded);
-
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade200),
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
-                              builder: (ctx) => AddActivitySheet(activityToEdit: act),
-                            );
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            child: Row(
-                              children: [
-                                Icon(icon, size: 16, color: AppColors.stay),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        act.title,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.textPrimary,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        '${DateFormatters.shortDate.format(act.date)}  •  ${DateFormatters.formatTimeString(act.startTime)}${act.location != null ? "  •  ${act.location}" : ""}',
-                                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.textMuted),
-                                if (widget.stayToEdit != null) ...[
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    icon: Icon(Icons.link_off_rounded, size: 16, color: Colors.amber.shade800),
-                                    tooltip: 'Unlink Activity',
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                    onPressed: () async {
-                                      final remainingIds = widget.stayToEdit!.linkedActivityIds.where((id) => id != act.id).toList();
-                                      await repo.updateStay(widget.stayToEdit!.copyWith(linkedActivityIds: remainingIds));
-                                      await repo.updateActivity(act.copyWith(clearStayId: true));
-                                    },
-                                  ),
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                                    tooltip: 'Delete Activity',
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                    onPressed: () async {
-                                      final confirm = await showDialog<bool>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          title: const Text('Delete Activity'),
-                                          content: Text('Are you sure you want to permanently delete "${act.title}"?'),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () => Navigator.pop(ctx, false),
-                                              child: const Text('Cancel'),
-                                            ),
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                                              onPressed: () => Navigator.pop(ctx, true),
-                                              child: const Text('Delete', style: TextStyle(color: Colors.white)),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                      if (confirm == true) {
-                                        final remainingIds = widget.stayToEdit!.linkedActivityIds.where((id) => id != act.id).toList();
-                                        await repo.updateStay(widget.stayToEdit!.copyWith(linkedActivityIds: remainingIds));
-                                        await repo.deleteActivity(activeTrip.id, act.id);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ],
-
-            // Option to auto-create check-in and check-out activities when adding a new stay
-            if (!isEditing && !isOvernightFlight) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: _createCheckInOutActivities
-                      ? AppColors.stayContainer.withValues(alpha: 0.35)
-                      : Colors.grey.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _createCheckInOutActivities
-                        ? AppColors.stay.withValues(alpha: 0.4)
-                        : Colors.grey.shade300,
-                  ),
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: CheckboxListTile(
-                    value: _createCheckInOutActivities,
-                    activeColor: AppColors.stay,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    title: const Text(
-                      'Automatically create Check-in & Check-out activities',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      'Schedules Check-in on ${DateFormatters.shortDate.format(_checkInDate)} at $_checkInTime, and Check-out on ${DateFormatters.shortDate.format(_checkOutDate)} at $_checkOutTime',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                    ),
-                    onChanged: (val) {
-                      setState(() {
-                        _userSetCheckInOut = val ?? false;
-                        _createCheckInOutActivities = val ?? false;
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 8),
-            TextField(
-              controller: _notesController,
-              minLines: 1,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Notes',
-                hintText:
-                    'Enter notes, tips, confirmation details, or instructions...',
-                prefixIcon: Icon(Icons.note_alt_outlined, size: 18),
-                alignLabelWithHint: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            GroupItemControlsSection(
-              itemType: GroupItemType.stay,
-              isEditingExisting: isEditing,
-              isGroupItem: widget.stayToEdit?.isGroupItem ?? false,
-              groupId: widget.stayToEdit?.groupId ?? activeTrip.groupId,
-              ownerTripId: widget.stayToEdit?.ownerTripId,
-              ownerPartyName: widget.stayToEdit?.ownerPartyName,
-              participantTripIds: widget.stayToEdit?.participantTripIds,
-              excludedTripIds: widget.stayToEdit?.excludedTripIds ?? const [],
-              isVisibleToGroup: _isVisibleToGroup,
-              onVisibilityChanged: (val) =>
-                  setState(() => _isVisibleToGroup = val),
-              onUpgradeToGroup: (isEditing && activeTrip.isInGroup)
-                  ? (participantIds) async {
-                      await repo.upgradeStayToGroup(
-                        groupId: activeTrip.groupId!,
-                        stay: widget.stayToEdit!,
-                        ownerPartyName: activeTrip.groupPartyName ?? 'You',
-                        participantTripIds: participantIds,
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  : null,
-              onDowngradeFromGroup: (isEditing &&
-                      (widget.stayToEdit?.isGroupItem ?? false) &&
-                      widget.stayToEdit?.groupId != null)
-                  ? () async {
-                      await repo.downgradeGroupStay(
-                        groupId: widget.stayToEdit!.groupId!,
-                        groupStay: widget.stayToEdit!,
-                        targetTripId: activeTrip.id,
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  : null,
-              onTransferOwnership: (isEditing &&
-                      (widget.stayToEdit?.isGroupItem ?? false) &&
-                      widget.stayToEdit?.groupId != null)
-                  ? (newOwner) async {
-                      await repo.transferGroupItemOwnership(
-                        groupId: widget.stayToEdit!.groupId!,
-                        itemType: GroupItemType.stay,
-                        itemId: widget.stayToEdit!.id,
-                        newOwnerTripId: newOwner.tripId,
-                        newOwnerPartyName: newOwner.displayName,
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  : null,
-              onUpdateParticipants: (isEditing &&
-                      (widget.stayToEdit?.isGroupItem ?? false))
-                  ? (participantIds) async {
-                      await repo.updateGroupStay(
-                        widget.stayToEdit!.copyWith(
-                          participantTripIds: participantIds,
-                          clearParticipantTripIds: participantIds == null,
-                        ),
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  : null,
-              onToggleParticipation: (isEditing &&
-                      (widget.stayToEdit?.isGroupItem ?? false) &&
-                      widget.stayToEdit?.groupId != null)
-                  ? (participating) async {
-                      await repo.setGroupItemParticipation(
-                        groupId: widget.stayToEdit!.groupId!,
-                        itemType: GroupItemType.stay,
-                        itemId: widget.stayToEdit!.id,
-                        partyTripId: activeTrip.id,
-                        isParticipating: participating,
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  : null,
-              quickAddLinkedLabel: 'Add my check-in activity',
-              onQuickAddLinkedPersonalActivity: (isEditing &&
-                      (widget.stayToEdit?.isGroupItem ?? false))
-                  ? () {
-                      final stay = widget.stayToEdit!;
-                      Navigator.pop(context);
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (ctx) => AddActivitySheet(
-                          initialDate: stay.checkInDate,
-                          initialTitle: 'Check-in: ${stay.name}',
-                          initialCategory: ActivityCategory.stay,
-                        ),
-                      );
-                    }
-                  : null,
-            ),
-            if (isEditing &&
-                (widget.stayToEdit?.isGroupItem ?? false) &&
-                widget.stayToEdit?.groupId != null) ...[
-              GroupPartyDetailsSection(
-                groupId: widget.stayToEdit!.groupId!,
-                itemType: GroupItemType.stay,
-                itemId: widget.stayToEdit!.id,
-              ),
-              const SizedBox(height: 12),
-            ],
-
-                ],
-              ),
-            ),
-            if (_showDocs)
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 260),
-                child: NotesAndAttachmentsSection(
-                  notesController: _notesController,
-                  showNotes: false,
-                  links: _links,
-                  attachments: _attachments,
-                  attachmentMeta: _attachmentMeta,
-                  defaultCategory: AttachmentCategory.hotelConfirmation,
-                  tripId: activeTrip.id,
-                  canUpload: ref.watch(canEditActiveTripProvider) &&
-                      (widget.stayToEdit?.isGroupItem != true ||
-                          widget.stayToEdit!.ownerTripId == activeTrip.id),
-                  onSaveAttachment: _attachmentSaver(),
-                  onLinksChanged: (updated) => setState(() => _links = updated),
-                  onAttachmentsChanged: (updated) =>
-                      setState(() => _attachments = updated),
-                  onAttachmentMetaChanged: (updated) =>
-                      setState(() => _attachmentMeta = updated),
-                ),
-              ),
-            const SizedBox(height: 12),
-
-            // Action Buttons (hidden when viewing a read-only peer or non-owned Group Stay)
-            if (!isEditing ||
-                ((widget.stayToEdit!.isGroupItem
-                        ? widget.stayToEdit!.ownerTripId == activeTrip.id
-                        : widget.stayToEdit!.tripId == activeTrip.id)))
-            Row(
-              children: [
-                if (isEditing) ...[
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    onPressed: () async {
-                      final confirm = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Delete Stay'),
-                          content: Text(
-                              'Are you sure you want to remove "${widget.stayToEdit!.name}"?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Cancel'),
-                            ),
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.red),
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('Delete',
-                                  style: TextStyle(color: Colors.white)),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirm == true) {
-                        if (widget.stayToEdit!.isGroupItem &&
-                            widget.stayToEdit!.groupId != null) {
-                          await repo.deleteGroupStay(
-                              widget.stayToEdit!.groupId!, widget.stayToEdit!.id);
-                        } else {
-                          await repo.deleteStay(
-                              activeTrip.id, widget.stayToEdit!.id);
-                        }
-                        if (context.mounted) Navigator.pop(context);
-                      }
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _isSaving ? null : () async {
-                      final name = isOvernightFlight
-                          ? 'Flight ${_flightNumController.text.trim()} (Overnight)'
-                          : _nameController.text.trim();
-
-                      if (name.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(isOvernightFlight
-                                ? 'Please enter a flight number.'
-                                : 'Please enter a stay name.'),
-                          ),
-                        );
-                        return;
-                      }
-
-                      Flight? overnightFlightObj;
-                      if (isOvernightFlight) {
-                        overnightFlightObj = Flight(
-                          id: 'flt_${DateTime.now().millisecondsSinceEpoch}',
-                          tripId: activeTrip.id,
-                          airline: _flightAirlineController.text.trim().isEmpty
-                              ? 'Airline'
-                              : _flightAirlineController.text.trim(),
-                          flightNumber: _flightNumController.text.trim(),
-                          departureAirport: _flightOriginController.text.trim(),
-                          arrivalAirport: _flightDestController.text.trim(),
-                          departureTime: DateTime(
-                            _checkInDate.year,
-                            _checkInDate.month,
-                            _checkInDate.day,
-                            21,
-                            0,
-                          ),
-                          arrivalTime: DateTime(
-                            _checkOutDate.year,
-                            _checkOutDate.month,
-                            _checkOutDate.day,
-                            14,
-                            0,
-                          ),
-                          isOvernight: true,
-                        );
-                      }
-
-                      final stayId = widget.stayToEdit?.id ??
-                          'stay_${DateTime.now().millisecondsSinceEpoch}';
-                      final initialLinkedActivityIds =
-                          List<String>.from(widget.stayToEdit?.linkedActivityIds ?? []);
-
-                      setState(() => _isSaving = true);
-                      try {
-                        if (!isOvernightFlight) {
-                          // 1. Check-In: update existing (always synced) or create new (when adding new stay)
-                          if (checkInActs.isNotEmpty) {
-                            final existingCheckIn = checkInActs.first;
-                            await repo.updateActivity(existingCheckIn.copyWith(
-                              stayId: stayId,
-                              date: _checkInDate,
-                              startTime: _checkInTime,
-                              title: 'Check-in: $name',
-                              location: _addressController.text.trim().isEmpty
-                                  ? name
-                                  : _addressController.text.trim(),
-                              bookingStatus: BookingStatus.booked,
-                              confirmationRef: _confirmationController.text.trim().isEmpty
-                                  ? null
-                                  : _confirmationController.text.trim(),
-                              notes: _notesController.text.trim().isEmpty
-                                  ? null
-                                  : _notesController.text.trim(),
-                            ));
-                            if (!initialLinkedActivityIds.contains(existingCheckIn.id)) {
-                              initialLinkedActivityIds.add(existingCheckIn.id);
-                            }
-                          } else if (!isEditing && _createCheckInOutActivities) {
-                            final inActId = 'act_${DateTime.now().millisecondsSinceEpoch}_in';
-                            final checkInAct = Activity(
-                              id: inActId,
-                              tripId: activeTrip.id,
-                              date: _checkInDate,
-                              startTime: _checkInTime,
-                              title: 'Check-in: $name',
-                              category: ActivityCategory.stay,
-                              location: _addressController.text.trim().isEmpty
-                                  ? name
-                                  : _addressController.text.trim(),
-                              bookingStatus: BookingStatus.booked,
-                              confirmationRef: _confirmationController.text.trim().isEmpty
-                                  ? null
-                                  : _confirmationController.text.trim(),
-                              notes: _notesController.text.trim().isEmpty
-                                  ? null
-                                  : _notesController.text.trim(),
-                              stayId: stayId,
-                            );
-                            await repo.addActivity(checkInAct);
-                            if (!initialLinkedActivityIds.contains(inActId)) {
-                              initialLinkedActivityIds.add(inActId);
-                            }
-                          }
-
-                          // 2. Check-Out: update existing (always synced) or create new (when adding new stay)
-                          if (checkOutActs.isNotEmpty) {
-                            final existingCheckOut = checkOutActs.first;
-                            await repo.updateActivity(existingCheckOut.copyWith(
-                              stayId: stayId,
-                              date: _checkOutDate,
-                              startTime: _checkOutTime,
-                              title: 'Check-out: $name',
-                              location: _addressController.text.trim().isEmpty
-                                  ? name
-                                  : _addressController.text.trim(),
-                              bookingStatus: BookingStatus.booked,
-                              confirmationRef: _confirmationController.text.trim().isEmpty
-                                  ? null
-                                  : _confirmationController.text.trim(),
-                              notes: _notesController.text.trim().isEmpty
-                                  ? null
-                                  : _notesController.text.trim(),
-                            ));
-                            if (!initialLinkedActivityIds.contains(existingCheckOut.id)) {
-                              initialLinkedActivityIds.add(existingCheckOut.id);
-                            }
-                          } else if (!isEditing && _createCheckInOutActivities) {
-                            final outActId = 'act_${DateTime.now().millisecondsSinceEpoch + 1}_out';
-                            final checkOutAct = Activity(
-                              id: outActId,
-                              tripId: activeTrip.id,
-                              date: _checkOutDate,
-                              startTime: _checkOutTime,
-                              title: 'Check-out: $name',
-                              category: ActivityCategory.stay,
-                              location: _addressController.text.trim().isEmpty
-                                  ? name
-                                  : _addressController.text.trim(),
-                              bookingStatus: BookingStatus.booked,
-                              confirmationRef: _confirmationController.text.trim().isEmpty
-                                  ? null
-                                  : _confirmationController.text.trim(),
-                              notes: _notesController.text.trim().isEmpty
-                                  ? null
-                                  : _notesController.text.trim(),
-                              stayId: stayId,
-                            );
-                            await repo.addActivity(checkOutAct);
-                            if (!initialLinkedActivityIds.contains(outActId)) {
-                              initialLinkedActivityIds.add(outActId);
-                            }
-                          }
-                        }
-
-                        final finalLinkedIds = initialLinkedActivityIds.toSet().toList();
-
-                        final stay = Stay(
-                          id: stayId,
-                          tripId: activeTrip.id,
-                          type: _stayType,
-                          name: name,
-                          address: _addressController.text.trim().isEmpty
-                              ? null
-                              : _addressController.text.trim(),
-                          checkInDate: _checkInDate,
-                          checkInTime: _checkInTime,
-                          checkOutDate: _checkOutDate,
-                          checkOutTime: _checkOutTime,
-                          confirmationCode:
-                              _confirmationController.text.trim().isEmpty
-                                  ? null
-                                  : _confirmationController.text.trim(),
-                          notes: _notesController.text.trim().isEmpty
-                              ? null
-                              : _notesController.text.trim(),
-                          links: _links,
-                          attachments: _attachments,
-                          attachmentMeta: _attachmentMeta.keepFor(_attachments),
-                          overnightFlight: overnightFlightObj,
-                          linkedActivityIds: finalLinkedIds,
-                          isVisibleToGroup: _isVisibleToGroup,
-                          groupId: widget.stayToEdit?.groupId,
-                          ownerTripId: widget.stayToEdit?.ownerTripId,
-                          ownerPartyName: widget.stayToEdit?.ownerPartyName,
-                          participantTripIds:
-                              widget.stayToEdit?.participantTripIds,
-                          excludedTripIds:
-                              widget.stayToEdit?.excludedTripIds ?? const [],
-                          promotedAt: widget.stayToEdit?.promotedAt,
-                        );
-
-                        if (isEditing && stay.isGroupItem) {
-                          await repo.updateGroupStay(stay);
-                        } else if (isEditing) {
-                          await repo.updateStay(stay);
-                        } else {
-                          await repo.addStay(stay);
-                        }
-
-                        if (context.mounted) Navigator.pop(context);
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Failed to save stay: $e'),
-                              backgroundColor: Colors.red.shade700,
-                            ),
-                          );
-                        }
-                      } finally {
-                        if (mounted) {
-                          setState(() => _isSaving = false);
-                        }
-                      }
-                    },
-                    child: _isSaving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : Text(isEditing ? 'Save Changes' : 'Add Stay Bridge'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+    super.dispose();
   }
 
-  void _showLinkActivityDialog(BuildContext context, WidgetRef ref, Stay stay, List<Activity> activities) {
-    final availableToLink = activities.where((a) =>
-      !stay.linkedActivityIds.contains(a.id) && a.stayId != stay.id
-    ).toList()
-      ..sort((a, b) {
-        if (a.category == ActivityCategory.stay && b.category != ActivityCategory.stay) return -1;
-        if (a.category != ActivityCategory.stay && b.category == ActivityCategory.stay) return 1;
-        return a.date.compareTo(b.date);
-      });
+  bool get _inAir => _type == StayType.overnightFlight;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.add_link_rounded, color: AppColors.stay, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Link Activity to ${stay.name}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: availableToLink.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'No available activities to link. Create a stay or other activity first.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                )
-              : ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: availableToLink.length,
-                  itemBuilder: (context, idx) {
-                    final act = availableToLink[idx];
-                    final isCheckIn = act.title.toLowerCase().contains('check-in') || act.title.toLowerCase().contains('check in');
-                    final isCheckOut = act.title.toLowerCase().contains('check-out') || act.title.toLowerCase().contains('checkout');
-                    final icon = isCheckIn
-                        ? Icons.login_rounded
-                        : (isCheckOut ? Icons.logout_rounded : Icons.hotel_rounded);
+  int get _nights => DateTime.utc(_checkOut.year, _checkOut.month, _checkOut.day)
+      .difference(DateTime.utc(_checkIn.year, _checkIn.month, _checkIn.day))
+      .inDays;
 
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      leading: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: AppColors.stayContainer,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Icon(icon, size: 16, color: AppColors.stay),
-                      ),
-                      title: Text(
-                        act.title,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${DateFormatters.shortDate.format(act.date)}  •  ${DateFormatters.formatTimeString(act.startTime)}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      trailing: const Icon(Icons.add_circle_outline_rounded, color: AppColors.stay, size: 20),
-                      onTap: () async {
-                        final repo = ref.read(tripRepositoryProvider);
-                        final updatedLinks = {...stay.linkedActivityIds, act.id}.toList();
-                        await repo.updateStay(stay.copyWith(linkedActivityIds: updatedLinks));
-                        await repo.updateActivity(act.copyWith(stayId: stay.id));
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
+  String? get _nameError {
+    if (!checked) return null;
+    if (_inAir) {
+      return _number.text.trim().isEmpty
+          ? 'Add the flight number to save.'
+          : null;
+    }
+    return _name.text.trim().isEmpty ? 'Add a name to save.' : null;
+  }
+
+  String? get _datesError =>
+      checked && _nights < 1 ? 'Pick a day after check-in.' : null;
+
+  // ---------- Check-in and check-out on the timeline
+
+  List<Activity> get _linked => _edited == null
+      ? const []
+      : [
+          for (final a in ref.read(activeTripActivitiesProvider).value ??
+              const <Activity>[])
+            if (a.stayId == _edited!.id ||
+                _edited!.linkedActivityIds.contains(a.id))
+              a,
+        ];
+
+  Activity? get _entryIn => _linked.where((a) {
+        final title = a.title.toLowerCase();
+        return title.contains('check-in') ||
+            title.contains('check in') ||
+            a.id.endsWith('_in');
+      }).firstOrNull;
+
+  Activity? get _entryOut => _linked.where((a) {
+        final title = a.title.toLowerCase();
+        return title.contains('check-out') ||
+            title.contains('checkout') ||
+            title.contains('check out') ||
+            a.id.endsWith('_out');
+      }).firstOrNull;
+
+  /// Adds the entry for a new stay, or moves the one there is along with the
+  /// stay. Returns its id.
+  Future<String?> _storeEntry(Stay stay, {required bool arriving}) async {
+    final existing = arriving ? _entryIn : _entryOut;
+    if (existing == null && (_edited != null || !_addsEntries)) return null;
+    final title = '${arriving ? 'Check-in' : 'Check-out'}: ${stay.name}';
+    final date = arriving ? stay.checkInDate : stay.checkOutDate;
+    final time = storedTime(arriving ? _timeIn : _timeOut);
+    final place = stay.address ?? stay.name;
+    if (existing == null) {
+      final id =
+          'act_${DateTime.now().millisecondsSinceEpoch + (arriving ? 0 : 1)}'
+          '_${arriving ? 'in' : 'out'}';
+      await ref.read(tripRepositoryProvider).addActivity(Activity(
+            id: id,
+            tripId: stay.tripId,
+            date: date,
+            startTime: time,
+            title: title,
+            category: ActivityCategory.stay,
+            location: place,
+            bookingStatus: BookingStatus.booked,
+            confirmationRef: stay.confirmationCode,
+            notes: stay.notes,
+            stayId: stay.id,
+          ));
+      return id;
+    }
+    final own = existing.notes ?? '';
+    await ref.read(planActionsProvider).save(existing.copyWith(
+          stayId: stay.id,
+          date: date,
+          startTime: time,
+          title: title,
+          location: place,
+          bookingStatus: BookingStatus.booked,
+          confirmationRef: stay.confirmationCode,
+          // Notes the user wrote for the check-in itself stay.
+          notes: own.isEmpty || own == _edited?.notes ? stay.notes : null,
+        ));
+    return existing.id;
+  }
+
+  Flight _nightFlight(Trip trip) {
+    final before = _edited?.overnightFlight;
+    DateTime on(DateTime day, DateTime? time, int hour) => DateTime(day.year,
+        day.month, day.day, time?.hour ?? hour, time?.minute ?? 0);
+    final leaves = on(_checkIn, before?.departureTime, 21);
+    final lands = on(_checkOut, before?.arrivalTime, 14);
+    final airline =
+        _airline.text.trim().isEmpty ? 'Airline' : _airline.text.trim();
+    return before?.copyWith(
+          airline: airline,
+          flightNumber: _number.text.trim(),
+          departureAirport: _from.text.trim(),
+          arrivalAirport: _to.text.trim(),
+          departureTime: leaves,
+          arrivalTime: lands,
+          isOvernight: true,
+        ) ??
+        Flight(
+          id: 'flt_${DateTime.now().millisecondsSinceEpoch}',
+          tripId: trip.id,
+          airline: airline,
+          flightNumber: _number.text.trim(),
+          departureAirport: _from.text.trim(),
+          arrivalAirport: _to.text.trim(),
+          departureTime: leaves,
+          arrivalTime: lands,
+          isOvernight: true,
+        );
+  }
+
+  Future<void> _save(Trip trip) async {
+    setState(() => checked = true);
+    if (_nameError != null || _datesError != null) return;
+    final edit = _edited;
+    String? text(String value) => value.trim().isEmpty ? null : value.trim();
+    final stay = Stay(
+      id: edit?.id ?? 'stay_${DateTime.now().millisecondsSinceEpoch}',
+      tripId: trip.id,
+      type: _type,
+      name: _inAir
+          ? 'Flight ${_number.text.trim()} (Overnight)'
+          : _name.text.trim(),
+      address: text(_address.text),
+      checkInDate: _checkIn,
+      checkInTime: storedTime(_timeIn),
+      checkOutDate: _checkOut,
+      checkOutTime: storedTime(_timeOut),
+      confirmationCode: text(_code.text),
+      notes: text(notes),
+      links: links,
+      attachments: attachments,
+      attachmentMeta: attachmentMeta.keepFor(attachments),
+      overnightFlight: _inAir ? _nightFlight(trip) : null,
+      linkedActivityIds: edit?.linkedActivityIds ?? const [],
+      isVisibleToGroup: visibleToGroup,
+      groupId: edit?.groupId,
+      ownerTripId: edit?.ownerTripId,
+      ownerPartyName: edit?.ownerPartyName,
+      participantTripIds: edit?.participantTripIds,
+      excludedTripIds: edit?.excludedTripIds ?? const [],
+      promotedAt: edit?.promotedAt,
     );
+    await save(stay.name, () async {
+      final entries = _inAir
+          ? const <String?>[]
+          : [
+              await _storeEntry(stay, arriving: true),
+              await _storeEntry(stay, arriving: false),
+            ];
+      final complete = stay.copyWith(
+          linkedActivityIds:
+              {...stay.linkedActivityIds, ...entries.nonNulls}.toList());
+      await (edit == null
+          ? ref.read(tripRepositoryProvider).addStay(complete)
+          : ref.read(planActionsProvider).save(complete));
+    });
+  }
+
+  Future<void> _pickDates(Trip trip) async {
+    final first = DateUtils.addDaysToDate(trip.startDate, -2);
+    final last = DateUtils.addDaysToDate(trip.endDate, 2);
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: _checkIn.isBefore(first) ? _checkIn : first,
+      lastDate: _checkOut.isAfter(last) ? _checkOut : last,
+      initialDateRange: _checkOut.isBefore(_checkIn)
+          ? null
+          : DateTimeRange(start: _checkIn, end: _checkOut),
+      helpText: _inAir ? 'Night flight' : 'Nights you stay',
+      saveText: 'Done',
+    );
+    if (range == null) return;
+    setState(() {
+      _checkIn = range.start;
+      _checkOut = range.end;
+    });
+  }
+
+  // ---------- Layout
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = ref.watch(activeTripProvider);
+    if (trip == null) return const SizedBox.shrink();
+    ref.watch(activeTripActivitiesProvider);
+    final edit = _edited;
+    final editable = canEdit;
+    final group = edit != null && edit.isGroupItem;
+
+    return ItemSheet(
+      title: edit?.name ?? 'Add stay',
+      initialTab: widget.initialTab,
+      canEdit: editable,
+      note: edit == null || !edit.isModifiedByMcp
+          ? null
+          : Align(
+              alignment: Alignment.centerLeft,
+              child: ModificationSourceBadge(
+                  lastModifiedAt: edit.lastModifiedAt,
+                  lastModifiedSource: edit.lastModifiedSource),
+            ),
+      hasChanges: () => editable && hasChanges,
+      notes: notes,
+      onNotesChanged: changeNotes,
+      onSaveNotes: notesSaver,
+      documents: attachments.length,
+      links: links.length,
+      docs: docs,
+      footer: editable ? footer(() => _save(trip)) : null,
+      details: [
+        if (group && !editable)
+          SharedItemNote(owner: ownerOf(edit), type: type),
+        if (editable) ..._form(trip) else ..._facts(edit!),
+        GroupItemControlsSection(
+          itemType: type,
+          item: edit,
+          isVisibleToGroup: visibleToGroup,
+          onVisibilityChanged: (v) => setState(() => visibleToGroup = v),
+          quickAddLabel: 'Add my check-in',
+          onQuickAdd: group
+              ? () => openActivityEditor(
+                    context,
+                    date: edit.checkInDate,
+                    title: 'Check-in: ${edit.name}',
+                    category: ActivityCategory.stay,
+                  )
+              : null,
+        ),
+        if (group)
+          GroupPartyDetailsSection(
+              groupId: edit.groupId!, itemType: type, itemId: edit.id),
+        if (edit != null && editable) deleteButton('Delete stay'),
+      ],
+    );
+  }
+
+  List<Widget> _facts(Stay s) {
+    final address = s.address ?? '';
+    final code = s.confirmationCode ?? '';
+    return [
+      RowBlock(children: [
+        if (address.isNotEmpty)
+          FactRow(Icons.location_on_outlined, address, address: address),
+        FactRow(
+          Icons.calendar_today_outlined,
+          '${DateFormatters.dayHeader.format(s.checkInDate)} – '
+          '${DateFormatters.dayHeader.format(s.checkOutDate)}',
+          subtitle: [
+            nightsText(s.nights),
+            if (s.checkInTime?.isNotEmpty ?? false)
+              'check in from ${DateFormatters.formatTimeString(s.checkInTime!)}',
+            if (s.checkOutTime?.isNotEmpty ?? false)
+              'check out by ${DateFormatters.formatTimeString(s.checkOutTime!)}',
+          ].join(', '),
+        ),
+        if (code.isNotEmpty)
+          FactRow(Icons.confirmation_number_outlined, code,
+              subtitle: 'Booking code', copies: code),
+      ]),
+    ];
+  }
+
+  List<Widget> _form(Trip trip) {
+    final linked = _linked;
+    return [
+      Segments<StayType>(
+        key: const ValueKey('stay_type'),
+        items: {
+          StayType.hotel: 'Hotel',
+          StayType.rental: 'Rental',
+          StayType.overnightFlight: 'Night flight',
+          if (_edited?.type == StayType.nightTrain)
+            StayType.nightTrain: 'Night train',
+        },
+        selected: _type,
+        onChanged: (t) => setState(() => _type = t),
+      ),
+      if (_inAir) ...[
+        FieldPair(
+          TextField(
+            controller: _airline,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+                labelText: 'Airline', hintText: 'Such as TAP'),
+          ),
+          TextField(
+            key: const ValueKey('stay_flight_number_field'),
+            controller: _number,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: checked ? (_) => setState(() {}) : null,
+            decoration: InputDecoration(
+                labelText: 'Flight number',
+                hintText: 'Such as TP202',
+                errorText: _nameError),
+          ),
+        ),
+        LocationField(
+            controller: _from,
+            label: 'From',
+            hint: 'City or code',
+            date: _checkIn),
+        LocationField(
+            controller: _to,
+            label: 'To',
+            hint: 'City or code',
+            date: _checkOut),
+      ] else ...[
+        TextField(
+          key: const ValueKey('stay_name_field'),
+          controller: _name,
+          autofocus: _edited == null,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          onChanged: checked ? (_) => setState(() {}) : null,
+          decoration: InputDecoration(
+              labelText: 'Name',
+              hintText: 'Name of the hotel or rental',
+              errorText: _nameError),
+        ),
+        LocationField(
+            controller: _address, label: 'Address', date: _checkIn),
+      ],
+      FieldPair(
+        DateField(
+            key: const ValueKey('stay_check_in_date'),
+            label: _inAir ? 'Departs' : 'Check in',
+            value: _checkIn,
+            onTap: () => _pickDates(trip)),
+        _inAir
+            ? DateField(
+                key: const ValueKey('stay_check_out_date'),
+                label: 'Arrives',
+                value: _checkOut,
+                error: _datesError,
+                onTap: () => _pickDates(trip))
+            : TimeField(
+                key: const ValueKey('stay_check_in_time'),
+                label: 'Time',
+                value: _timeIn,
+                onChanged: (t) => setState(() => _timeIn = t)),
+      ),
+      if (!_inAir) ...[
+        if (_nights > 0) FieldNote(nightsText(_nights)),
+        FieldPair(
+          DateField(
+              key: const ValueKey('stay_check_out_date'),
+              label: 'Check out',
+              value: _checkOut,
+              error: _datesError,
+              onTap: () => _pickDates(trip)),
+          TimeField(
+              key: const ValueKey('stay_check_out_time'),
+              label: 'Time',
+              value: _timeOut,
+              onChanged: (t) => setState(() => _timeOut = t)),
+        ),
+      ],
+      TextField(
+        key: const ValueKey('stay_code_field'),
+        controller: _code,
+        textInputAction: TextInputAction.done,
+        decoration: const InputDecoration(labelText: 'Booking code'),
+      ),
+      if (_edited == null && !_inAir)
+        RowBlock(children: [
+          SwitchEntry(
+            key: const ValueKey('add_check_in_out'),
+            title: 'Add check-in and check-out',
+            subtitle: 'They move along when you change the stay',
+            value: _addsEntries,
+            onChanged: (v) => setState(() => _addsEntries = v),
+          ),
+        ]),
+      if (_edited != null)
+        RowBlock(children: [
+          for (final a in linked)
+            LinkedPlan(a,
+                owner: _edited,
+                padding: const EdgeInsets.fromLTRB(16, 8, 4, 8)),
+          RowEntry(
+            key: const ValueKey('link_activity'),
+            icon: Icons.add_link_rounded,
+            title: 'Link an activity',
+            subtitle: 'Check-in and check-out move along with the stay',
+            onTap: () => linkPlanTo(context, ref, _edited!),
+          ),
+        ]),
+    ];
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/data/repositories/trip_repository.dart';
@@ -7,7 +8,8 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/activity_directions_dialog.dart';
 import 'package:trippy/views/common/location_selection_dialog.dart';
 import 'package:trippy/views/day_planner/widgets/day_route_directions_dialog.dart';
-import 'package:trippy/views/logistics/widgets/manage_day_locations_dialog.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _MockTripRepository implements TripRepository {
   final Map<String, List<Activity>> _activities = {};
@@ -137,35 +139,30 @@ void main() {
       expect(switchWidget.value, isFalse);
 
       // Toggle switch to show transport activities
-      await tester.tap(toggleFinder);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'day_route_show_transport_toggle');
 
       // Now transport stops are shown!
       expect(find.text('Hankyu Train (1/2)'), findsOneWidget);
       expect(find.text('Hankyu Train (2/2)'), findsOneWidget);
 
       // Requirement 1: Transport stops must NOT be preselected!
-      final transFromCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_trans_train_0')));
-      final transToCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_trans_train_1')));
-      expect(transFromCheckbox.value, isFalse);
-      expect(transToCheckbox.value, isFalse);
+      final transFromCheckbox = routeStopChosen(tester, 'stop_act_trans_train_0');
+      final transToCheckbox = routeStopChosen(tester, 'stop_act_trans_train_1');
+      expect(transFromCheckbox, isFalse);
+      expect(transToCheckbox, isFalse);
 
       // Non-transport stops are pre-selected
-      final wakeUpCheckbox = tester.widget<Checkbox>(
-          find.byKey(const ValueKey('route_stop_checkbox_stop_wakeup')));
-      final templeCheckbox = tester.widget<Checkbox>(find
-          .byKey(const ValueKey('route_stop_checkbox_stop_act_act_tenryuji')));
-      expect(wakeUpCheckbox.value, isTrue);
-      expect(templeCheckbox.value, isTrue);
+      final wakeUpCheckbox = routeStopChosen(tester, 'stop_wakeup');
+      final templeCheckbox = routeStopChosen(tester, 'stop_act_act_tenryuji');
+      expect(wakeUpCheckbox, isTrue);
+      expect(templeCheckbox, isTrue);
     });
 
     // -------------------------------------------------------------------------
     // Requirement 2: Optimize Day Route Directions dialog for mobile UI
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 2: DayRouteDirectionsDialog mobile UI has Directions button label and separate vertical controls line',
+        'Req 2: DayRouteDirectionsDialog mobile UI uses the whole width and numbers the stops',
         (tester) async {
       // Simulate mobile screen
       tester.view.physicalSize = const Size(390 * 2, 844 * 2);
@@ -218,19 +215,12 @@ void main() {
       await tester.tap(find.text('Open Route Dialog'));
       await tester.pumpAndSettle();
 
-      // Check button text is "Directions" instead of "Show Directions"
-      expect(find.text('Directions'), findsOneWidget);
-      expect(find.text('Show Directions'), findsNothing);
+      expect(find.text('Open in Google Maps'), findsOneWidget);
 
-      // Verify dialog insetPadding on mobile is 12 horizontal
-      final dialog = tester.widget<Dialog>(
-          find.byKey(const ValueKey('day_route_directions_dialog')));
-      expect(dialog.insetPadding,
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 24));
-
-      // On mobile, the stop tile has a Stop label in Line 1 and title + location field in Line 2
-      expect(find.text('Stop 1'), findsOneWidget);
-      expect(find.text('Stop 2'), findsOneWidget);
+      // A sheet as wide as the phone, the stops are numbered
+      expect(tester.getSize(keyed('day_route_directions_dialog')).width, 390);
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       expect(find.text('Kinkaku-ji Golden Pavilion'), findsOneWidget);
     });
 
@@ -238,7 +228,7 @@ void main() {
     // Requirement 3: Get Directions dialog mobile UI optimizations
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 3: ActivityDirectionsDialog has Directions button, no textbox prefix icons, no old to menu, and mobile width',
+        'Req 3: ActivityDirectionsDialog has no textbox prefix icons, no old to menu, and mobile width',
         (tester) async {
       // Simulate mobile screen
       tester.view.physicalSize = const Size(390 * 2, 844 * 2);
@@ -293,15 +283,11 @@ void main() {
       await tester.tap(find.text('Open Get Directions'));
       await tester.pumpAndSettle();
 
-      // Button is "Directions", not "Show Directions"
-      expect(find.text('Directions'), findsOneWidget);
-      expect(find.text('Show Directions'), findsNothing);
-
-      // Check Dialog on mobile has 12 horizontal insetPadding
-      final dialog = tester.widget<Dialog>(
-          find.byKey(const ValueKey('activity_directions_dialog')));
-      expect(dialog.insetPadding,
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 24));
+      expect(find.text('Open in Maps'), findsOneWidget);
+      final dialog = tester.getRect(find.descendant(
+          of: keyed('activity_directions_dialog'),
+          matching: find.byType(Material)).first);
+      expect(dialog.width, greaterThan(300));
 
       // Old "Select Activity as To Location" popup menu is REMOVED
       expect(find.byKey(const ValueKey('directions_to_activity_menu')),
@@ -330,7 +316,7 @@ void main() {
     // Requirement 4: LocationSelectionDialog mobile UI optimizations
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 4: LocationSelectionDialog on mobile shows only icons for tabs, removes trailing chevrons, and has mobile width',
+        'Req 4: LocationSelectionDialog has room for all kinds on a phone, without chevrons',
         (tester) async {
       // Simulate mobile screen
       tester.view.physicalSize = const Size(390 * 2, 844 * 2);
@@ -389,20 +375,10 @@ void main() {
 
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
 
-      // Mobile dialog insetPadding is 12 horizontal
-      final dialog = tester.widget<Dialog>(
-          find.byKey(const ValueKey('location_selection_dialog')));
-      expect(dialog.insetPadding,
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 24));
-
-      // On mobile, tabs must NOT display text labels, only icons!
-      final tabFinder = find.byType(Tab);
-      expect(tabFinder, findsNWidgets(4));
-      for (final tabElement in tester.widgetList<Tab>(tabFinder)) {
-        expect(tabElement.text, isNull,
-            reason: 'Tab text must be null on mobile');
-        expect(tabElement.icon, isNotNull,
-            reason: 'Tab icon must be present on mobile');
+      expect(tester.getSize(keyed('location_selection_dialog')).width, 390);
+      for (final kind in ['Stays', 'Activities', 'Airports', 'Rides']) {
+        final label = tester.renderObject<RenderParagraph>(find.text(kind));
+        expect(label.didExceedMaxLines, isFalse, reason: kind);
       }
 
       // Trailing chevron right icons are removed from rows
@@ -424,56 +400,6 @@ void main() {
               of: stayTile,
               matching: find.byIcon(Icons.chevron_right_rounded)),
           findsNothing);
-    });
-
-    // -------------------------------------------------------------------------
-    // Requirement 5: All dialogs consistent width on mobile
-    // -------------------------------------------------------------------------
-    testWidgets(
-        'Req 5: All dialogs have consistent 12px horizontal insetPadding on mobile',
-        (tester) async {
-      // Simulate mobile screen
-      tester.view.physicalSize = const Size(390 * 2, 844 * 2);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      // 1. ManageDayLocationsDialog
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                return ElevatedButton(
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (ctx) => ManageDayLocationsDialog(
-                        dayNumber: 1,
-                        date: DateTime(2026, 4, 1),
-                        defaultCountry: 'Japan',
-                        currentLocations: const ['Japan'],
-                        onSave: (_) async {},
-                      ),
-                    );
-                  },
-                  child: const Text('Open Manage Locations'),
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Open Manage Locations'));
-      await tester.pumpAndSettle();
-
-      final manageDialog = tester.widget<Dialog>(find.byType(Dialog));
-      expect(manageDialog.insetPadding,
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 24));
     });
   });
 }
