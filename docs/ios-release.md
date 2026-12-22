@@ -72,16 +72,16 @@ Then delete the `.p8` file, or keep it somewhere safe outside the repository. Ne
 
 ### 4. Sign in with Apple
 
-The App Store asks apps that sign in with Google to offer Sign in with Apple too. Trippy shows it on iOS and on the web, where people who signed up with Apple allow their assistants. The Android app doesn't offer it.
+The App Store asks apps that sign in with Google to offer Sign in with Apple too. Trippy shows it on iOS, Android and the web, so that an account made with Apple opens everywhere.
 
 1. In the Apple Developer site, **Identifiers → com.roljs.trippy**: tick **Sign in with Apple** and save.
-2. In the Firebase console, **Authentication → Sign-in method → Add new provider → Apple**: turn it on and save. That is enough for the iOS app; the web needs step 3 as well.
-3. For signing in on the web, and so that deleting an account in the iOS app also removes Trippy from the user's Apple Account, as Apple asks, give Firebase a key it can use for that:
+2. In the Firebase console, **Authentication → Sign-in method → Add new provider → Apple**: turn it on and save. That is enough for the iOS app; Android and the web need step 3 as well.
+3. For signing in on Android and the web, and so that deleting an account in the apps also removes Trippy from the user's Apple Account, as Apple asks, give Firebase a key it can use for that:
    - In the Apple Developer site, **Keys → +**: name it "Trippy Sign in with Apple", tick **Sign in with Apple**, **Configure** it with the primary App ID `com.roljs.trippy`, then register and download the `.p8` file.
    - In **Identifiers → + → Services IDs**, register `com.roljs.trippy.signin`. Open it, tick **Sign in with Apple** and **Configure** it: primary App ID `com.roljs.trippy`, domain `trippy-prod-4524f.firebaseapp.com`, return URL `https://trippy-prod-4524f.firebaseapp.com/__/auth/handler`.
    - In Firebase, open the Apple provider again. Enter that Services ID and, under **OAuth code flow configuration**, your Team ID, the key's Key ID and the contents of its `.p8` file. Firebase refuses the key without a Services ID.
 
-   Without this, Apple sign-in fails on the web. Accounts are still deleted, but Apple keeps listing Trippy among the user's apps that use Sign in with Apple.
+   Without this, Apple sign-in fails on Android and the web. Accounts are still deleted, but Apple keeps listing Trippy among the user's apps that use Sign in with Apple.
 
 ### 5. Firestore rules
 

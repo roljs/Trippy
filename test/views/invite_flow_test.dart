@@ -140,7 +140,7 @@ void main() {
     expect(find.text('Which of your trips will you share?'), findsOneWidget);
   });
 
-  testWidgets('on iOS, a guest can sign in with Apple to join',
+  testWidgets('on phones, a guest can sign in with Apple to join',
       (tester) async {
     auth = _Auth(_User(isAnonymous: true));
     await repo.createTrip(buildTrip('hers', maya));
@@ -150,7 +150,8 @@ void main() {
     expect(auth.appleSignIns, 1);
     expect(auth.googleSignIns, 0);
     expect((await repo.getTripById('hers'))!.members.keys, contains(me));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: const TargetPlatformVariant(
+        {TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('a guest with a trip code signs in first, too', (tester) async {
     auth = _Auth(_User(isAnonymous: true));

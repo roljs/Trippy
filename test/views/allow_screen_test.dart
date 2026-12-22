@@ -128,7 +128,8 @@ void main() {
       expect(auth.appleSignIns, 1);
       expect(auth.googleSignIns, 0);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: const TargetPlatformVariant(
+        {TargetPlatform.iOS, TargetPlatform.android}),
   );
 
   testWidgets('saying no sends no sign-in', (tester) async {

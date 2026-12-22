@@ -147,9 +147,11 @@ class AuthService {
   }
 
   /// Sign in with Apple is offered on iOS, where the App Store asks for it,
-  /// and on the web, where the same people allow assistants.
+  /// and on Android and the web, so that the same account opens everywhere.
   static bool get offersApple =>
-      kIsWeb || defaultTargetPlatform == TargetPlatform.iOS;
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
 
   static AppleAuthProvider get _apple =>
       AppleAuthProvider()
@@ -222,12 +224,19 @@ class AuthService {
       throw StateError('No account to delete');
     }
     final providers = {for (final p in user.providerData) p.providerId};
-    String? appleCode;
+    Future<void> Function()? forgetApple;
     if (providers.contains('apple.com')) {
       final again = kIsWeb
           ? await user.reauthenticateWithPopup(_apple)
           : await user.reauthenticateWithProvider(_apple);
-      appleCode = again.additionalUserInfo?.authorizationCode;
+      // Each platform gets something else to tell Apple with; the web nothing
+      final code = again.additionalUserInfo?.authorizationCode;
+      final token = again.credential?.accessToken;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        if (token != null) forgetApple = () => auth.revokeAccessToken(token);
+      } else if (!kIsWeb && code != null) {
+        forgetApple = () => auth.revokeTokenWithAuthorizationCode(code);
+      }
     } else if (providers.contains('google.com')) {
       if (kIsWeb) {
         await user.reauthenticateWithPopup(GoogleAuthProvider());
@@ -242,9 +251,9 @@ class AuthService {
 
     await removeData(user.uid);
 
-    if (appleCode != null) {
+    if (forgetApple != null) {
       try {
-        await auth.revokeTokenWithAuthorizationCode(appleCode);
+        await forgetApple();
       } catch (e) {
         // The account goes anyway; the user can also remove Trippy in their
         // Apple Account settings.

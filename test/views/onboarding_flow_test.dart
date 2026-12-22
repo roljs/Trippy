@@ -912,11 +912,10 @@ void main() {
         signedIn: false,
       );
       expect(key('assistant_flow_sign_in'), findsOneWidget);
-      expect(key('sign_in_apple'), findsNothing);
       expect(key('assistant_claude'), findsNothing);
     });
 
-    testWidgets('on iOS, a guest can sign in with Apple', (tester) async {
+    testWidgets('on phones, a guest can sign in with Apple', (tester) async {
       await pump(
         tester,
         const MaterialApp(home: AssistantFlow()),
@@ -924,7 +923,8 @@ void main() {
       );
       expect(key('assistant_flow_sign_in'), findsOneWidget);
       expect(key('sign_in_apple'), findsOneWidget);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }, variant: const TargetPlatformVariant(
+        {TargetPlatform.iOS, TargetPlatform.android}));
   });
 
   test('assistants are suggested where they are offered', () {
