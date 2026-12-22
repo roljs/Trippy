@@ -1205,3 +1205,44 @@ test('attack: outsiders cannot read or delete group items and overlays', async (
   await denied(commit('alex', del(`${path}/party_details/l`)));
   await denied(get(null, G));
 });
+
+// --- Leaving a trip, as on deleting an account ---
+
+const leaveWrite = (t, uid) => {
+  const members = { ...t.members };
+  delete members[uid];
+  return set(`trips/${t.id}`, {
+    ...t, members, memberIds: t.memberIds.filter((id) => id !== uid), updatedAt: later,
+  });
+};
+
+test('flow: a member leaves a trip, and an owner hands it over and leaves', async () => {
+  await admin(set('trips/a', A));
+  await ok(commit('vic', leaveWrite(A, 'vic')));
+  assert.deepEqual((await read('trips/a')).memberIds, ['alex', 'eve']);
+
+  const now2 = await read('trips/a');
+  const members = { ...now2.members, eve: 'owner' };
+  delete members.alex;
+  await ok(commit('alex', set('trips/a', {
+    ...now2, ownerId: 'eve', members, memberIds: ['eve'], updatedAt: later,
+  })));
+  assert.equal((await read('trips/a')).ownerId, 'eve');
+});
+
+test('attack: leaving takes out somebody else, changes more, or is the owner', async () => {
+  await admin(set('trips/a', A));
+  // Takes out another member
+  await denied(commit('vic', leaveWrite(A, 'eve')));
+  // Leaves and changes the trip too
+  const out = leaveWrite(A, 'vic');
+  out.update.fields.title = enc('Mine now');
+  await denied(commit('vic', out));
+  // Leaves members but stays in memberIds
+  const half = { ...A, members: { alex: 'owner', eve: 'editor' }, updatedAt: later };
+  await denied(commit('vic', set('trips/a', half)));
+  // The owner leaves the trip without an owner
+  await denied(commit('alex', leaveWrite(A, 'alex')));
+  // Somebody outside the trip
+  await denied(commit('mallory', leaveWrite(A, 'vic')));
+});

@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../services/auth/auth_service.dart';
 import '../../state/assistant_flow_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
+import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
 import '../dashboard/trip_editor.dart';
 import '../plans/plan_parts.dart';
@@ -289,6 +291,8 @@ class _AssistantFlowState extends ConsumerState<AssistantFlow> {
             onPressed: () => signInWithGoogle(context, ref),
             child: const Text('Continue with Google'),
           ),
+          if (AuthService.offersApple)
+            AppleSignInButton(onPressed: () => signInWithApple(context, ref)),
         ],
       );
 

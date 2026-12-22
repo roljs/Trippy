@@ -542,6 +542,17 @@ service cloud.firestore {
              newTrip.memberIds == (uid in oldIds ? oldIds : oldIds.concat([uid]));
     }
 
+    // A member, never the owner, takes out only themselves and changes nothing else.
+    function isLeavingTrip(oldTrip, newTrip) {
+      let uid = request.auth.uid;
+      return uid in oldTrip.members &&
+             oldTrip.ownerId != uid &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly(['members', 'memberIds', 'updatedAt']) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly([uid]) &&
+             !(uid in newTrip.members) &&
+             newTrip.get('memberIds', []) == oldTrip.get('memberIds', []).removeAll([uid]);
+    }
+
     // Must match the trip as it is after the commit
     function isValidTripInvite(data, code) {
       let trip = getAfter(/databases/$(database)/documents/trips/$(data.tripId)).data;
@@ -1078,7 +1089,10 @@ service cloud.firestore {
             request.resource.data.members == resource.data.members
           ) ||
           // Case 3: Co-traveler joining with invite code
-          isJoiningTripWithCode(resource.data, request.resource.data)
+          isJoiningTripWithCode(resource.data, request.resource.data) ||
+          // Case 4: A member who is not the owner leaves, such as on deleting
+          // their account. Takes out only themselves.
+          isLeavingTrip(resource.data, request.resource.data)
         );
 
       // Only the trip owner can delete the trip

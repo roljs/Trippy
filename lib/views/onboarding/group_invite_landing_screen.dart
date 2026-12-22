@@ -10,7 +10,7 @@ import '../ui/ui.dart';
 import 'hero_page.dart';
 
 /// What somebody sees who followed an invite link and is not signed in yet.
-/// Joining needs a Google account, so they can always get back to the trip.
+/// Joining needs an account, so they can always get back to the trip.
 class GroupInviteLandingScreen extends ConsumerStatefulWidget {
   final String inviteCode;
 

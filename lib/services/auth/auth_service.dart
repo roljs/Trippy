@@ -146,19 +146,129 @@ class AuthService {
     }
   }
 
+  /// Sign in with Apple is offered on iOS, where the App Store asks for it,
+  /// and on the web, where the same people allow assistants.
+  static bool get offersApple =>
+      kIsWeb || defaultTargetPlatform == TargetPlatform.iOS;
+
+  static AppleAuthProvider get _apple =>
+      AppleAuthProvider()
+        ..addScope('email')
+        ..addScope('name');
+
+  /// Sign in with Apple, where [offersApple]. A guest keeps their trips, as with
+  /// [signInWithGoogle].
+  Future<UserCredential?> signInWithApple() async {
+    final auth = _auth;
+    if (auth == null) {
+      throw StateError('Firebase is not initialized');
+    }
+    lastGuest = GuestOutcome.none;
+    final guest = (auth.currentUser?.isAnonymous ?? false)
+        ? auth.currentUser
+        : null;
+    try {
+      if (guest != null) {
+        try {
+          final became = kIsWeb
+              ? await guest.linkWithPopup(_apple)
+              : await guest.linkWithProvider(_apple);
+          lastGuest = GuestOutcome.became;
+          return became;
+        } on FirebaseAuthException catch (e) {
+          final credential = e.credential;
+          if (!_isTaken(e) || credential == null) rethrow;
+          return await _moveGuest(
+            auth,
+            guest,
+            credential,
+            again: () => _askApple(auth),
+          );
+        }
+      }
+      return await _askApple(auth);
+    } catch (e) {
+      debugPrint('Error during Apple Sign-In: $e');
+      rethrow;
+    }
+  }
+
+  static Future<UserCredential> _askApple(FirebaseAuth auth) => kIsWeb
+      ? auth.signInWithPopup(_apple)
+      : auth.signInWithProvider(_apple);
+
+  /// Whether the user closed the sign-in window, which is not a problem to
+  /// report.
+  static bool isCanceled(Object error) =>
+      (error is GoogleSignInException &&
+          error.code == GoogleSignInExceptionCode.canceled) ||
+      (error is FirebaseAuthException &&
+          (error.code == 'canceled' ||
+              error.code == 'web-context-canceled' ||
+              error.code == 'popup-closed-by-user' ||
+              error.code == 'cancelled-popup-request' ||
+              error.code == 'user-cancelled'));
+
+  /// Deletes the account for good. The user signs in again first, which
+  /// Firebase asks for and which proves it is them; closing that window
+  /// throws and deletes nothing. Then [removeData] takes out what is theirs,
+  /// Apple is told to forget Trippy, and the account goes.
+  Future<void> deleteAccount(
+    Future<void> Function(String userId) removeData,
+  ) async {
+    final auth = _auth;
+    final user = auth?.currentUser;
+    if (auth == null || user == null || user.isAnonymous) {
+      throw StateError('No account to delete');
+    }
+    final providers = {for (final p in user.providerData) p.providerId};
+    String? appleCode;
+    if (providers.contains('apple.com')) {
+      final again = kIsWeb
+          ? await user.reauthenticateWithPopup(_apple)
+          : await user.reauthenticateWithProvider(_apple);
+      appleCode = again.additionalUserInfo?.authorizationCode;
+    } else if (providers.contains('google.com')) {
+      if (kIsWeb) {
+        await user.reauthenticateWithPopup(GoogleAuthProvider());
+      } else {
+        await ensureGoogleSignInInitialized();
+        final google = await GoogleSignIn.instance.authenticate();
+        await user.reauthenticateWithCredential(
+          GoogleAuthProvider.credential(idToken: google.authentication.idToken),
+        );
+      }
+    }
+
+    await removeData(user.uid);
+
+    if (appleCode != null) {
+      try {
+        await auth.revokeTokenWithAuthorizationCode(appleCode);
+      } catch (e) {
+        // The account goes anyway; the user can also remove Trippy in their
+        // Apple Account settings.
+        debugPrint('Could not revoke the Apple sign-in: $e');
+      }
+    }
+    await user.delete();
+    await signOut();
+  }
+
   static bool _isTaken(FirebaseAuthException e) =>
       e.code == 'credential-already-in-use' ||
       e.code == 'email-already-in-use' ||
       e.code == 'account-exists-with-different-credential';
 
-  /// The Google account is in Trippy already. Signs in to it on the side
+  /// The account is in Trippy already. Signs in to it on the side
   /// first, so that the server sees both, and the guest stays signed in if
-  /// moving the trips doesn't work.
+  /// moving the trips doesn't work. [again] is for [signInAfterMove].
   Future<UserCredential> _moveGuest(
     FirebaseAuth auth,
     User guest,
-    AuthCredential credential,
-  ) async {
+    AuthCredential credential, {
+    Future<UserCredential> Function()? again,
+  }) async {
     final guestToken = await guest.getIdToken();
     final aside = await Firebase.initializeApp(
       name: 'keep-guest-${DateTime.now().microsecondsSinceEpoch}',
@@ -191,9 +301,28 @@ class AuthService {
     } finally {
       await aside.delete();
     }
-    final moved = await auth.signInWithCredential(credential);
+    final moved = await signInAfterMove(auth, credential, again);
     lastGuest = GuestOutcome.moved;
     return moved;
+  }
+
+  /// Signs in to the account that has the guest's trips now. Apple's
+  /// credential works only once, and moving the trips used it, so [again] asks
+  /// the user once more. If that fails too, the guest, who has no trips left,
+  /// is signed out: the next try then goes straight to the account.
+  @visibleForTesting
+  static Future<UserCredential> signInAfterMove(
+    FirebaseAuth auth,
+    AuthCredential credential,
+    Future<UserCredential> Function()? again,
+  ) async {
+    if (again == null) return auth.signInWithCredential(credential);
+    try {
+      return await again();
+    } catch (_) {
+      await auth.signOut();
+      rethrow;
+    }
   }
 
   /// Sign in anonymously as guest
