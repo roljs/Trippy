@@ -6,7 +6,8 @@ import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:web/web.dart' as web;
 import 'picked_attachment_file.dart';
 
-Future<PickedAttachmentFile?> pickAttachmentFilePlatform() async {
+Future<PickedAttachmentFile?> pickAttachmentFilePlatform(
+    {bool photo = false}) async {
   // Ensure FilePickerWeb is registered in case the running web session started before plugin registration
   try {
     if (FilePickerPlatform.instance is! FilePickerWeb) {
@@ -15,7 +16,8 @@ Future<PickedAttachmentFile?> pickAttachmentFilePlatform() async {
   } catch (_) {}
 
   try {
-    final file = await FilePicker.pickFile(type: FileType.any);
+    final file = await FilePicker.pickFile(
+      type: photo ? FileType.image : FileType.any);
     if (file != null) {
       final bytes = await file.readAsBytes();
       return PickedAttachmentFile(name: file.name, bytes: bytes);
@@ -23,15 +25,15 @@ Future<PickedAttachmentFile?> pickAttachmentFilePlatform() async {
     return null;
   } catch (e) {
     // If FilePicker still throws UnimplementedError or any error, fall back to direct HTML5 input
-    return _pickFileDirectWeb();
+    return _pickFileDirectWeb(photo);
   }
 }
 
-Future<PickedAttachmentFile?> _pickFileDirectWeb() async {
+Future<PickedAttachmentFile?> _pickFileDirectWeb(bool photo) async {
   final completer = Completer<PickedAttachmentFile?>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = '*/*'
+    ..accept = photo ? 'image/*' : '*/*'
     ..style.display = 'none';
 
   input.onchange = (web.Event e) {

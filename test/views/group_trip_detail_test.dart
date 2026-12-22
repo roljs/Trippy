@@ -80,8 +80,10 @@ void main() {
     for (final key in [...ownerActions, 'link_trip_button', 'unlink_trip_m']) {
       expect(byKey(key), findsNothing);
     }
-    expect(byKey('open_trip_m'), findsOneWidget);
     expect(byKey('copy_group_code_g'), findsOneWidget);
+    await tapKey(tester, 'party_menu_m');
+    expect(byKey('open_trip_m'), findsOneWidget);
+    expect(byKey('edit_party_m'), findsNothing);
   });
 
   testWidgets('links an existing trip, offering only unlinked ones',
@@ -101,16 +103,14 @@ void main() {
     await tapKey(tester, 'link_trip_confirm_button');
 
     expect((await repo.getTripById('free'))!.groupId, 'g');
-    expect(find.text('Alex & Sam (You)'), findsOneWidget);
+    expect(find.text('Alex & Sam'), findsOneWidget);
   });
 
   testWidgets('creates and links a new trip from the group details',
       (tester) async {
     await repo.createTripGroup(group: buildGroup('g'));
     await open(tester);
-    await tapKey(tester, 'link_trip_button');
-    await tester.tap(find.text('Create new trip'));
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'link_new_trip_button');
     await tapKey(tester, 'link_trip_confirm_button');
 
     final tripId = (await repo.getTripGroup('g'))!.partyTrips.keys.single;
@@ -121,7 +121,7 @@ void main() {
     expect(trip.groupId, 'g');
   });
 
-  testWidgets('unlinking is blocked by owned items until resolved',
+  testWidgets('unlinking says what happens to shared plans',
       (tester) async {
     await repo.createTripGroup(group: buildGroup('g'));
     await repo.link('g', buildTrip('a', me), 'Us');
@@ -129,10 +129,8 @@ void main() {
     await open(tester);
 
     await tapKey(tester, 'unlink_trip_a');
-    await tapKey(tester, 'unlink_trip_confirm_button');
     expect(byKey('leave_group_blocking_panel'), findsOneWidget);
-    await tester.tap(find.text('Downgrade'));
-    await tester.pumpAndSettle();
+    expect((await repo.getTripById('a'))!.isInGroup, isTrue);
     await tapKey(tester, 'unlink_trip_confirm_button');
 
     expect((await repo.getTripById('a'))!.isInGroup, isFalse);
@@ -149,7 +147,7 @@ void main() {
     await tapKey(tester, 'transfer_group_button');
     expect(byKey('transfer_group_no_targets'), findsOneWidget);
     expect(byKey('transfer_group_confirm_button'), findsNothing);
-    await tester.tap(find.text('Close'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
     await repo.link('g', buildTrip('m', maya), 'Maya');
@@ -169,7 +167,7 @@ void main() {
     await tapKey(tester, 'edit_group_button');
     await tester.enterText(byKey('edit_group_title_field'), 'Porto 2027');
     await tapKey(tester, 'edit_group_save_button');
-    expect(find.text('Porto 2027'), findsOneWidget);
+    expect(find.text('Porto 2027'), findsWidgets);
   });
 
   testWidgets('delete lists the affected parties and closes the page',
@@ -179,9 +177,9 @@ void main() {
     await repo.link('g', buildTrip('m', maya), 'Maya');
     await open(tester);
     await tapKey(tester, 'delete_group_button');
-    expect(find.text('• Us'), findsOneWidget);
-    expect(find.text('• Maya'), findsOneWidget);
-    await tapKey(tester, 'delete_group_confirm_button');
+    expect(find.textContaining('Maya is still in it.'), findsOneWidget);
+    await tester.tap(find.text('Delete group').last);
+    await tester.pumpAndSettle();
 
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Group "Lisbon 2027" was deleted.'), findsOneWidget);

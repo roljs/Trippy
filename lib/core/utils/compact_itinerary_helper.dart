@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/models.dart';
+import '../theme/tide.dart';
 import 'city_color_helper.dart';
 import 'location_inference_helper.dart';
 
@@ -15,7 +15,7 @@ class CompactDaySummary {
   final Stay? stayTonight;
   final Flight? flightTonight;
   final String notes;
-  final Color rowColor;
+  final PlacePalette rowColor;
   final List<Activity> activities;
   final List<Flight> flights;
 
@@ -37,24 +37,6 @@ class CompactDaySummary {
 
 /// Helper to generate day-by-day compact tabular summaries for any trip
 class CompactItineraryHelper {
-  static const Color colorJapan = Color(0xFFE2F0D9); // Soft pastel green
-  static const Color colorVietnam = Color(0xFFDDEBF7); // Soft pastel sky blue
-  static const Color colorCambodia = Color(0xFFFCE4D6); // Soft pastel peach
-  static const Color colorThailand = Color(0xFFE8D7F1); // Soft pastel lavender
-  static const Color colorSingapore = Color(0xFFD9E1F2); // Soft pastel periwinkle
-  static const Color colorKorea = Color(0xFFEDEDED); // Soft pastel cool gray
-  static const Color colorDefaultNeutral = Color(0xFFFFFFFF); // Clean white
-
-  static final List<Color> _rotatingPastelColors = [
-    const Color(0xFFE2F0D9),
-    const Color(0xFFDDEBF7),
-    const Color(0xFFFCE4D6),
-    const Color(0xFFE8D7F1),
-    const Color(0xFFD9E1F2),
-    const Color(0xFFFFF2CC),
-    const Color(0xFFEDEDED),
-  ];
-
   /// Detects if a trip has Spanish metadata or language preference
   static bool isSpanishTrip(Trip trip) {
     final text = '${trip.title} ${trip.destination}'.toLowerCase();
@@ -202,8 +184,6 @@ class CompactItineraryHelper {
 
     // 2. Build Day Summaries with transitions and notes
     final List<CompactDaySummary> summaries = [];
-    final Map<String, Color> countryColorAssignments = {};
-    int nextColorIdx = 0;
 
     for (int i = 0; i < days.length; i++) {
       final date = _normalize(days[i]);
@@ -253,8 +233,6 @@ class CompactItineraryHelper {
         sleepAt: tonightSleep?.sleepAt ?? '',
         placesToVisit: placesToVisit,
         previousSleep: prevTonightSleep?.sleepAt,
-        countryColorAssignments: countryColorAssignments,
-        nextColorIdxGetter: () => nextColorIdx++,
       );
 
       summaries.add(
@@ -506,7 +484,7 @@ class CompactItineraryHelper {
 
   /// Determines pastel background row color driven directly by the "Sleep At" City of the row.
   /// Overnight flight nights use [CityColorHelper.flightPastel].
-  static Color _determineRowColor({
+  static PlacePalette _determineRowColor({
     required int dayIndex,
     required int totalDays,
     required DateTime date,
@@ -516,8 +494,6 @@ class CompactItineraryHelper {
     required String sleepAt,
     required String placesToVisit,
     required String? previousSleep,
-    required Map<String, Color> countryColorAssignments,
-    required int Function() nextColorIdxGetter,
   }) {
     final sLower = sleepAt.toLowerCase().trim();
 
@@ -539,10 +515,7 @@ class CompactItineraryHelper {
       tripDestination: trip.destination,
     );
 
-    return countryColorAssignments.putIfAbsent(targetCountry, () {
-      final idx = nextColorIdxGetter() % _rotatingPastelColors.length;
-      return _rotatingPastelColors[idx];
-    });
+    return CityColorHelper.getPastelColorForCity(targetCountry);
   }
 
   /// Extracts city name from stay details or trip metadata

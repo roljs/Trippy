@@ -28,7 +28,8 @@ class AttachmentStorageMemory implements AttachmentStorage {
   Future<void> deleteFile(String key) async => _cache.remove(key);
 
   @override
-  Future<void> clearAll() async => _cache.clear();
+  Future<void> clearAll() async => _cache
+      .removeWhere((key, _) => key.startsWith(AttachmentStorage.settingsPrefix) == false);
 
   @override
   Future<int> getTotalSizeBytes() async {

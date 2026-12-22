@@ -7,6 +7,8 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/attractions/attractions_view.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/logistics/widgets/calendar_itinerary_view.dart';
+import '../helpers/day.dart';
+import 'package:trippy/views/ui/ui.dart';
 
 class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? _initialId;
@@ -48,7 +50,7 @@ void main() {
       await mockRepo.createTrip(testTrip);
     });
 
-    testWidgets('Req 1: Calendar view renders main stay city in rectangle and other locations in small gray font on top',
+    testWidgets('Req 1: Calendar view renders the city of the night on a band and other places above it',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -98,50 +100,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1) On Day 1: dayLocations has ['Japan', 'Tokyo']. Stay is in Tokyo.
-      // 'Tokyo' is in bigger font inside a rectangle.
-      // 'Japan' is in small grayed-out font on top of the Tokyo rectangle.
-      expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            w.data == 'Japan' &&
-            w.style?.fontSize == 10 &&
-            w.style?.color == const Color(0xFF64748B)),
-        findsWidgets,
-      );
+      // The city where you sleep is on the band, other places are above it
+      Finder onBand(int day, String text) => find.descendant(
+          of: keyed('calendar_night_2026-11-0$day'), matching: find.text(text));
+      expect(onBand(1, 'Tokyo'), findsOneWidget);
+      expect(onBand(1, 'Japan'), findsNothing);
+      expect(find.text('Japan'), findsWidgets);
+      expect(tester.getCenter(find.text('Japan').first).dy,
+          lessThan(tester.getCenter(onBand(1, 'Tokyo')).dy));
 
-      expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            w.data == 'Tokyo' &&
-            w.style?.fontSize == 13.5 &&
-            w.style?.fontWeight == FontWeight.w800),
-        findsWidgets,
-      );
+      // Day 3 goes from Tokyo to Nikko, where the night is
+      expect(onBand(3, 'Nikko'), findsOneWidget);
+      expect(onBand(3, 'Tokyo'), findsNothing);
 
-      // 2) On Day 3 (baseDate + 2 days): dayLocations has ['Tokyo', 'Nikko']. Stay is in Nikko (Nikko Ryokan).
-      // 'Nikko' is the city where you are staying -> inside the rectangle with bigger font.
-      // 'Tokyo' is the other city -> on top in small gray font.
-      expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            w.data == 'Nikko' &&
-            w.style?.fontSize == 13.5 &&
-            w.style?.fontWeight == FontWeight.w800),
-        findsWidgets,
-      );
-      expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            w.data == 'Tokyo' &&
-            w.style?.fontSize == 10 &&
-            w.style?.color == const Color(0xFF64748B)),
-        findsWidgets,
-      );
-
-      // 3) On Day 2 (baseDate + 1 day): dayLocations has single location ['Tokyo'].
-      // Only Tokyo inside rectangle is rendered, no gray text on top.
-      expect(find.text('Day 2'), findsOneWidget);
+      // Day 2 only has Tokyo
+      expect(onBand(2, 'Tokyo'), findsOneWidget);
     });
 
     testWidgets('Req 2: Transfer activity flight icon takes minimal UI real estate so activity title is shown fully',
@@ -196,24 +169,13 @@ void main() {
       // Verify the activity title is present and rendered fully in the card
       expect(find.text(fullTransferTitle), findsOneWidget);
 
-      // Verify the title row does NOT contain the full flight badge text in the title Row
-      // Previously, the title row contained 'NH11 (All Nippon Airways)' taking ~200px width.
-      // Now, the flight details row is cleanly rendered in the subtitle:
-      expect(find.text('NH11 (All Nippon Airways)'), findsOneWidget);
+      final title = tester.getRect(find.text(fullTransferTitle));
+      expect(title.width, greaterThan(200));
 
-      // Verify a minimal flight icon container is rendered in the title row
-      final flightIconFinder = find.byIcon(Icons.flight_takeoff_rounded);
-      expect(flightIconFinder, findsWidgets);
-
-      // Verify the flight icon container has compact padding
-      final containerFinder = find.ancestor(
-        of: flightIconFinder.first,
-        matching: find.byType(Container),
-      );
-      expect(containerFinder, findsWidgets);
-
-      // Tapping the flight icon opens the flight details sheet
-      await tester.tap(flightIconFinder.first);
+      // The flight is a chip below, and opens the flight
+      final flightChip = find.widgetWithText(TideChip, 'NH11');
+      expect(tester.getRect(flightChip).top, greaterThan(title.bottom - 1));
+      await tester.tap(flightChip);
       await tester.pumpAndSettle();
       expect(find.byType(AddFlightSheet), findsOneWidget);
     });

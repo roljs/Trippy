@@ -1,13 +1,14 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../core/theme/tide.dart';
 import '../../../core/services/directions_service.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/trip_map_helper.dart';
 import '../../../models/models.dart';
-import '../../logistics/widgets/map_itinerary_view.dart' show GoogleMapType;
 
 /// A marker representing an activity location on the day's map.
+enum GoogleMapType { dark, roadmap, satellite, terrain }
+
 class DayMapPin {
   final String id;
   final String title;
@@ -603,16 +604,16 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        color: isDark ? context.tide.message : context.tide.surface,
         borderRadius: widget.isModal
-            ? const BorderRadius.vertical(top: Radius.circular(20))
-            : BorderRadius.circular(16),
-        border: widget.isModal ? null : Border.all(color: AppColors.border, width: 1),
+            ? const BorderRadius.vertical(top: Radius.circular(TideRadius.sheet))
+            : BorderRadius.circular(TideRadius.card),
+        border: widget.isModal ? null : Border.all(color: context.tide.line, width: 1),
         boxShadow: widget.isModal
             ? null
             : [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
+                  color: context.tide.scrim.withValues(alpha: 0.04),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -620,8 +621,8 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       ),
       child: ClipRRect(
         borderRadius: widget.isModal
-            ? const BorderRadius.vertical(top: Radius.circular(20))
-            : BorderRadius.circular(16),
+            ? const BorderRadius.vertical(top: Radius.circular(TideRadius.sheet))
+            : BorderRadius.circular(TideRadius.card),
         child: Stack(
           children: [
             // 1. Google Maps Interactive Canvas (Pannable & Zoomable)
@@ -641,6 +642,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                       CustomPaint(
                         size: const Size(_canvasSize, _canvasSize),
                         painter: _DayMapVectorPainter(
+                          tide: context.tide,
                           isDarkMode: isDark,
                           mapType: _mapType,
                         ),
@@ -661,6 +663,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                         CustomPaint(
                           size: const Size(_canvasSize, _canvasSize),
                           painter: _TransportDirectionsPainter(
+                          tide: context.tide,
                             startOffset:
                                 _projectToCanvas(startPin.coordinates, bounds),
                             endOffset:
@@ -737,17 +740,17 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: _isDarkMode
-            ? const Color(0xFF0F172A).withValues(alpha: 0.95)
-            : Colors.white.withValues(alpha: 0.95),
+            ? context.tide.message.withValues(alpha: 0.95)
+            : context.tide.surface.withValues(alpha: 0.95),
         border: Border(
           bottom: BorderSide(
-            color: _isDarkMode ? Colors.white12 : Colors.grey.shade200,
+            color: _isDarkMode ? context.tide.surface.withValues(alpha: 0.12) : context.tide.line,
             width: 1,
           ),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: context.tide.scrim.withValues(alpha: 0.04),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -762,13 +765,13 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  color: context.tide.primaryTint,
+                  borderRadius: BorderRadius.circular(TideRadius.small),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.map_rounded,
                   size: 16,
-                  color: AppColors.primary,
+                  color: context.tide.primary,
                 ),
               ),
               const SizedBox(width: 8),
@@ -778,18 +781,18 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                   children: [
                     Text(
                       'DAY ${widget.dayNumber} MAP • ${DateFormatters.shortDate.format(widget.date).toUpperCase()}',
-                      style: const TextStyle(
-                        fontSize: 12,
+                      style: TextStyle(
+                        fontSize: TideSize.caption,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.4,
-                        color: AppColors.textPrimary,
+                        color: context.tide.ink,
                       ),
                     ),
                     Text(
                       '${pins.length} locations on map • Google Maps',
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.textSecondary,
+                      style: TextStyle(
+                        fontSize: TideSize.caption,
+                        color: context.tide.inkMuted,
                       ),
                     ),
                   ],
@@ -852,20 +855,20 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
     return InkWell(
       key: key,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(TideRadius.card),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: isSelected
-              ? (badgeColor ?? AppColors.primary)
+              ? (badgeColor ?? context.tide.primary)
               : (_isDarkMode
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.grey.shade100),
-          borderRadius: BorderRadius.circular(16),
+                  ? context.tide.surface.withValues(alpha: 0.08)
+                  : context.tide.background),
+          borderRadius: BorderRadius.circular(TideRadius.card),
           border: Border.all(
             color: isSelected
                 ? Colors.transparent
-                : (_isDarkMode ? Colors.white12 : Colors.grey.shade300),
+                : (_isDarkMode ? context.tide.surface.withValues(alpha: 0.12) : context.tide.line),
             width: 0.8,
           ),
         ),
@@ -876,18 +879,18 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
               icon,
               size: 13,
               color: isSelected
-                  ? Colors.white
-                  : (badgeColor ?? AppColors.textSecondary),
+                  ? context.tide.onPrimary
+                  : (badgeColor ?? context.tide.inkMuted),
             ),
             const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: TideSize.caption,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: isSelected
-                    ? Colors.white
-                    : (_isDarkMode ? Colors.white70 : AppColors.textPrimary),
+                    ? context.tide.onPrimary
+                    : (_isDarkMode ? context.tide.surface.withValues(alpha: 0.70) : context.tide.ink),
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -908,9 +911,9 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
   }) {
     final offset = _projectToCanvas(pin.coordinates, bounds);
     final catColor = pin.isTransportStart
-        ? const Color(0xFF16A34A) // Green for Start
+        ? context.tide.onSuccessTint // Green for Start
         : (pin.isTransportEnd
-            ? const Color(0xFFDC2626) // Red for Destination
+            ? context.tide.danger // Red for Destination
             : _getCategoryColor(pin.category));
 
     return Positioned(
@@ -935,15 +938,15 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? catColor
-                        : Colors.white.withValues(alpha: 0.95),
-                    borderRadius: BorderRadius.circular(6),
+                        : context.tide.surface.withValues(alpha: 0.95),
+                    borderRadius: BorderRadius.circular(TideRadius.small),
                     border: Border.all(
                       color: catColor,
                       width: isSelected ? 1.5 : 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
+                        color: context.tide.scrim.withValues(alpha: 0.15),
                         blurRadius: 4,
                         offset: const Offset(0, 1),
                       ),
@@ -956,9 +959,9 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                         Text(
                           pin.markerLetter!,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: TideSize.caption,
                             fontWeight: FontWeight.w900,
-                            color: isSelected ? Colors.white : catColor,
+                            color: isSelected ? context.tide.onPrimary : catColor,
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -966,9 +969,9 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                       Text(
                         '${pin.time} ${pin.title}',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: TideSize.caption,
                           fontWeight: FontWeight.w700,
-                          color: isSelected ? Colors.white : AppColors.textPrimary,
+                          color: isSelected ? context.tide.onPrimary : context.tide.ink,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -987,7 +990,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                     color: catColor,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: Colors.white,
+                      color: context.tide.surface,
                       width: isSelected ? 2.5 : 1.8,
                     ),
                     boxShadow: [
@@ -1006,7 +1009,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                               : Icons.flag_rounded)
                           : _getCategoryIcon(pin.category),
                       size: isSelected ? 18 : 14,
-                      color: Colors.white,
+                      color: context.tide.onPrimary,
                     ),
                   ),
                 ),
@@ -1050,17 +1053,17 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.95),
+              color: context.tide.surface.withValues(alpha: 0.95),
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.15),
+                  color: context.tide.scrim.withValues(alpha: 0.15),
                   blurRadius: 5,
                   offset: const Offset(0, 2),
                 ),
               ],
             ),
-            child: const Icon(Icons.layers_outlined, size: 18, color: AppColors.textPrimary),
+            child: Icon(Icons.layers_outlined, size: 18, color: context.tide.ink),
           ),
           onSelected: (t) => setState(() => _mapType = t),
           itemBuilder: (ctx) => [
@@ -1083,11 +1086,11 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       width: 34,
       height: 34,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.95),
+        color: context.tide.surface.withValues(alpha: 0.95),
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
+            color: context.tide.scrim.withValues(alpha: 0.15),
             blurRadius: 5,
             offset: const Offset(0, 2),
           ),
@@ -1095,7 +1098,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       ),
       child: IconButton(
         padding: EdgeInsets.zero,
-        icon: Icon(icon, size: 18, color: AppColors.textPrimary),
+        icon: Icon(icon, size: 18, color: context.tide.ink),
         tooltip: tooltip,
         onPressed: onTap,
       ),
@@ -1108,11 +1111,11 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: isDark
-            ? const Color(0xFF0F172A).withValues(alpha: 0.88)
-            : Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(6),
+            ? context.tide.message.withValues(alpha: 0.88)
+            : context.tide.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(TideRadius.small),
         border: Border.all(
-          color: isDark ? Colors.white12 : Colors.black12,
+          color: isDark ? context.tide.surface.withValues(alpha: 0.12) : context.tide.scrim,
           width: 0.8,
         ),
       ),
@@ -1122,19 +1125,19 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
           const Text(
             'Google',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: TideSize.caption,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.2,
-              color: Color(0xFF4285F4),
+              color: TideFixed.route,
             ),
           ),
           const SizedBox(width: 4),
           Text(
             'Maps',
             style: TextStyle(
-              fontSize: 10,
+              fontSize: TideSize.caption,
               fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : Colors.black54,
+              color: isDark ? context.tide.onPrimary.withValues(alpha: 0.70) : context.tide.inkMuted,
             ),
           ),
         ],
@@ -1156,16 +1159,16 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: isDark
-            ? const Color(0xFF0F172A).withValues(alpha: 0.95)
-            : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+            ? context.tide.message.withValues(alpha: 0.95)
+            : context.tide.surface,
+        borderRadius: BorderRadius.circular(TideRadius.control),
         border: Border.all(
           color: catColor.withValues(alpha: 0.4),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
+            color: context.tide.scrim.withValues(alpha: 0.12),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1178,7 +1181,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: catColor.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(TideRadius.small),
             ),
             child: Icon(
               isTransport
@@ -1201,16 +1204,16 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                           horizontal: 6, vertical: 1.5),
                       decoration: BoxDecoration(
                         color: catColor,
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(TideRadius.small),
                       ),
                       child: Text(
                         isTransport
                             ? 'DIRECTIONS'
                             : act.category.displayName.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 9,
+                        style: TextStyle(
+                          fontSize: TideSize.caption,
                           fontWeight: FontWeight.w900,
-                          color: Colors.white,
+                          color: context.tide.onPrimary,
                         ),
                       ),
                     ),
@@ -1218,7 +1221,7 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                     Text(
                       '${act.startTime}${act.endTime != null ? " – ${act.endTime}" : ""}',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: TideSize.caption,
                         fontWeight: FontWeight.w700,
                         color: catColor,
                       ),
@@ -1229,9 +1232,9 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                 Text(
                   act.title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: TideSize.label,
                     fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : AppColors.textPrimary,
+                    color: isDark ? context.tide.onPrimary : context.tide.ink,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1242,15 +1245,15 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                     Row(
                       children: [
                         const Icon(Icons.directions_car_rounded,
-                            size: 13, color: Color(0xFF1A73E8)),
+                            size: 13, color: TideFixed.onMapRoute),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
                             '${_activeRouteDirections!.formattedDuration} (${_activeRouteDirections!.formattedDistanceMiles}) • ${_activeRouteDirections!.summary}',
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: TideSize.caption,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF1A73E8),
+                              color: TideFixed.onMapRoute,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1261,15 +1264,15 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 5, vertical: 1),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE8F0FE),
-                            borderRadius: BorderRadius.circular(4),
+                            color: context.tide.primaryTint,
+                            borderRadius: BorderRadius.circular(TideRadius.small),
                           ),
-                          child: const Text(
+                          child: Text(
                             'Google Maps Route',
                             style: TextStyle(
-                              fontSize: 9.5,
+                              fontSize: TideSize.caption,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF1967D2),
+                              color: context.tide.primary,
                             ),
                           ),
                         ),
@@ -1288,9 +1291,9 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                         Text(
                           'Calculating route from Google Maps...',
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: TideSize.caption,
                             fontStyle: FontStyle.italic,
-                            color: Color(0xFF1A73E8),
+                            color: TideFixed.onMapRoute,
                           ),
                         ),
                       ],
@@ -1299,30 +1302,30 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                   const SizedBox(height: 2),
                   Row(
                     children: [
-                      const Icon(Icons.trip_origin_rounded,
-                          size: 11, color: Color(0xFF16A34A)),
+                      Icon(Icons.trip_origin_rounded,
+                          size: 11, color: context.tide.onSuccessTint),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           'From: ${act.effectiveFromLocation ?? "Origin"}',
                           style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.white70 : AppColors.textSecondary,
+                            fontSize: TideSize.caption,
+                            color: isDark ? context.tide.onPrimary.withValues(alpha: 0.70) : context.tide.inkMuted,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 6),
-                      const Icon(Icons.flag_rounded,
-                          size: 11, color: Color(0xFFDC2626)),
+                      Icon(Icons.flag_rounded,
+                          size: 11, color: context.tide.danger),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           'To: ${act.effectiveToLocation ?? "Destination"}',
                           style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.white70 : AppColors.textSecondary,
+                            fontSize: TideSize.caption,
+                            color: isDark ? context.tide.onPrimary.withValues(alpha: 0.70) : context.tide.inkMuted,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1335,8 +1338,8 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
                   Text(
                     act.location!,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.white70 : AppColors.textSecondary,
+                      fontSize: TideSize.caption,
+                      color: isDark ? context.tide.onPrimary.withValues(alpha: 0.70) : context.tide.inkMuted,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1349,10 +1352,10 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
           TextButton.icon(
             onPressed: () => _setSelectedActivity(null),
             icon: const Icon(Icons.clear_rounded, size: 14),
-            label: const Text('Show All', style: TextStyle(fontSize: 11)),
+            label: const Text('Show All', style: TextStyle(fontSize: TideSize.caption)),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              backgroundColor: isDark ? Colors.white12 : Colors.grey.shade100,
+              backgroundColor: isDark ? context.tide.surface.withValues(alpha: 0.12) : context.tide.background,
             ),
           ),
         ],
@@ -1380,17 +1383,17 @@ class _DayPlannerMapPanelState extends State<DayPlannerMapPanel> {
   Color _getCategoryColor(ActivityCategory cat) {
     switch (cat) {
       case ActivityCategory.attraction:
-        return AppColors.attraction;
+        return context.tide.onAttraction;
       case ActivityCategory.dining:
-        return AppColors.dining;
+        return context.tide.onDining;
       case ActivityCategory.transport:
-        return AppColors.transport;
+        return context.tide.onTransport;
       case ActivityCategory.entertainment:
-        return AppColors.entertainment;
+        return context.tide.onEntertainment;
       case ActivityCategory.stay:
-        return AppColors.stay;
+        return context.tide.onStay;
       case ActivityCategory.custom:
-        return AppColors.attraction;
+        return context.tide.onAttraction;
     }
   }
 }
@@ -1401,12 +1404,14 @@ class _TransportDirectionsPainter extends CustomPainter {
   final Offset endOffset;
   final List<Offset>? routeOffsets;
   final bool isDarkMode;
+  final TideColors tide;
 
   _TransportDirectionsPainter({
     required this.startOffset,
     required this.endOffset,
     this.routeOffsets,
     required this.isDarkMode,
+    required this.tide,
   });
 
   @override
@@ -1428,7 +1433,7 @@ class _TransportDirectionsPainter extends CustomPainter {
 
     // 1. Google Maps Route Shadow / Glow
     final glowPaint = Paint()
-      ..color = const Color(0xFF1558B0).withValues(alpha: 0.3)
+      ..color = tide.primaryTint
       ..strokeWidth = 9.0
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -1437,7 +1442,7 @@ class _TransportDirectionsPainter extends CustomPainter {
 
     // 2. Google Maps Dark Blue Outer Casing (crisp highway styling)
     final casingPaint = Paint()
-      ..color = const Color(0xFF1558B0)
+      ..color = tide.primary
       ..strokeWidth = 6.5
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -1446,7 +1451,7 @@ class _TransportDirectionsPainter extends CustomPainter {
 
     // 3. Google Maps Vibrant Blue Core Line
     final corePaint = Paint()
-      ..color = const Color(0xFF4285F4)
+      ..color = TideFixed.route
       ..strokeWidth = 4.2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -1492,7 +1497,7 @@ class _TransportDirectionsPainter extends CustomPainter {
     chevronPath.close();
 
     final chevronPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
+      ..color = tide.surface.withValues(alpha: 0.9)
       ..style = PaintingStyle.fill;
     canvas.drawPath(chevronPath, chevronPaint);
   }
@@ -1519,7 +1524,7 @@ class _TransportDirectionsPainter extends CustomPainter {
 
     // Glow background line
     final glowPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.35)
+      ..color = tide.onFlight.withValues(alpha: 0.35)
       ..strokeWidth = 8.0
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -1527,7 +1532,7 @@ class _TransportDirectionsPainter extends CustomPainter {
 
     // Main line
     final routePaint = Paint()
-      ..color = const Color(0xFF0284C7)
+      ..color = tide.onFlight
       ..strokeWidth = 3.5
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -1537,7 +1542,7 @@ class _TransportDirectionsPainter extends CustomPainter {
     final angle = math.atan2(endOffset.dy - startOffset.dy, endOffset.dx - startOffset.dx);
     final arrowLength = 12.0;
     final arrowPaint = Paint()
-      ..color = Colors.white
+      ..color = tide.surface
       ..style = PaintingStyle.fill;
 
     final arrowPath = Path();
@@ -1556,7 +1561,7 @@ class _TransportDirectionsPainter extends CustomPainter {
     );
     arrowPath.close();
 
-    canvas.drawCircle(arrowTip, 10, Paint()..color = const Color(0xFF0284C7));
+    canvas.drawCircle(arrowTip, 10, Paint()..color = tide.onFlight);
     canvas.drawPath(arrowPath, arrowPaint);
   }
 
@@ -1572,23 +1577,25 @@ class _TransportDirectionsPainter extends CustomPainter {
 /// Fallback vector canvas painter with landmasses, roads, and grids.
 class _DayMapVectorPainter extends CustomPainter {
   final bool isDarkMode;
+  final TideColors tide;
   final GoogleMapType mapType;
 
   _DayMapVectorPainter({
     required this.isDarkMode,
+    required this.tide,
     required this.mapType,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final bgPaint = Paint()
-      ..color = isDarkMode ? const Color(0xFF0B132B) : const Color(0xFFF1F5F9);
+      ..color = isDarkMode ? TideColors.dark.background : TideColors.light.background;
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), bgPaint);
 
     final gridPaint = Paint()
       ..color = isDarkMode
-          ? Colors.white.withValues(alpha: 0.05)
-          : Colors.black.withValues(alpha: 0.035)
+          ? tide.surface.withValues(alpha: 0.05)
+          : tide.scrim.withValues(alpha: 0.035)
       ..strokeWidth = 1.0;
 
     const spacing = 120.0;

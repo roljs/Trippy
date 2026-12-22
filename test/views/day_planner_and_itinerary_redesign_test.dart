@@ -7,8 +7,7 @@ import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/logistics/widgets/flight_day_card_widget.dart';
-import 'package:trippy/views/logistics/widgets/stay_header_bridge_widget.dart';
-import 'package:trippy/views/logistics/widgets/trip_endcap_stay_bridge_widget.dart';
+import '../helpers/day.dart';
 
 void main() {
   group('1. Itinerary Full View Redesign Tests', () {
@@ -113,11 +112,9 @@ void main() {
       expect(clickedFlight, isNotNull);
       expect(clickedFlight!.flightNumber, 'NH007');
 
-      // Overnight flight appears as horizontal StayHeaderBridgeWidget
-      final overnightBridgeFinder = find.byWidgetPredicate(
-        (w) => w is StayHeaderBridgeWidget && w.stay?.id == 'stay_flight_flt_overnight',
-      );
-      expect(overnightBridgeFinder, findsOneWidget);
+      // Overnight flight appears as a bar above the days
+      expect(keyed('board_flight_flt_overnight'), findsOneWidget);
+      expect(keyed('board_flight_flt_sameday'), findsNothing);
     });
 
     testWidgets('1b: Distinctive Gray Start and Finish endcap stay bridge cards render at Day 1 and Last Day',
@@ -144,23 +141,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Exactly 2 TripEndcapStayBridgeWidget endcaps: Start and Finish
-      final endcapFinder = find.byType(TripEndcapStayBridgeWidget);
-      expect(endcapFinder, findsNWidgets(2));
-
-      // START endcap displays start location and START badge
-      expect(find.text('START'), findsOneWidget);
-      expect(find.text('San Francisco, CA (SFO)'), findsWidgets);
-
-      // FINISH endcap displays finish location and FINISH badge
-      expect(find.text('FINISH'), findsOneWidget);
-
-      // Verify geometry: width is half column (145.0 dp)
-      final endcaps = tester.widgetList<TripEndcapStayBridgeWidget>(endcapFinder).toList();
-      expect(endcaps[0].type.isStart, isTrue);
-      expect(endcaps[0].width, 145.0);
-      expect(endcaps[1].type.isStart, isFalse);
-      expect(endcaps[1].width, 145.0);
+      // Where the trip starts and finishes, on half of the first and last day
+      for (final (key, label) in [
+        ('board_start', 'Start'),
+        ('board_finish', 'Finish'),
+      ]) {
+        final end = keyed(key);
+        expect(end, findsOneWidget);
+        expect(find.descendant(of: end, matching: find.text(label)),
+            findsOneWidget);
+        expect(
+            find.descendant(
+                of: end, matching: find.text('San Francisco, CA (SFO)')),
+            findsOneWidget);
+        final day = tester.getSize(keyed('board_day_2026-06-01')).width;
+        expect(tester.getSize(end).width, closeTo(day / 2, 5));
+      }
     });
   });
 
@@ -233,32 +229,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Main Header: Day #, Date and Trip info
-      expect(find.textContaining('Day 1 of 4'), findsOneWidget);
-      expect(find.textContaining('DAY PLANNER'), findsOneWidget);
+      expect(find.text('Day Planner Test Trip'), findsWidgets);
+      expectOpenDay(plannerTrip.startDate);
 
-      // The header is compact until it is double-tapped.
-      final header =
-          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      await tester.tap(header);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(header);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 500));
 
       // Sub-header: Wake-up Location
-      expect(find.text('WAKE UP AT'), findsOneWidget);
+      expect(find.text('Wake up'), findsOneWidget);
 
       // Footer: Sleep At Location
-      expect(find.text('SLEEP AT'), findsOneWidget);
+      expect(find.text('Sleep at'), findsOneWidget);
       expect(find.textContaining('Hotel Eden Rome'), findsWidgets);
 
       // Suggestions Engine:
       // Breakfast was provided, so Lunch and Dinner should be suggested!
-      expect(find.text('SUGGESTIONS FOR TODAY'), findsOneWidget);
-      expect(find.text('Missing Lunch'), findsOneWidget);
-      expect(find.text('Missing Dinner'), findsOneWidget);
-      expect(find.text('Missing Breakfast'), findsNothing); // Breakfast is fulfilled!
+      expect(find.text('Suggestions'), findsOneWidget);
+      expect(keyed('suggestion_lunch'), findsOneWidget);
+      expect(keyed('suggestion_dinner'), findsOneWidget);
+      expect(keyed('suggestion_breakfast'), findsNothing); // Breakfast is fulfilled!
     });
 
     testWidgets('2c: Clicking meal suggestion opens AddActivitySheet with prefilled title and time',
@@ -285,8 +272,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap on "Add Lunch (1:00 PM)" action
-      final addLunchBtn = find.text('Add Lunch (1:00 PM)');
+      expect(find.text('Around 1:00 PM'), findsOneWidget);
+      final addLunchBtn = find.descendant(
+          of: keyed('suggestion_lunch'), matching: find.text('Add'));
       expect(addLunchBtn, findsOneWidget);
 
       await tester.tap(addLunchBtn);
@@ -321,26 +309,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initial state: Day 1
-      expect(find.textContaining('Day 1 of 4'), findsOneWidget);
-
-      // Navigate to Next Day
-      final nextDayBtn = find.byTooltip('Next Day');
-      expect(nextDayBtn, findsOneWidget);
-
-      await tester.tap(nextDayBtn);
-      await tester.pumpAndSettle();
-
-      // Now at Day 2
-      expect(find.textContaining('Day 2 of 4'), findsOneWidget);
-
-      // Navigate to Previous Day
-      final prevDayBtn = find.byTooltip('Previous Day');
-      await tester.tap(prevDayBtn);
-      await tester.pumpAndSettle();
-
-      // Back to Day 1
-      expect(find.textContaining('Day 1 of 4'), findsOneWidget);
+      final days = plannerTrip.daysList;
+      expectOpenDay(days[0]);
+      await tapStrip(tester, days[1]);
+      expectOpenDay(days[1]);
+      await tapStrip(tester, days[0]);
+      expectOpenDay(days[0]);
+      await pickFromList(tester, 3);
+      expectOpenDay(days[2]);
     });
   });
 

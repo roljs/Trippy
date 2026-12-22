@@ -5,7 +5,7 @@ import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
-import 'package:trippy/views/logistics/widgets/stay_header_bridge_widget.dart';
+import '../helpers/day.dart';
 
 void main() {
   group('Meal Tagging & Day Planner Suggestions Tests', () {
@@ -102,11 +102,11 @@ void main() {
 
       // Previously, any dining activity caused hasBreakfast to be true.
       // Now, Missing Breakfast MUST be suggested!
-      expect(find.text('Missing Breakfast'), findsOneWidget);
+      expect(keyed('suggestion_breakfast'), findsOneWidget);
       // Missing Lunch should also be suggested
-      expect(find.text('Missing Lunch'), findsOneWidget);
+      expect(keyed('suggestion_lunch'), findsOneWidget);
       // Dinner is satisfied (by 20:00 dining activity)
-      expect(find.text('Missing Dinner'), findsNothing);
+      expect(keyed('suggestion_dinner'), findsNothing);
     });
 
     testWidgets('Activity tagged with mealType: breakfast satisfies Breakfast and leaves Dinner suggested',
@@ -144,13 +144,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // Breakfast is fulfilled by tagged meal
-      expect(find.text('Missing Breakfast'), findsNothing);
+      expect(keyed('suggestion_breakfast'), findsNothing);
       // Lunch and Dinner are still missing
-      expect(find.text('Missing Lunch'), findsOneWidget);
-      expect(find.text('Missing Dinner'), findsOneWidget);
+      expect(keyed('suggestion_lunch'), findsOneWidget);
+      expect(keyed('suggestion_dinner'), findsOneWidget);
 
-      // Verify the BREAKFAST tag badge appears in the timeline
-      expect(find.text('BREAKFAST'), findsWidgets);
+      // The timeline says which meal it is
+      expect(find.textContaining('· Breakfast'), findsWidgets);
     });
 
     testWidgets('Activity tagged with mealType: dinner satisfies Dinner and leaves Breakfast suggested',
@@ -187,10 +187,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Missing Breakfast'), findsOneWidget);
-      expect(find.text('Missing Lunch'), findsOneWidget);
-      expect(find.text('Missing Dinner'), findsNothing);
-      expect(find.text('DINNER'), findsWidgets);
+      expect(keyed('suggestion_breakfast'), findsOneWidget);
+      expect(keyed('suggestion_lunch'), findsOneWidget);
+      expect(keyed('suggestion_dinner'), findsNothing);
+      expect(find.textContaining('· Dinner'), findsWidgets);
     });
   });
 
@@ -260,31 +260,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Find StayHeaderBridgeWidget Positioned widgets
-      final stayBridgeWidgets = find.byType(StayHeaderBridgeWidget);
-      expect(stayBridgeWidgets, findsWidgets);
-
-      // Find Positioned parent widgets of the StayHeaderBridgeWidgets
-      final flightBridgeFinder = find.ancestor(
-        of: find.textContaining('EVA Air BR027'),
-        matching: find.byType(Positioned),
-      );
-      expect(flightBridgeFinder, findsOneWidget);
-
-      final hotelBridgeFinder = find.ancestor(
-        of: find.textContaining('The Peninsula Bangkok'),
-        matching: find.byType(Positioned),
-      );
-      expect(hotelBridgeFinder, findsOneWidget);
-
-      final Positioned flightPositioned = tester.widget(flightBridgeFinder);
-      final Positioned hotelPositioned = tester.widget(hotelBridgeFinder);
-
-      // Both the overnight flight and the hotel stay must have top: 0 (trackIndex 0, main row)
-      expect(flightPositioned.top, 0.0,
-          reason: 'Overnight flight must be rendered in the main/first row (top: 0)');
-      expect(hotelPositioned.top, 0.0,
-          reason: 'Hotel stay must also be in the main/first row (top: 0)');
+      // Both are in the first row, one after the other
+      final flight = tester.getRect(keyed('board_flight_flt_overnight_d1'));
+      final hotel = tester.getRect(keyed('board_stay_stay_hotel_d2'));
+      expect(flight.top, hotel.top);
+      expect(flight.right, lessThanOrEqualTo(hotel.left));
     });
   });
 }

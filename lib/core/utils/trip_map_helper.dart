@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import '../../models/models.dart';
 import 'city_color_helper.dart';
+import 'world_cities.dart';
 
 /// Represents geographic coordinates (latitude and longitude).
 class GeoPoint {
@@ -28,6 +29,10 @@ class TripMapCityNode {
   final String cityName;
   final String? countryName;
   final GeoPoint coordinates;
+
+  /// False if it is not known where the city is. [coordinates] are a guess
+  /// then, which no map should show.
+  final bool isPlaced;
   final DateTime? arrivalDate;
   final DateTime? departureDate;
   final int totalNights;
@@ -43,6 +48,7 @@ class TripMapCityNode {
     required this.cityName,
     this.countryName,
     required this.coordinates,
+    this.isPlaced = true,
     this.arrivalDate,
     this.departureDate,
     required this.totalNights,
@@ -74,6 +80,7 @@ class TripMapCityNode {
       cityName: cityName ?? this.cityName,
       countryName: countryName ?? this.countryName,
       coordinates: coordinates ?? this.coordinates,
+      isPlaced: isPlaced,
       arrivalDate: arrivalDate ?? this.arrivalDate,
       departureDate: departureDate ?? this.departureDate,
       totalNights: totalNights ?? this.totalNights,
@@ -368,6 +375,33 @@ class TripMapHelper {
     'eze': GeoPoint(-34.8222, -58.5358),
   };
 
+  /// Where a city is, or null if it is not known. Unlike
+  /// [resolveCoordinates] it does not make up a place.
+  static GeoPoint? findCity(String name) {
+    final clean = name.toLowerCase().trim();
+    final city = WorldCity.byName(clean) ?? WorldCity.byAirport(name.trim());
+    if (city != null) return GeoPoint(city.lat, city.lng);
+    if (_knownCoordinates[clean] case final point?) return point;
+    // "Lisbon, Portugal" and "Old Town Porto"
+    for (final part in clean.split(',')) {
+      final city = WorldCity.byName(part);
+      if (city != null) return GeoPoint(city.lat, city.lng);
+    }
+    for (final MapEntry(:key, :value) in _knownCoordinates.entries) {
+      if (key.length >= 4 && RegExp('\\b${RegExp.escape(key)}\\b').hasMatch(clean)) {
+        return value;
+      }
+    }
+    for (final city in WorldCity.all) {
+      if (city.name.length >= 5 &&
+          RegExp('(^|\\W)${RegExp.escape(city.name.toLowerCase())}(\\W|\$)')
+              .hasMatch(clean)) {
+        return GeoPoint(city.lat, city.lng);
+      }
+    }
+    return null;
+  }
+
   /// Resolves the geographic coordinates for a given city or airport name/code or address.
   static GeoPoint resolveCoordinates(String nameOrCode, {String? contextCountry}) {
     final clean = nameOrCode.toLowerCase().trim();
@@ -541,6 +575,10 @@ class TripMapHelper {
         case 'ORY': return 'Paris';
         case 'LHR':
         case 'LGW': return 'London';
+      }
+      if (m.group(1) == code) {
+        final city = WorldCity.byAirport(code);
+        if (city != null) return city.name;
       }
     }
 
@@ -721,7 +759,9 @@ class TripMapHelper {
         return loc.contains(cName.toLowerCase()) || title.contains(cName.toLowerCase());
       }).toList();
 
-      final coords = resolveCoordinates(cName, contextCountry: trip.destination);
+      final known = findCity(cName);
+      final coords = known ??
+          resolveCoordinates(cName, contextCountry: trip.destination);
 
       // Compute Callout Offset to prevent overlaps if same city has multiple sequence numbers
       Offset calloutOffset = Offset.zero;
@@ -749,6 +789,7 @@ class TripMapHelper {
         cityName: cName,
         countryName: trip.destination,
         coordinates: coords,
+        isPlaced: known != null,
         arrivalDate: stop.date,
         totalNights: nights,
         stays: relevantStays,

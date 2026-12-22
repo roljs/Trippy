@@ -5,14 +5,19 @@ import 'package:trippy/core/utils/trip_map_helper.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_activity_sheet.dart';
-import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/day_planner/widgets/day_planner_map_panel.dart';
+import 'package:trippy/views/flights/flights_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart' show tapKey;
 
 void main() {
-  group('Req 1: Edit Flight Dialog Duration Graphic Visual Centering', () {
-    testWidgets('Duration line and icon are centered between Departure and Arrival date pickers',
+  group('Req 1: Flight Duration Visual Centering', () {
+    testWidgets('the duration is centered between departure and arrival',
         (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       final flight = Flight(
         id: 'flight_test_1',
         tripId: 'trip_1',
@@ -23,45 +28,22 @@ void main() {
         departureTime: DateTime(2026, 6, 1, 8, 0),
         arrivalTime: DateTime(2026, 6, 1, 16, 30),
       );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: AddFlightSheet(flightToEdit: flight),
-            ),
-          ),
-        ),
-      );
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          activeTripFlightsProvider
+              .overrideWith((ref) => Stream.value([flight])),
+        ],
+        child: const MaterialApp(home: Scaffold(body: FlightsView())),
+      ));
       await tester.pumpAndSettle();
 
-      // Find departure and arrival airport text fields
-      expect(find.widgetWithText(TextField, 'TG600'), findsOneWidget);
-
-      // Verify duration line/airplane graphic exists
-      expect(find.byIcon(Icons.flight), findsWidgets);
-      expect(find.text('6h 30m'), findsOneWidget);
-
-      // Verify layout geometry: the duration column is centered between departure and arrival
-      final depFinder = find.text('Departure');
-      final arrFinder = find.text('Arrival');
-      final durFinder = find.text('6h 30m');
-
-      expect(depFinder, findsOneWidget);
-      expect(arrFinder, findsOneWidget);
-      expect(durFinder, findsOneWidget);
-
-      final depCenter = tester.getCenter(depFinder);
-      final arrCenter = tester.getCenter(arrFinder);
-      final durCenter = tester.getCenter(durFinder);
-
-      // Center of duration must be between departure and arrival horizontally
-      expect(durCenter.dx, greaterThan(depCenter.dx));
-      expect(durCenter.dx, lessThan(arrCenter.dx));
-
-      // The midpoint between dep and arr should be centered with the duration center
-      final midPoint = (depCenter.dx + arrCenter.dx) / 2;
-      expect((durCenter.dx - midPoint).abs(), lessThan(40.0));
+      final from = tester.getCenter(find.text('BKK')).dx;
+      final to = tester.getCenter(find.text('HND')).dx;
+      // Two time zones apart: 8.5 hours by the clocks are 6.5 in the air
+      final between = tester.getCenter(find.text('6h 30m')).dx;
+      expect(between, greaterThan(from));
+      expect(between, lessThan(to));
+      expect((between - (from + to) / 2).abs(), lessThan(40));
     });
   });
 
@@ -115,30 +97,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify "Flight Transfer" switch tile is present
-      final switchFinder = find.widgetWithText(SwitchListTile, 'Flight Transfer');
-      expect(switchFinder, findsOneWidget);
+      // Off, so the flight is not asked for
+      expect(keyed('flight_transfer_switch'), findsOneWidget);
+      expect(keyed('activity_flight_null'), findsNothing);
+      expect(keyed('transfer_direction'), findsNothing);
 
-      // Initially, switch is OFF, so flight link dropdown is NOT shown
-      expect(find.text('Select Flight'), findsNothing);
-      expect(find.text('Transfer Direction'), findsNothing);
+      // It comes before the places that it fills in
+      final from = keyed('transport_from_location_picker_button');
+      expect(tester.getCenter(keyed('flight_transfer_switch')).dy,
+          lessThan(tester.getCenter(from).dy));
 
-      // Verify positioning: Switch must appear before Transport Route Locations
-      final switchCenter = tester.getCenter(switchFinder);
-      final routeHeaderFinder = find.text('Transport Route Locations');
-      expect(routeHeaderFinder, findsOneWidget);
-      final routeCenter = tester.getCenter(routeHeaderFinder);
-
-      expect(switchCenter.dy, lessThan(routeCenter.dy));
-
-      // Turn ON the flight transfer toggle
-      await tester.tap(switchFinder);
+      await tapKey(tester, 'flight_transfer_switch');
+      expect(find.text('Flight'), findsOneWidget);
+      await tester.tap(keyed('activity_flight_null'));
       await tester.pumpAndSettle();
-
-      // Now the flight selector and transfer direction buttons are visible
-      expect(find.text('Select Flight'), findsOneWidget);
-      expect(find.text('To Airport'), findsOneWidget);
-      expect(find.text('From Airport'), findsOneWidget);
+      await tester.tap(find.textContaining('SQ970').last);
+      await tester.pumpAndSettle();
+      expect(find.text('To the airport'), findsOneWidget);
+      expect(find.text('From the airport'), findsOneWidget);
     });
   });
 
@@ -238,15 +214,15 @@ void main() {
 
       // Verify that suggestions pane flags all 3 transport activities (searching with skipOffstage: false in scrollable list)
       expect(
-        find.text('Missing Route Locations: Morning Express Shuttle', skipOffstage: false),
+        find.text('Morning Express Shuttle has no start and destination', skipOffstage: false),
         findsOneWidget,
       );
       expect(
-        find.text('Missing Departure Location: Afternoon Bus', skipOffstage: false),
+        find.text('Afternoon Bus has no start', skipOffstage: false),
         findsOneWidget,
       );
       expect(
-        find.text('Missing Destination Location: Evening Ferry', skipOffstage: false),
+        find.text('Evening Ferry has no destination', skipOffstage: false),
         findsOneWidget,
       );
     });

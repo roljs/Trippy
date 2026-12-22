@@ -35,11 +35,11 @@ final activeTripStageProvider = Provider<TripStage?>((ref) {
 
 /// The groups shown in the wallet, in order.
 enum WalletSection {
-  flights('Flights & Boarding Passes'),
-  ids('Visas & IDs'),
+  flights('Boarding passes'),
+  ids('ID and visas'),
   stays('Stays'),
-  tickets('Tickets & Activities'),
-  tripDocs('Trip Docs & Other');
+  tickets('Tickets'),
+  tripDocs('Other');
 
   const WalletSection(this.label);
   final String label;
@@ -50,6 +50,9 @@ class WalletDocument {
   /// The [Trip], [Flight], [Stay], [Activity] or [GroupPartyDetails] that
   /// holds the attachment.
   final Object holder;
+
+  /// The [Flight], [Stay] or [Activity] it is for; null for trip documents.
+  final Object? item;
   final String attachment;
   final String sourceTitle;
   final AttachmentCategory category;
@@ -67,6 +70,7 @@ class WalletDocument {
 
   const WalletDocument({
     required this.holder,
+    this.item,
     required this.attachment,
     required this.sourceTitle,
     required this.category,
@@ -81,6 +85,23 @@ class WalletDocument {
   String get title => AttachmentUploadHelper.formatAttachmentLabel(attachment);
   bool get isPinned => meta.isPinned;
   bool get isInSpotlight => isPinned || isRelevantNow;
+
+  String? get code => _filled(switch (item) {
+        final Flight f => f.bookingRef,
+        final Stay s => s.confirmationCode,
+        final Activity a => a.confirmationRef,
+        _ => null,
+      });
+
+  /// Where it is used. Flights have none: the airport is in the booking.
+  String? get address => _filled(switch (item) {
+        final Stay s => s.address ?? s.name,
+        final Activity a => a.location ?? a.fromLocation,
+        _ => null,
+      });
+
+  static String? _filled(String? text) =>
+      text == null || text.trim().isEmpty ? null : text.trim();
 
   WalletSection get section => switch (category) {
         AttachmentCategory.boardingPass => WalletSection.flights,
@@ -125,6 +146,7 @@ final activeTripWalletDocumentsProvider =
 
   void add({
     required Object holder,
+    Object? item,
     required List<String> attachments,
     required Map<String, AttachmentMeta> meta,
     required AttachmentCategory fallback,
@@ -138,6 +160,7 @@ final activeTripWalletDocumentsProvider =
       final own = meta.of(attachment);
       docs.add(WalletDocument(
         holder: holder,
+        item: item,
         attachment: attachment,
         sourceTitle: sourceTitle,
         category: own.category ?? fallback,
@@ -176,6 +199,7 @@ final activeTripWalletDocumentsProvider =
     }) =>
         add(
           holder: holder,
+          item: item,
           attachments: attachments,
           meta: meta,
           fallback: fallback,

@@ -11,7 +11,7 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
-import 'package:trippy/views/common/notes_and_attachments_section.dart';
+import 'package:trippy/views/common/docs_and_links_section.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 
 void main() {
@@ -19,7 +19,7 @@ void main() {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -95,8 +95,8 @@ void main() {
         expect(directionsBtn, findsOneWidget);
 
         // Verify button text or icon
-        expect(find.text('Directions in Maps'), findsOneWidget);
-        expect(find.byIcon(Icons.directions_rounded), findsWidgets);
+        expect(find.text('Directions'), findsOneWidget);
+        expect(find.byIcon(Icons.directions_outlined), findsWidgets);
 
         // Tap the directions button
         await tester.tap(directionsBtn);
@@ -222,19 +222,18 @@ void main() {
         );
       });
 
-      testWidgets('NotesAndAttachmentsSection renders Upload and Paste buttons and manages attachments',
+      testWidgets('DocsAndLinksSection renders Upload and Paste buttons and manages attachments',
           (WidgetTester tester) async {
-        final notesController = TextEditingController();
         List<String> links = ['https://trippy.app'];
         List<String> attachments = ['sample_attachment.pdf', 'https://example.com/receipt.png'];
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: StatefulBuilder(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
                 builder: (context, setState) {
-                  return NotesAndAttachmentsSection(
-                    notesController: notesController,
+                  return DocsAndLinksSection(
                     links: links,
                     attachments: attachments,
                     tripId: 'trip_japan_2026',
@@ -242,6 +241,7 @@ void main() {
                     onAttachmentsChanged: (a) => setState(() => attachments = a),
                   );
                 },
+                ),
               ),
             ),
           ),
@@ -258,13 +258,12 @@ void main() {
         expect(find.text('sample_attachment.pdf'), findsOneWidget);
         expect(find.text('receipt.png'), findsOneWidget);
 
-        // Verify delete icon on chips
-        final deleteAttachmentBtn =
-            find.byKey(const ValueKey('attachment_chip_delete_0'));
-        expect(deleteAttachmentBtn, findsOneWidget);
-
         // Remove the first attachment
-        await tester.tap(deleteAttachmentBtn);
+        await tester.tap(find.byTooltip('More for sample_attachment.pdf'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
         await tester.pumpAndSettle();
 
         // Only one attachment should remain
@@ -272,7 +271,7 @@ void main() {
         expect(attachments.first, 'https://example.com/receipt.png');
       });
 
-      testWidgets('AddFlightSheet and AddStaySheet contain NotesAndAttachmentsSection with Upload and Paste',
+      testWidgets('AddFlightSheet and AddStaySheet contain DocsAndLinksSection with Upload and Paste',
           (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1280, 1000);
         tester.view.devicePixelRatio = 1.0;

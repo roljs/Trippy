@@ -6,13 +6,16 @@ import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/logistics/widgets/map_itinerary_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
+import 'package:trippy/views/ui/ui.dart';
 
 void main() {
   group('Map Itinerary View & Switcher Tests', () {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -45,7 +48,7 @@ void main() {
       );
     }
 
-    testWidgets('SegmentedButton displays Map View and switches to MapItineraryView',
+    testWidgets('Switcher displays Map View and switches to MapItineraryView',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -62,10 +65,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check view switcher has Map View
-      expect(find.text('Map View'), findsOneWidget);
+      expect(find.text('Map'), findsOneWidget);
 
       // Tap on Map View segment
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
       // Verify MapItineraryView is active
@@ -89,7 +92,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
       // Chronological sequence badges and city names should render
@@ -120,21 +123,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
-      // Verify flight monikers render on canvas (e.g. DL0167, VN0385, PG0906, etc.)
-      final hasFlightMoniker = find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            (widget.data?.contains('DL') == true ||
-                widget.data?.contains('VN') == true ||
-                widget.data?.contains('PG') == true ||
-                widget.data?.contains('SQ') == true ||
-                widget.data?.contains('167') == true),
-      );
-
-      expect(hasFlightMoniker, findsWidgets);
+      // Every leg has its flight on it
+      expect(keyed('map_leg_1'), findsOneWidget);
+      expect(find.textContaining('DL0167'), findsWidgets);
     });
 
     testWidgets('Tapping on a city node opens summary details card with stay info',
@@ -154,25 +148,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
-      // Tap Tokyo in timeline or map to inspect stay details
-      final tokyoCityNode = find.text('Tokyo').last;
-      await tester.tap(tokyoCityNode, warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      // Detail card should display Tokyo stay information
-      expect(find.textContaining('Tokyo'), findsWidgets);
-      // Tokyo stays in Thailandia trip include 'Grand Hyatt' or 'Keio Plaza'
+      await tapKey(tester, 'map_go_to_2');
+      final card = keyed('map_card');
+      expect(card, findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Tokyo')),
+          findsOneWidget);
       expect(
-        find.byWidgetPredicate((w) =>
-            w is Text &&
-            (w.data?.contains('Grand Hyatt') == true ||
-                w.data?.contains('Keio') == true ||
-                w.data?.contains('Tokyo') == true)),
-        findsWidgets,
-      );
+          find.descendant(
+              of: card, matching: find.textContaining('APA Hotel Asakusa')),
+          findsOneWidget);
     });
 
     testWidgets('Map controls (Zoom, Fit, Theme) are interactive',
@@ -192,32 +179,31 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
       // Zoom in (+)
-      final zoomInBtn = find.byTooltip('Zoom In');
+      final zoomInBtn = find.byTooltip('Zoom in');
       expect(zoomInBtn, findsOneWidget);
       await tester.tap(zoomInBtn);
       await tester.pumpAndSettle();
 
       // Zoom out (-)
-      final zoomOutBtn = find.byTooltip('Zoom Out');
+      final zoomOutBtn = find.byTooltip('Zoom out');
       expect(zoomOutBtn, findsOneWidget);
       await tester.tap(zoomOutBtn);
       await tester.pumpAndSettle();
 
       // Fit Route
-      final fitBtn = find.byTooltip('Fit Route to Screen');
+      final fitBtn = find.byTooltip('Show the whole trip');
       expect(fitBtn, findsOneWidget);
       await tester.tap(fitBtn);
       await tester.pumpAndSettle();
 
-      // Toggle Theme (default is light map, so button switches to dark map)
-      final themeBtn = find.byTooltip('Switch to Dark Map');
-      expect(themeBtn, findsOneWidget);
-      await tester.tap(themeBtn);
-      await tester.pumpAndSettle();
+      // The map starts light
+      await tapKey(tester, 'map_style');
+      await tapKey(tester, 'map_style_dark');
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Bottom breadcrumb timeline allows clicking a city to center map',
@@ -237,16 +223,17 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
-      // Look for Hanoi in timeline chips (last instance) and tap it
-      final hanoiChip = find.text('Hanoi').last;
-      await tester.tap(hanoiChip, warnIfMissed: false);
+      final chip = find.widgetWithText(TideChip, 'Hanoi');
+      await tester.ensureVisible(chip.first);
+      await tester.tap(chip.first);
       await tester.pumpAndSettle();
-
-      // Detail card or selection should be visible
-      expect(find.textContaining('Hanoi'), findsWidgets);
+      expect(
+          find.descendant(
+              of: keyed('map_card'), matching: find.text('Hanoi')),
+          findsOneWidget);
     });
 
     testWidgets('MapItineraryView displays Google Maps controls and attribution',
@@ -266,24 +253,16 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
       // Verify Google Maps attribution
-      expect(find.textContaining('Map data ©2026'), findsOneWidget);
+      expect(find.textContaining('Map data ©${DateTime.now().year}'), findsOneWidget);
 
-      // Verify Map Type tooltips (Roadmap, Satellite, Terrain - duplicate Dark Mode button was removed)
-      expect(find.byTooltip('Google Maps: Roadmap'), findsOneWidget);
-      expect(find.byTooltip('Google Maps: Satellite'), findsOneWidget);
-      expect(find.byTooltip('Google Maps: Terrain'), findsOneWidget);
-
-      // Switch to Satellite
-      await tester.tap(find.byTooltip('Google Maps: Satellite'));
-      await tester.pumpAndSettle();
-
-      // Switch to Terrain
-      await tester.tap(find.byTooltip('Google Maps: Terrain'));
-      await tester.pumpAndSettle();
+      for (final style in ['satellite', 'terrain', 'standard']) {
+        await tapKey(tester, 'map_style');
+        await tapKey(tester, 'map_style_$style');
+      }
     });
 
     testWidgets('MapItineraryView renders Call Out cards with city names and sequence numbers on transitions',
@@ -303,7 +282,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Map View
-      await tester.tap(find.text('Map View'));
+      await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
 
       // Callout cards show city names without numbers

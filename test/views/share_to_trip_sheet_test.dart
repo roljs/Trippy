@@ -170,12 +170,12 @@ void main() {
       await tester.tap(key('share_upload'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Uploading: 1 of 3 done'), findsOneWidget);
+      expect(find.text('1 of 3 added'), findsOneWidget);
 
       lightroom.gate!.complete();
       await tester.pumpAndSettle();
       expect(lightroom.uploads, hasLength(3));
-      expect(find.text('3 photos added to "Album lr".'), findsOneWidget);
+      expect(find.text('3 photos added to Album lr'), findsOneWidget);
       expect(key('share_to_trip_sheet'), findsNothing);
     });
 
@@ -187,7 +187,7 @@ void main() {
       lightroom.failAt = 2;
       await tester.tap(key('share_upload'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('2 of 3 uploaded, then it stopped'),
+      expect(find.textContaining('2 of 3 added, then it stopped'),
           findsOneWidget);
 
       lightroom.failAt = null;
@@ -287,9 +287,9 @@ void main() {
             ),
         ];
         await pump(tester, const PhotoHubScreen(), size: size, active: 'ours');
-        expect(find.text('Adobe Lightroom · Alex'), findsOneWidget);
+        expect(find.text('Main album · Adobe Lightroom · Alex'),
+            findsOneWidget);
         expect(find.text('Google Photos · Maya'), findsOneWidget);
-        expect(find.text('Primary'), findsOneWidget);
         expect(find.text('Day 1 · Sun, May 2'), findsOneWidget);
         expect(find.text('Day 3 · Tue, May 4'), findsOneWidget);
 
@@ -308,7 +308,8 @@ void main() {
             key('photo_album_url'), 'https://photos.app.goo.gl/abc');
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('does not let other apps add or show photos'),
+          find.textContaining('does not let other apps add or '
+              'show photos'),
           findsOneWidget,
         );
         await tester.enterText(key('photo_album_title'), 'Our photos');
@@ -317,7 +318,7 @@ void main() {
         await tester.tap(key('save_photo_album'));
         await tester.pumpAndSettle();
         expect(find.text('Our photos'), findsOneWidget);
-        expect(find.text('Primary'), findsOneWidget);
+        expect(find.text('Main album · Google Photos'), findsOneWidget);
         final saved = (await stored(tester)).single;
         expect(saved.provider, PhotoProviderType.googlePhotos);
       });

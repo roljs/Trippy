@@ -9,6 +9,8 @@ import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/flights/flights_view.dart';
 import 'package:trippy/views/logistics/widgets/calendar_itinerary_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Req 1: Transport Activities From/To, Flight Direction & Stay Location', () {
@@ -90,7 +92,7 @@ void main() {
       expect(revived.isToAirport, isTrue);
     });
 
-    testWidgets('AddActivitySheet disables To/From Airport buttons when no flight is linked', (tester) async {
+    testWidgets('AddActivitySheet asks for the direction only once a flight is linked', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -99,11 +101,12 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: AddActivitySheet(
                 initialDate: trip.startDate,
@@ -115,29 +118,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Enable flight transfer toggle (introduced in Iteration 12)
-      final flightTransferSwitch = find.widgetWithText(SwitchListTile, 'Flight Transfer');
-      if (flightTransferSwitch.evaluate().isNotEmpty) {
-        await tester.tap(flightTransferSwitch);
-        await tester.pumpAndSettle();
-      }
-
-      // Find To Airport and From Airport buttons
-      final toAirportBtn = find.widgetWithText(OutlinedButton, 'To Airport');
-      final fromAirportBtn = find.widgetWithText(OutlinedButton, 'From Airport');
-
-      expect(toAirportBtn, findsOneWidget);
-      expect(fromAirportBtn, findsOneWidget);
-
-      // Both buttons are disabled because no flight is linked yet
-      final OutlinedButton toWidget = tester.widget(toAirportBtn);
-      expect(toWidget.onPressed, isNull);
-
-      final OutlinedButton fromWidget = tester.widget(fromAirportBtn);
-      expect(fromWidget.onPressed, isNull);
+      await tapKey(tester, 'flight_transfer_switch');
+      expect(keyed('activity_flight_null'), findsOneWidget);
+      expect(find.text('To the airport'), findsNothing);
+      expect(find.text('From the airport'), findsNothing);
     });
 
-    testWidgets('AddActivitySheet enables mutually exclusive To/From Airport buttons when flight is linked and locks airport location', (tester) async {
+    testWidgets('AddActivitySheet fills the airport of the linked flight, on the side of the chosen direction', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -156,11 +143,12 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: AddActivitySheet(
                 activityToEdit: activityWithFlight,
@@ -171,34 +159,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Buttons are now enabled
-      final toAirportBtn = find.widgetWithText(OutlinedButton, 'To Airport');
-      final fromAirportBtn = find.widgetWithText(OutlinedButton, 'From Airport');
+      String text(String label) => tester
+          .widget<TextField>(find.widgetWithText(TextField, label))
+          .controller!
+          .text;
 
-      expect(toAirportBtn, findsOneWidget);
-      expect(fromAirportBtn, findsOneWidget);
-
-      final OutlinedButton toWidget = tester.widget(toAirportBtn);
-      expect(toWidget.onPressed, isNotNull);
-
-      // Tap "To Airport"
-      await tester.tap(toAirportBtn);
+      await tester.ensureVisible(find.text('To the airport'));
+      await tester.tap(find.text('To the airport'));
       await tester.pumpAndSettle();
+      expect(text('To'), flight.departureAirport);
 
-      // "To" destination should be read-only flight departure airport
-      expect(find.text(flight.departureAirport), findsWidgets);
-      expect(find.textContaining('departure airport of linked flight'), findsOneWidget);
-
-      // Tap "From Airport"
-      await tester.tap(fromAirportBtn);
+      await tester.tap(find.text('From the airport'));
       await tester.pumpAndSettle();
-
-      // Now "From" origin should be read-only flight arrival airport
-      expect(find.text(flight.arrivalAirport), findsWidgets);
-      expect(find.textContaining('arrival airport of linked flight'), findsOneWidget);
+      expect(text('From'), flight.arrivalAirport);
     });
 
-    testWidgets('AddActivitySheet allows selecting a Stay as From or To location and displays read-only hotel & address', (tester) async {
+    testWidgets('AddActivitySheet allows selecting a Stay as From or To location and fills in its address', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -207,11 +183,12 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: AddActivitySheet(
                 initialDate: trip.startDate,
@@ -237,15 +214,15 @@ void main() {
       await tester.tap(find.textContaining('Candeo Hotels Tokyo').last);
       await tester.pumpAndSettle();
 
-      // Location is now read-only card showing hotel name and address
-      expect(find.text(stay.name), findsWidgets);
-      if (stay.address != null) {
-        expect(find.text(stay.address!), findsWidgets);
-      }
-      expect(find.text('Change'), findsOneWidget);
+      expect(
+          tester
+              .widget<TextField>(find.widgetWithText(TextField, 'From'))
+              .controller!
+              .text,
+          stay.address);
     });
 
-    testWidgets('FlightsView displays distinct TO AIRPORT and FROM AIRPORT badges for linked ground transfers', (tester) async {
+    testWidgets('FlightsView says which way the rides go of linked ground transfers', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -294,7 +271,7 @@ void main() {
             canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: const Scaffold(
               body: FlightsView(),
             ),
@@ -304,8 +281,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify ground transfers section shows both activities with their respective direction badges
-      expect(find.text('TO AIRPORT'), findsOneWidget);
-      expect(find.text('FROM AIRPORT'), findsOneWidget);
+      expect(find.textContaining('to the airport'), findsOneWidget);
+      expect(find.textContaining('from the airport'), findsOneWidget);
       expect(find.text('Uber to Haneda'), findsOneWidget);
       expect(find.text('Airport Limousine to Hotel'), findsOneWidget);
     });
@@ -361,11 +338,12 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: AddActivitySheet(
                 activityToEdit: stayActivity,
@@ -390,11 +368,12 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: AddActivitySheet(
                 initialDate: trip.startDate,
@@ -406,8 +385,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Editable text field with 'Location / Address'
-      expect(find.widgetWithText(TextField, 'Location / Address'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Location'), findsOneWidget);
     });
   });
 
@@ -476,9 +454,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Suggestions panel must flag missing end time
-      expect(find.textContaining('Missing End Time'), findsOneWidget);
+      expect(find.text('Wat Pho Temple Visit has no end time'), findsOneWidget);
       expect(find.textContaining('Wat Pho Temple Visit'), findsWidgets);
-      expect(find.text('Set End Time'), findsOneWidget);
+      expect(find.text('Set time'), findsOneWidget);
     });
 
     testWidgets('Day Planner suggestions ONLY suggest valid cities, ignoring bays, islands, and attractions', (tester) async {
@@ -529,11 +507,11 @@ void main() {
 
       // Should NEVER suggest Lan-Ha Bay or Cat Ba Island
       expect(find.textContaining('Lan-Ha Bay'), findsWidgets); // Only in activity card, NOT in suggestions
-      expect(find.textContaining('Add missing location: Lan-Ha Bay'), findsNothing);
-      expect(find.textContaining('Add missing location: Cat Ba'), findsNothing);
+      expect(keyed('suggestion_place_Lan-Ha Bay'), findsNothing);
+      expect(find.textContaining('Add Cat Ba'), findsNothing);
 
       // Can suggest genuine city "Chiang Mai"
-      expect(find.textContaining('Add missing location: Chiang Mai'), findsOneWidget);
+      expect(keyed('suggestion_place_Chiang Mai'), findsOneWidget);
     });
   });
 
@@ -613,7 +591,7 @@ void main() {
       );
     });
 
-    testWidgets('Calendar View renders Day of Week, city inside subtle outline rectangle, stay icons on bottom right, and removed stay overlays', (tester) async {
+    testWidgets('Calendar View shows the weekdays, the cities, the nights, the flights and the number of plans', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -624,12 +602,13 @@ void main() {
         ProviderScope(
           overrides: [
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([stay1, stay2])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([act1])),
           ],
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.light,
             home: Scaffold(
               body: CalendarItineraryView(
                 trip: trip,
@@ -647,42 +626,20 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Day of Week shown on day squares
-      expect(find.text('SUN'), findsWidgets);
-      expect(find.text('MON'), findsWidgets);
-      expect(find.text('TUE'), findsWidgets);
-      expect(find.text('WED'), findsWidgets);
+      expect(find.text('Sun'), findsWidgets);
+      expect(find.text('Mon'), findsWidgets);
+      expect(find.text('Tue'), findsWidgets);
+      expect(find.text('Wed'), findsWidgets);
 
-      // 2. City name rendered inside subtle rounded outline rectangle matching font color
-      final tokyoTextFinder = find.text('Tokyo').first;
-      expect(tokyoTextFinder, findsOneWidget);
-      final tokyoContainer = tester.widget<Container>(
-        find.ancestor(of: tokyoTextFinder, matching: find.byType(Container)).first,
-      );
-      final tokyoBox = tokyoContainer.decoration as BoxDecoration;
-      expect(tokyoBox.border, isNotNull);
-      expect(tokyoBox.borderRadius, BorderRadius.circular(6));
-      expect(tokyoBox.color, isNull); // outline only
+      expect(find.textContaining('Tokyo'), findsWidgets);
+      expect(find.textContaining('Kyoto'), findsWidgets);
 
-      expect(find.text('Kyoto'), findsWidgets);
+      // The list next to the month opens the stay
+      await tapKey(tester, 'calendar_stay_stay_tokyo');
+      expect(tappedStay?.id, 'stay_tokyo');
 
-      // 3. Stay overlays are removed: hotel names no longer clutter day squares
-      expect(find.text('Hotel Gracery Shinjuku'), findsNothing);
-      expect(find.text('The Thousand Kyoto'), findsNothing);
-
-      // 4. Small stay icon on bottom right corner represents the stay
-      final stayIcons = find.byIcon(Icons.hotel_rounded);
-      expect(stayIcons, findsWidgets);
-
-      // Tapping on stay icon shows Stay details
-      await tester.tap(stayIcons.first);
-      await tester.pumpAndSettle();
-      expect(tappedStay, isNotNull);
-
-      // 5. Flight icon on Day 3 (NH001)
-      expect(find.text('NH001'), findsOneWidget);
-
-      // 6. Activity count aligned bottom
-      expect(find.text('1'), findsWidgets);
+      expect(keyed('calendar_flight_icon_2026-11-03'), findsOneWidget);
+      expect(find.text('1 plan'), findsOneWidget);
     });
   });
 }

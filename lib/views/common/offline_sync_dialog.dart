@@ -1,450 +1,216 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
+import '../../core/utils/attachment_upload_helper.dart';
 import '../../models/models.dart';
 import '../../services/offline/offline_sync_service.dart';
+import '../../state/travel_wallet_providers.dart';
+import '../ui/ui.dart';
 
-/// Modal dialog allowing users to download an entire trip and its attachments
-/// for 100% offline access, or inspect its offline cached status.
+enum _Progress { waiting, saving, saved, failed }
+
+/// Saves a trip on this device and shows how far it is. It starts by itself,
+/// can be paused, and tries single files again.
 class OfflineSyncDialog extends ConsumerStatefulWidget {
   final Trip trip;
 
-  const OfflineSyncDialog({
-    super.key,
-    required this.trip,
-  });
+  const OfflineSyncDialog({super.key, required this.trip});
 
-  static Future<void> show(BuildContext context, {required Trip trip}) {
-    return showDialog(
-      context: context,
-      builder: (ctx) => OfflineSyncDialog(trip: trip),
-    );
-  }
+  static Future<void> show(BuildContext context, {required Trip trip}) =>
+      showEditor(context, (_) => OfflineSyncDialog(trip: trip));
 
   @override
   ConsumerState<OfflineSyncDialog> createState() => _OfflineSyncDialogState();
 }
 
 class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
-  bool _isSyncing = false;
-  String? _progressMessage;
-  double _progressValue = 0.0;
-  TripOfflineStatus? _status;
-  bool _isLoading = true;
+  late final _service = ref.read(offlineSyncServiceProvider);
+  late final _container = ProviderScope.containerOf(context, listen: false);
+
+  /// Null until the plans were read
+  List<OfflineFile>? _files;
+  final _progress = <String, _Progress>{};
+  bool _failed = false;
+  bool _paused = false;
+  bool _running = false;
 
   @override
   void initState() {
     super.initState();
-    _refreshStatus();
+    _start();
   }
 
-  Future<void> _refreshStatus() async {
-    setState(() => _isLoading = true);
-    final service = ref.read(offlineSyncServiceProvider);
-    final status = await service.checkTripStatus(widget.trip.id);
-    if (mounted) {
-      setState(() {
-        _status = status;
-        _isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _startSync() async {
-    setState(() {
-      _isSyncing = true;
-      _progressMessage = 'Preparing offline package...';
-      _progressValue = 0.05;
-    });
-
-    final service = ref.read(offlineSyncServiceProvider);
+  Future<void> _start() async {
+    setState(() => _failed = false);
     try {
-      final updatedStatus = await service.prefetchTripForOffline(
-        widget.trip.id,
-        onProgress: (msg, pct) {
-          if (mounted) {
-            setState(() {
-              _progressMessage = msg;
-              _progressValue = pct;
-            });
-          }
-        },
-      );
-
-      // Invalidate riverpod providers so UI updates everywhere
-      ref.invalidate(tripOfflineStatusProvider(widget.trip.id));
-      ref.invalidate(activeTripOfflineStatusProvider);
-
-      if (mounted) {
-        setState(() {
-          _isSyncing = false;
-          _status = updatedStatus;
-          _progressMessage = null;
-        });
-
-        final hasMissing = updatedStatus.hasMissingAttachments;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              hasMissing
-                  ? '⚠️ Trip saved, but ${updatedStatus.totalAttachments - updatedStatus.cachedAttachments} attachments could not be cached.'
-                  : '✅ "${widget.trip.title}" is ready for offline travel! (${updatedStatus.totalItems} items, ${updatedStatus.cachedAttachments} attachments cached)',
-            ),
-            backgroundColor:
-                hasMissing ? Colors.orange.shade800 : AppColors.success,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
+      final files = await _service.prepareTrip(widget.trip.id);
+      if (!mounted) return;
+      setState(() {
+        _files = files;
+        for (final file in files) {
+          _progress[file.attachment] =
+              file.isSaved ? _Progress.saved : _Progress.waiting;
+        }
+      });
+      await _run();
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSyncing = false;
-          _progressMessage = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error caching trip: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      debugPrint('Could not save a trip for offline: $e');
+      if (mounted) setState(() => _failed = true);
     }
   }
 
-  Future<void> _clearCache() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear Offline Cache?'),
-        content: Text(
-          'Remove cached attachments and offline copies for "${widget.trip.title}"? '
-          'Your cloud data will remain safe in Firestore.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true) {
-      final service = ref.read(offlineSyncServiceProvider);
-      await service.removeTripOfflineCache(widget.trip.id);
-      ref.invalidate(tripOfflineStatusProvider(widget.trip.id));
-      ref.invalidate(activeTripOfflineStatusProvider);
-      await _refreshStatus();
+  /// One after the other, so that a slow connection finishes some of them
+  Future<void> _run() async {
+    if (_running) return;
+    _running = true;
+    for (final file in _files!) {
+      if (!mounted || _paused) break;
+      if (_progress[file.attachment] == _Progress.waiting) await _save(file);
     }
+    _running = false;
+    if (mounted) setState(() {});
   }
+
+  Future<void> _save(OfflineFile file) async {
+    setState(() => _progress[file.attachment] = _Progress.saving);
+    final saved = await _service.saveFile(file);
+    _container.invalidate(attachmentCachedProvider);
+    _container.invalidate(attachmentThumbnailProvider);
+    _container.invalidate(tripOfflineStatusProvider(widget.trip.id));
+    if (!mounted) return;
+    setState(() => _progress[file.attachment] =
+        saved ? _Progress.saved : _Progress.failed);
+  }
+
+  void _togglePause() {
+    setState(() => _paused = !_paused);
+    if (!_paused) _run();
+  }
+
+  Future<void> _remove() async {
+    final agreed = await confirm(context,
+        title: 'Remove the saved files?',
+        text: 'The files of ${widget.trip.title} are removed from this '
+            'device. They stay in your trip and can be saved again.',
+        action: 'Remove files',
+        destructive: true);
+    if (!agreed || !mounted) return;
+    await _service.removeTripOfflineCache(widget.trip.id);
+    _container.invalidate(attachmentCachedProvider);
+    _container.invalidate(attachmentThumbnailProvider);
+    _container.invalidate(tripOfflineStatusProvider(widget.trip.id));
+    if (mounted) Navigator.pop(context);
+  }
+
+  int _count(_Progress state) =>
+      _progress.values.where((one) => one == state).length;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Dialog(
-      backgroundColor: isDark ? const Color(0xFF1E222D) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.cloud_sync_rounded,
-                      color: AppColors.primary,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Offline Travel Mode',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          widget.trip.title,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey.shade600,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              if (_isLoading) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ] else ...[
-                // Status Banner
-                _buildStatusBanner(),
-                const SizedBox(height: 16),
-
-                // Breakdown list
-                _buildBreakdownCards(),
-                const SizedBox(height: 16),
-
-                // Progress Bar (if syncing)
-                if (_isSyncing) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: _progressValue,
-                      minHeight: 8,
-                      backgroundColor: Colors.grey.shade200,
-                      valueColor:
-                          const AlwaysStoppedAnimation<Color>(AppColors.primary),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _progressMessage ?? 'Syncing...',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                ],
-              ],
-
-              // Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (_status?.isDownloaded == true && !_isSyncing)
-                    TextButton.icon(
-                      onPressed: _clearCache,
-                      icon: const Icon(Icons.delete_outline_rounded,
-                          size: 16, color: Colors.red),
-                      label: const Text(
-                        'Clear Cache',
-                        style: TextStyle(color: Colors.red, fontSize: 13),
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: FilledButton.icon(
-                      onPressed: _isSyncing ? null : _startSync,
-                      icon: Icon(
-                        _status?.isDownloaded == true
-                            ? Icons.refresh_rounded
-                            : Icons.download_rounded,
-                        size: 17,
-                      ),
-                      label: Text(
-                        _status?.isDownloaded == true
-                            ? 'Update Offline Cache'
-                            : 'Make Available Offline',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusBanner() {
-    final isCached = _status?.isDownloaded ?? false;
-    final hasMissing = _status?.hasMissingAttachments ?? false;
-    final isFullyReady = isCached && !hasMissing;
-
-    Color bannerColor;
-    Color borderColor;
-    IconData iconData;
-    String titleText;
-    String subtitleText;
-
-    if (isFullyReady) {
-      bannerColor = AppColors.success.withValues(alpha: 0.12);
-      borderColor = AppColors.success.withValues(alpha: 0.3);
-      iconData = Icons.cloud_done_rounded;
-      titleText = 'Ready for Offline Travel';
-      subtitleText = widget.trip.isInGroup
-          ? 'All personal plans, shared group items, and accessible attachments are cached.'
-          : 'All stays, flights, daily activities, and attachments are cached.';
-    } else if (isCached && hasMissing) {
-      bannerColor = Colors.amber.withValues(alpha: 0.15);
-      borderColor = Colors.amber.shade600.withValues(alpha: 0.4);
-      iconData = Icons.cloud_queue_rounded;
-      titleText = 'Partially Cached for Offline';
-      subtitleText =
-          'All trip details are cached, but some attachments are missing or failed to download.';
-    } else {
-      bannerColor = Colors.orange.withValues(alpha: 0.12);
-      borderColor = Colors.orange.withValues(alpha: 0.3);
-      iconData = Icons.cloud_off_rounded;
-      titleText = 'Not Downloaded for Offline Use';
-      subtitleText = 'Tap the button below to save all trip details and files locally.';
+    final files = _files;
+    final c = context.tide;
+    if (_failed) {
+      return SheetFrame(title: 'Save for offline', children: [
+        EmptyState.failed(what: 'Your trip', onRetry: _start),
+      ]);
     }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: bannerColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            iconData,
-            color: isFullyReady
-                ? AppColors.success
-                : (isCached ? Colors.amber.shade900 : Colors.orange),
-            size: 22,
-          ),
-          const SizedBox(width: 12),
+    if (files == null) {
+      return SheetFrame(title: 'Save for offline', children: [
+        TintPanel(icon: Icons.cloud_download_outlined, title: 'Saving', children: [
+          const LinearProgressIndicator(),
+          Text('Reading your plans and notes',
+              style: TideText.detail.copyWith(color: c.inkMuted)),
+        ]),
+      ]);
+    }
+    final saved = _count(_Progress.saved);
+    final failed = _count(_Progress.failed);
+    final open = _count(_Progress.waiting) + _count(_Progress.saving);
+    return SheetFrame(
+      title: 'Save for offline',
+      footer: Row(children: [
+        if (saved > 0 && open == 0)
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titleText,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: isFullyReady
-                        ? AppColors.success
-                        : (isCached ? Colors.amber.shade900 : Colors.orange.shade800),
-                  ),
-                ),
-                Text(
-                  subtitleText,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                ),
-              ],
-            ),
+            child: TextButton(
+                key: const ValueKey('offline_remove'),
+                style: dangerTextButton(context),
+                onPressed: _remove,
+                child: const Text('Remove files')),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBreakdownCards() {
-    final status = _status ?? const TripOfflineStatus(tripId: '', isDownloaded: false);
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.grey.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        children: [
-          _buildItemRow(
-            Icons.hotel_rounded,
-            'Stays & Lodgings',
-            '${status.staysCount} stays cached',
-          ),
-          const Divider(height: 12),
-          _buildItemRow(
-            Icons.flight_takeoff_rounded,
-            'Flights & Transportation',
-            '${status.flightsCount} flights cached',
-          ),
-          const Divider(height: 12),
-          _buildItemRow(
-            Icons.event_available_rounded,
-            'Daily Activities',
-            '${status.activitiesCount} activities cached',
-          ),
-          if (widget.trip.isInGroup || status.groupItemsCount > 0) ...[
-            const Divider(height: 12),
-            _buildItemRow(
-              Icons.groups_rounded,
-              'Group Shared Items',
-              '${status.groupItemsCount} active group items included',
-            ),
-          ],
-          const Divider(height: 12),
-          _buildItemRow(
-            Icons.attach_file_rounded,
-            'Files & Attachments',
-            '${status.cachedAttachments} of ${status.totalAttachments} cached',
-            badgeColor: status.cachedAttachments == status.totalAttachments &&
-                    status.totalAttachments > 0
-                ? AppColors.success
-                : (status.totalAttachments > 0 ? Colors.orange : null),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildItemRow(
-    IconData icon,
-    String title,
-    String detail, {
-    Color? badgeColor,
-  }) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.primary),
-        const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
+          child: open > 0
+              ? OutlinedButton(
+                  key: const ValueKey('offline_pause'),
+                  onPressed: _togglePause,
+                  child: Text(_paused ? 'Continue' : 'Pause'))
+              : FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Done')),
         ),
-        Text(
-          detail,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: badgeColor != null ? FontWeight.w700 : FontWeight.w500,
-            color: badgeColor ?? Colors.grey.shade700,
-          ),
+      ]),
+      children: [
+        TintPanel(
+          key: const ValueKey('offline_progress'),
+          icon: open == 0 && failed == 0
+              ? Icons.cloud_done_outlined
+              : Icons.cloud_download_outlined,
+          title: files.isEmpty
+              ? 'Your plans are saved'
+              : open == 0 && failed == 0
+                  ? 'Everything is saved'
+                  : '$saved of ${files.length} saved',
+          children: [
+            if (files.isNotEmpty)
+              Semantics(
+                label: '${(100 * saved / files.length).round()} percent',
+                child: LinearProgressIndicator(value: saved / files.length),
+              ),
+            Text(
+                open > 0
+                    ? _paused
+                        ? 'Paused. Plans and notes are already saved.'
+                        : 'Keep Trippy open until it\'s done. Plans and notes '
+                            'are already saved.'
+                    : failed > 0
+                        ? 'Plans and notes are saved. Some files are missing.'
+                        : 'Plans, notes and files open without a connection.',
+                style: TideText.detail.copyWith(color: c.inkMuted)),
+          ],
         ),
+        if (files.isNotEmpty)
+          RowBlock(children: [for (final file in files) _row(file)]),
       ],
+    );
+  }
+
+  Widget _row(OfflineFile file) {
+    final c = context.tide;
+    final photo = file.source == OfflineFile.tripPhoto;
+    final state = _progress[file.attachment]!;
+    return RowEntry(
+      leading: switch (state) {
+        _Progress.saved =>
+          Icon(Icons.check_rounded, size: 22, color: c.onSuccessTint),
+        _Progress.saving => const SizedBox.square(
+            dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+        _Progress.waiting =>
+          Icon(Icons.schedule_rounded, size: 22, color: c.inkMuted),
+        _Progress.failed =>
+          Icon(Icons.warning_amber_rounded, size: 22, color: c.onWarningTint),
+      },
+      title: photo
+          ? 'Trip photo'
+          : AttachmentUploadHelper.formatAttachmentLabel(file.attachment),
+      subtitle: switch (state) {
+        _Progress.waiting => 'Waiting',
+        _Progress.saving => 'Saving',
+        _Progress.failed => 'Couldn\'t be downloaded',
+        _Progress.saved => photo ? 'Saved' : file.source,
+      },
+      end: state != _Progress.failed
+          ? null
+          : TextButton(
+              onPressed: () => _save(file), child: const Text('Try again')),
     );
   }
 }

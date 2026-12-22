@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
+import '../ui/ui.dart';
 import 'group_trip_detail_screen.dart';
 import 'group_trip_dialogs.dart';
+import 'trip_transfer.dart';
 
 /// Lists every active group the user belongs to, linked trip or not.
 class GroupTripsTab extends ConsumerWidget {
@@ -14,205 +17,121 @@ class GroupTripsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final groupsAsync = ref.watch(userGroupTripsProvider);
+    final state = ref.watch(userGroupTripsProvider);
     // Prefer the last known list over a transient error or reload.
-    final groups = groupsAsync.value;
+    final groups = state.value;
     if (groups == null) {
-      if (!groupsAsync.hasError) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Could not load your group trips.'),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => ref.invalidate(allUserGroupsProvider),
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Retry'),
-            ),
-          ],
-        ),
-      );
+      return state.hasError
+          ? EmptyState.failed(
+              what: 'Your group trips',
+              onRetry: () => ref.invalidate(allUserGroupsProvider))
+          : const LoadingCards();
     }
-
-    final actions = Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      alignment: WrapAlignment.center,
-      children: [
-        ElevatedButton.icon(
-          key: const ValueKey('group_tab_create_button'),
-          onPressed: () => GroupTripDetailScreen.createAndOpen(context),
-          icon: const Icon(Icons.add),
-          label: const Text('Create Group Trip'),
-        ),
-        OutlinedButton.icon(
-          key: const ValueKey('group_tab_join_button'),
-          onPressed: () => JoinGroupTripDialog.show(context),
-          icon: const Icon(Icons.key_rounded),
-          label: const Text('Join Group Trip'),
-        ),
-      ],
-    );
-
     if (groups.isEmpty) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            key: const ValueKey('group_trips_empty_state'),
-            children: [
-              const Icon(
-                Icons.groups_outlined,
-                size: 64,
-                color: AppColors.textMuted,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'No group trips yet',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'A group trip brings separate trips together, so friends can share plans while each party keeps its own itinerary.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 20),
-              actions,
-            ],
+      return EmptyState(
+        key: const ValueKey('group_trips_empty_state'),
+        icon: Icons.groups_outlined,
+        title: 'Travel with other parties',
+        text: 'Everyone keeps their own trip. You choose what to share and see '
+            'it all together.',
+        actions: [
+          FilledButton.icon(
+            key: const ValueKey('group_tab_create_button'),
+            onPressed: () => GroupTripDetailScreen.createAndOpen(context),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('New group trip'),
           ),
-        ),
+          TextButton(
+            key: const ValueKey('group_tab_join_button'),
+            onPressed: () => JoinTripSheet.show(context),
+            child: const Text('Join with a code'),
+          ),
+        ],
       );
     }
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        for (final group in groups) _GroupTripCard(group: group),
-        const SizedBox(height: 4),
-        actions,
-      ],
-    );
+    return PageList(clearOfButton: true, columns: true, children: [
+      for (final group in groups) _GroupCard(group: group),
+    ]);
   }
 }
 
-class _GroupTripCard extends ConsumerWidget {
+class _GroupCard extends ConsumerWidget {
   final TripGroup group;
-
-  const _GroupTripCard({required this.group});
+  const _GroupCard({required this.group});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final muted = TideText.detail.copyWith(color: context.tide.inkMuted);
     final userId = ref.watch(currentUserIdProvider);
-    final linkedTrips = (ref.watch(userTripsProvider).value ?? const <Trip>[])
-        .where((t) => group.partyTrips.containsKey(t.id))
-        .map((t) => t.title)
-        .toList();
-    final partyCount = group.partyTrips.length;
-
-    return Card(
+    final trips = [
+      for (final trip in ref.watch(userTripsProvider).value ?? const <Trip>[])
+        if (group.partyTrips.containsKey(trip.id)) trip,
+    ];
+    final count = group.partyTrips.length;
+    final owner = group.isOwnedBy(userId);
+    return SurfaceBlock(
       key: ValueKey('group_card_${group.id}'),
-      margin: const EdgeInsets.only(bottom: 16),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
-      ),
-      child: InkWell(
-        onTap: () => GroupTripDetailScreen.open(context, group.id),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      onTap: () => GroupTripDetailScreen.open(context, group.id),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(TideRadius.small),
+              child: SizedBox(
+                width: 76,
+                height: 64,
+                child: TripPicture(
+                    scene: TripScene.forDestination(group.destination),
+                    small: true),
+              ),
+            ),
+            const SizedBox(width: TideSpace.s3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      group.title,
+                  Text(group.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (group.isOwnedBy(userId)) ...[
-                    const SizedBox(width: 8),
-                    const GroupOwnerBadge(),
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                group.destination,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '${DateFormatters.formatTripDateRange(group.startDate, group.endDate)} • $partyCount ${partyCount == 1 ? 'party' : 'parties'}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    linkedTrips.isEmpty
-                        ? Icons.link_off_rounded
-                        : Icons.link_rounded,
-                    size: 16,
-                    color: AppColors.textSecondary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      linkedTrips.isEmpty
+                      style: TideText.subhead),
+                  Text(
+                      '${DateFormatters.tripDates(group.startDate, group.endDate, now: ref.watch(currentTimeProvider))}'
+                      ' · $count ${count == 1 ? 'party' : 'parties'}',
+                      style: muted),
+                  Text(
+                      trips.isEmpty
                           ? 'No trip linked'
-                          : linkedTrips.join(', '),
+                          : 'Your trip: ${trips.map((t) => t.title).join(', ')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
+                      style: muted),
                 ],
               ),
-              GroupInviteCodeRow(group: group),
+            ),
+          ]),
+          const SizedBox(height: TideSpace.s1),
+          Wrap(
+            spacing: TideSpace.s2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (trips.isEmpty && owner)
+                TideChip('Link a trip',
+                    key: ValueKey('link_trip_${group.id}'),
+                    icon: Icons.link_rounded,
+                    onTap: () => LinkTripDialog.show(context, group)),
+              TideChip.copy(context, group.inviteCode,
+                  key: ValueKey('copy_group_code_${group.id}')),
+              TideChip('Invite',
+                  key: ValueKey('share_group_code_${group.id}'),
+                  icon: Icons.ios_share_rounded,
+                  onTap: () => shareGroupInvite(context, group)),
+              if (owner)
+                const StatusBadge('Owner', tone: BadgeTone.brand),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class GroupOwnerBadge extends StatelessWidget {
-  const GroupOwnerBadge({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: const Text(
-        'Owner',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          color: Color(0xFF92400E),
-        ),
+        ],
       ),
     );
   }

@@ -12,13 +12,14 @@ import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/flights/flights_view.dart';
 import 'package:trippy/views/logistics/widgets/map_itinerary_view.dart';
 import 'package:trippy/views/stays/stays_view.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Iteration #19 Enhancements Tests', () {
     late TripBundle thaiBundle;
 
     setUp(() {
-      final file = File('thailandia_2026_trip.json');
+      final file = File('test/fixtures/sample_asia_trip.json');
       final jsonString = file.readAsStringSync();
       thaiBundle = TripDatabaseBundle.fromJson(jsonString).trips.single;
     });
@@ -88,21 +89,25 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify stats dialog opens with correct summary metrics
-      expect(find.text('Trip Itinerary Stats'), findsOneWidget);
-      expect(find.text('Flights'), findsOneWidget);
-      expect(find.text('Flight Travel Time'), findsOneWidget);
-      expect(find.text('Destinations'), findsOneWidget);
-      expect(find.text('Stays'), findsOneWidget);
-      expect(find.text('Total Days'), findsOneWidget);
-      expect(find.text('Activities'), findsOneWidget);
+      expect(find.text('Trip in numbers'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      for (final text in [
+        'flights', 'in the air', 'places visited', 'stays, ', 'days',
+        'activities', //
+      ]) {
+        expect(
+            find.descendant(of: dialog, matching: find.textContaining(text)),
+            findsWidgets,
+            reason: text);
+      }
 
       // Verify close button dismisses dialog
-      await tester.tap(find.text('Close'));
+      await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.text('Trip Itinerary Stats'), findsNothing);
+      expect(find.text('Trip in numbers'), findsNothing);
     });
 
-    testWidgets('DayPlannerView mobile layout renders FAB and omits full-row button',
+    testWidgets('DayPlannerView has no add button of its own on a phone, the bar has it',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -115,14 +120,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // In mobile mode, floating add activity FAB should exist
-      expect(find.byKey(const ValueKey('day_planner_add_activity_fab')), findsOneWidget);
-
-      // Full-row button should NOT exist
-      expect(find.text('Add Activity for this Day'), findsNothing);
+      // Adding is always at the same place: the button of the app
+      expect(find.byType(FloatingActionButton), findsNothing);
     });
 
-    testWidgets('DayPlannerView desktop layout renders full-row button and omits mobile FAB',
+    testWidgets('DayPlannerView has no add button of its own on a computer, the rail has it',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -135,11 +137,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // In desktop mode, full-row button should exist
-      expect(find.text('Add Activity for this Day'), findsOneWidget);
-
-      // Mobile FAB should NOT exist
-      expect(find.byKey(const ValueKey('day_planner_add_activity_fab')), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
     });
 
     testWidgets('DayPlannerView double tap on timeline opens AddActivitySheet with prefilled hour',
@@ -161,101 +159,39 @@ void main() {
       final timelineDetector = find.byKey(const ValueKey('timeline_double_tap_detector'));
       expect(timelineDetector, findsWidgets);
 
-      await tester.tap(timelineDetector.first);
+      // At 3 PM, the middle has the note about the empty day
+      final three =
+          tester.getTopLeft(timelineDetector.first) + const Offset(300, 15 * 60);
+      await tester.tapAt(three);
       await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(timelineDetector.first);
+      await tester.tapAt(three);
       await tester.pumpAndSettle();
 
       // Verify AddActivitySheet opened
       expect(find.byType(AddActivitySheet), findsOneWidget);
     });
 
-    testWidgets('FlightsView FAB is icon-only on mobile (<600) and extended on wide screens',
-        (WidgetTester tester) async {
-      // Mobile screen (<600)
-      tester.view.physicalSize = const Size(400, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const FlightsView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(FloatingActionButton), findsOneWidget);
-      expect(find.text('Add Flight'), findsNothing);
-
-      // Desktop screen (>=600)
-      tester.view.physicalSize = const Size(800, 800);
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const FlightsView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Add Flight'), findsOneWidget);
-    });
-
-    testWidgets('StaysView FAB is icon-only on mobile (<600) and extended on wide screens',
-        (WidgetTester tester) async {
-      // Mobile screen (<600)
-      tester.view.physicalSize = const Size(400, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const StaysView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(FloatingActionButton), findsOneWidget);
-      expect(find.text('Add Stay'), findsNothing);
-
-      // Desktop screen (>=600)
-      tester.view.physicalSize = const Size(800, 800);
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const StaysView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Add Stay'), findsOneWidget);
-    });
-
-    testWidgets('AttractionsView FAB is icon-only on mobile (<600) and extended on wide screens',
-        (WidgetTester tester) async {
-      // Mobile screen (<600)
-      tester.view.physicalSize = const Size(400, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const AttractionsView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(FloatingActionButton), findsOneWidget);
-      expect(find.text('Add Activity'), findsNothing);
-
-      // Desktop screen (>=600)
-      tester.view.physicalSize = const Size(800, 800);
-      await tester.pumpWidget(
-        createProviderScope(
-          child: const AttractionsView(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Add Activity'), findsOneWidget);
-    });
+    for (final (name, view, add) in <(String, Widget, String)>[
+      ('FlightsView', const FlightsView(), 'Add flight'),
+      ('StaysView', const StaysView(), 'Add stay'),
+      ('AttractionsView', const AttractionsView(), 'Add activity'),
+    ]) {
+      testWidgets('$name offers to add the first plan', (tester) async {
+        for (final size in const [Size(400, 800), Size(800, 800)]) {
+          await tester.binding.setSurfaceSize(size);
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await tester.pumpWidget(createProviderScope(
+            flights: const [],
+            stays: const [],
+            activities: const [],
+            child: view,
+          ));
+          await tester.pumpAndSettle();
+          expect(find.text(add), findsOneWidget);
+          expect(find.byType(FloatingActionButton), findsNothing);
+        }
+      });
+    }
 
     testWidgets('AddActivitySheet shows validation error if title is empty',
         (WidgetTester tester) async {
@@ -270,13 +206,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final saveActivityBtn = find.text('Add to Day');
-      expect(saveActivityBtn, findsOneWidget);
-      await tester.ensureVisible(saveActivityBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(saveActivityBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Please enter an activity title.'), findsOneWidget);
+      await tapKey(tester, 'save_item');
+      expect(find.text('Add a title to save.'), findsOneWidget);
     });
 
     testWidgets('AddFlightSheet shows validation error if airline is empty',
@@ -292,13 +223,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final saveFlightBtn = find.text('Add Flight');
-      expect(saveFlightBtn, findsOneWidget);
-      await tester.ensureVisible(saveFlightBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(saveFlightBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Please enter an airline name.'), findsOneWidget);
+      await tapKey(tester, 'save_item');
+      expect(find.text('Add the airline to save.'), findsOneWidget);
     });
 
     testWidgets('AddStaySheet shows validation error if lodging name is empty',
@@ -314,13 +240,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final saveStayBtn = find.text('Add Stay Bridge');
-      expect(saveStayBtn, findsOneWidget);
-      await tester.ensureVisible(saveStayBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(saveStayBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Please enter a stay name.'), findsOneWidget);
+      await tapKey(tester, 'save_item');
+      expect(find.text('Add a name to save.'), findsOneWidget);
     });
   });
 }

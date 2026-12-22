@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:trippy/mcp/firestore_rest_client.dart';
-import 'package:trippy/mcp/trippy_mcp_service.dart';
 
 void main(List<String> args) async {
   String? email;
@@ -31,7 +30,7 @@ Usage:
   dart run bin/create_pat.dart --email <email> [--name <label>] [--uid <uid>]
 
 Options:
-  --email <email>   User email address (e.g. owner@example.com).
+  --email <email>   User email address (e.g. kim@example.com).
   --name <label>    Friendly label for token (e.g. "Grok Bot", "Laptop Cursor").
   --uid <uid>       User UID (auto-resolved if omitted).
   --project <id>    Google Cloud / Firebase project ID.
@@ -46,13 +45,12 @@ Options:
   }
 
   email = email.trim();
-  uid ??= TrippyMcpService.resolveKnownUid(email);
 
   // If UID is still unknown, try resolving with gcloud access token via Identity Toolkit
   String? gcloudToken;
   for (final cmd in [
     'gcloud',
-    r'C:\Users\roljs\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd',
+    '${Platform.environment['LOCALAPPDATA']}\\Google\\Cloud SDK\\google-cloud-sdk\\bin\\gcloud.cmd',
   ]) {
     try {
       final proc = await Process.run(
@@ -104,31 +102,15 @@ Options:
     stdout.writeln('✅ Personal Access Token successfully saved in Firestore collection mcp_api_keys!');
   }
 
-  final mcpUrl = 'https://trippy-mcp-server-392329008088.us-central1.run.app/mcp?key=$rawToken';
-  final sseUrl = 'https://trippy-mcp-server-392329008088.us-central1.run.app/sse?key=$rawToken';
-
   stdout.writeln('''
-================================================================================
-🎉 PERSONAL ACCESS TOKEN GENERATED SUCCESSFULLY
-================================================================================
-• User Email: $email
-• User UID:   $uid
-• Token Name: $name
-• Raw Token:  $rawToken
+Key for $email, called "$name". It ends in 90 days.
 
-================================================================================
-🤖 READY-TO-USE MCP URLS FOR AI BOTS (Grok Bot, Gemini, ChatGPT):
-================================================================================
-Streamable HTTP POST (Grok Bot, ChatGPT Actions, Gemini):
-  $mcpUrl
+  $rawToken
 
-Server-Sent Events (SSE) (Claude Desktop, Cursor):
-  $sseUrl
+Address:  https://trippy-mcp-server-392329008088.us-central1.run.app/mcp
+Header:   Authorization: Bearer <the key>
 
-================================================================================
-🔒 IMPERSONATION PROTECTION IS ACTIVE:
-This token is cryptographically bound to $email.
-No other user or email can be accessed using this token.
-================================================================================
+It is shown only now. Never paste it into a conversation or a web address.
+Assistants that can sign in need no key, only the address.
 ''');
 }

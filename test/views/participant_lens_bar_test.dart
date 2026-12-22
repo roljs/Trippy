@@ -5,6 +5,7 @@ import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/participant_lens_bar.dart';
+import 'package:trippy/views/ui/ui.dart';
 
 void main() {
   group('ParticipantLensBar Widget Tests (Task 3.1)', () {
@@ -95,7 +96,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('lens_pill_trip_maya')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('lens_peek_banner')), findsOneWidget);
-      expect(find.text("Viewing Maya's plan • Read-only"), findsOneWidget);
+      expect(find.text("Maya's plans"), findsOneWidget);
 
       // Tap Back to mine -> Solo mode
       await tester.tap(find.byKey(const ValueKey('lens_back_to_mine_btn')));
@@ -105,8 +106,9 @@ void main() {
       // Tap All -> Combine mode
       await tester.tap(find.byKey(const ValueKey('lens_all_chip')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('lens_combine_banner')), findsOneWidget);
-      expect(find.text('Combined view • All 2 parties'), findsOneWidget);
+      final all = tester
+          .widget<TideChip>(find.byKey(const ValueKey('lens_all_chip')));
+      expect(all.selected, isTrue);
     });
   });
 }

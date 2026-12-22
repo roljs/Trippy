@@ -262,7 +262,16 @@ rules_version = '2';
 //   - tokenPrefix: string (optional, <= 100 chars)
 //   - createdAt: string or timestamp (optional)
 //   - lastUsedAt: string or timestamp (optional)
-//   - enabled: bool (required)
+//   - expiresAt: string or timestamp (optional; the server ends a key then)
+//   - enabled: bool (required; an ended key stays ended)
+//
+// Collection: mcp_connections
+// Document ID: random
+// Assistants that a user allowed on the Allow page. Only the MCP server writes
+// them, with admin rights. The user sees their own and can end them.
+//
+// Collection: mcp_codes
+// One-time codes of the sign-in. Only for the MCP server.
 //
 // ===============================================================
 
@@ -1005,7 +1014,7 @@ service cloud.firestore {
     function isValidMcpApiKey(data) {
       let allowed = [
         'userId', 'userEmail', 'name', 'tokenPrefix',
-        'createdAt', 'lastUsedAt', 'enabled'
+        'createdAt', 'lastUsedAt', 'expiresAt', 'enabled'
       ];
       return data.keys().hasOnly(allowed) &&
              isValidString(data.userId, 1, 128) &&
@@ -1014,7 +1023,8 @@ service cloud.firestore {
              isValidOptionalString(data, 'name', 200) &&
              isValidOptionalString(data, 'tokenPrefix', 100) &&
              isValidOptionalDate(data, 'createdAt') &&
-             isValidOptionalDate(data, 'lastUsedAt');
+             isValidOptionalDate(data, 'lastUsedAt') &&
+             isValidOptionalDate(data, 'expiresAt');
     }
 
     // ===============================================================
@@ -1354,7 +1364,12 @@ service cloud.firestore {
                     isValidMcpApiKey(request.resource.data);
       allow update: if isOwner(resource.data.userId) &&
                     areImmutableFieldsUnchanged(['userId']) &&
+                    (resource.data.enabled || !request.resource.data.enabled) &&
                     isValidMcpApiKey(request.resource.data);
+    }
+
+    match /mcp_connections/{connectionId} {
+      allow read, delete: if isOwner(resource.data.userId);
     }
 
     // Default deny all other paths

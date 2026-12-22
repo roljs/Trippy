@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy new look</title>
+<meta name="claude:search" content="Mockups for a redesign of Trippy, a travel itinerary app. Shows three visual directions (Tide, Clear and Postcard) as phone screens for a day timeline, flights and trips in light and dark, next to screenshots of the current app, and compares two navigation structures on phone and desktop. A design review board for choosing one direction.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Instrument+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--pg:light-dark(#fff,#111416);--pi:light-dark(#0d2d38,#e9f0f0);--pm:light-dark(#4a5f66,#a7b8bb);--pl:light-dark(#d5dedd,#2d3a3e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--pg);color:var(--pi);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+.band{padding:clamp(28px,4vw,56px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:700;letter-spacing:-.02em}
+.band h2{font-size:clamp(28px,3.6vw,40px);line-height:1.05;font-weight:700;letter-spacing:-.02em}
+.lead{max-width:66ch;margin-top:14px}
+.scroll{overflow-x:auto}
+.jump{display:flex;gap:10px;margin-top:22px;padding-bottom:4px}
+.jump a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--pl);border-radius:22px;color:inherit;text-decoration:none;font-weight:600}
+.jump a:focus-visible,.scroll:focus-visible{outline:3px solid #2457d6;outline-offset:2px}
+.intro{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px 48px;align-items:end;margin-bottom:26px}
+@media(max-width:820px){.intro{grid-template-columns:minmax(0,1fr)}}
+.row{display:flex;gap:22px;padding:7px 7px 18px;margin-inline:-7px}
+figure{margin:0;flex:none}figcaption{font-weight:600;margin-top:10px;font-size:15px}
+#tide{background:#cfe3e2;color:#0d2d38}#clear{background:#e4eafb;color:#14171f}#clear{font-family:"Instrument Sans",sans-serif}#postcard{background:#ffc93c;color:#2a1736;font-family:Outfit,sans-serif}
+.now img{display:block;width:300px;height:649px;object-fit:cover;object-position:top;border-radius:30px;border:1px solid var(--pl)}
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px;margin-bottom:26px}
+@media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps h3{font-size:20px;margin-bottom:4px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 40px;margin:24px 0 0}dt{font-weight:700;font-size:20px;line-height:1.2;margin-bottom:6px}dd{margin:0}
+@media(max-width:820px){dl{grid-template-columns:minmax(0,1fr)}}
+
+/* ---- device frames ---- */
+.ph,.dt{background:var(--bg);color:var(--ink);font:400 14px/1.35 var(--ff);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.ph{width:375px;height:812px;border-radius:40px;zoom:.71;box-shadow:0 0 0 7px #10181b}
+@media(max-width:500px){.ph{zoom:.9}}
+.dt{width:1280px;height:800px;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+.ph svg,.dt svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+
+/* tokens: light then dark, per direction */
+.A{--ff:Figtree,sans-serif;--bg:#f3f6f5;--sf:#fff;--ink:#0d2d38;--mut:#4b636b;--line:#d6e0df;--pri:#1b6074;--on:#fff;--hd:#0d2d38;--hi:#fff;--hm:#a9c6cc;--sel:#fff;--si:#0d2d38;--tint:#d8e8ea;--r:16px}
+.A.dk{--bg:#0a1b21;--sf:#132b33;--ink:#e6f0ef;--mut:#a0b8bc;--line:#27454e;--pri:#7cc3ce;--on:#06222a;--hd:#0f2f3a;--hm:#a9c6cc;--sel:#7cc3ce;--si:#06222a;--tint:#1d414b}
+.B{--ff:"Instrument Sans",sans-serif;--bg:#fff;--sf:#fff;--ink:#14171f;--mut:#5a6172;--line:#e1e5ec;--pri:#2457d6;--on:#fff;--hd:#fff;--hi:#14171f;--hm:#5a6172;--sel:#2457d6;--si:#fff;--tint:#e4ebfc;--r:10px}
+.B.dk{--bg:#101217;--sf:#181b22;--ink:#eef0f5;--mut:#a3aaba;--line:#2e333f;--pri:#8fb0ff;--on:#0b1b45;--hd:#101217;--hi:#eef0f5;--hm:#a3aaba;--sel:#8fb0ff;--si:#0b1b45;--tint:#1f2b4d}
+.C{--ff:Outfit,sans-serif;--bg:#fff;--sf:#f6f1f8;--ink:#2a1736;--mut:#665572;--line:#e4dae9;--pri:#4a2063;--on:#fff;--hd:#ffc93c;--hi:#2a1736;--hm:#553c1c;--sel:#2a1736;--si:#fff;--tint:#ecdff3;--r:22px}
+.C.dk{--bg:#1b1024;--sf:#2b1b38;--ink:#f8effa;--mut:#c0aecb;--line:#463154;--pri:#ffc93c;--on:#2a1736;--hd:#4a2063;--hi:#fff;--hm:#e2cdee;--sel:#ffc93c;--si:#2a1736;--tint:#47305a}
+.ph,.dt{--flight:#dfeefa;--flightT:#0b5480;--stay:#ebe5fa;--stayT:#5630a3;--food:#fce6d5;--foodT:#8f3d0d;--tram:#d6f0eb;--tramT:#0a5f56;--sight:#e0f0db;--sightT:#28621f}
+.dk{--flight:#12344a;--flightT:#a6d6f6;--stay:#2f2350;--stayT:#cfbcff;--food:#46270f;--foodT:#ffc494;--tram:#0f3b37;--tramT:#8cdfd2;--sight:#1f3c1b;--sightT:#afe2a2}
+.C:not(.dk){--flight:#0b5480;--flightT:#fff;--stay:#5630a3;--stayT:#fff;--food:#a8470f;--foodT:#fff;--tram:#0a5f56;--tramT:#fff;--sight:#2f6d25;--sightT:#fff}
+
+/* header */
+.hd{background:var(--hd);color:var(--hi);padding:44px 16px 12px;position:relative;flex:none}
+.top{display:flex;align-items:center;gap:4px;position:relative}
+.top .nm{flex:1;display:flex;flex-direction:column}
+.nm b{font-size:18px;font-weight:700;display:flex;align-items:center;gap:4px;white-space:nowrap}.nm b svg{width:16px;height:16px}
+.nm span{color:var(--hm);font-size:13px}
+.ib{width:40px;height:44px;display:grid;place-items:center;position:relative}
+.ib i{position:absolute;top:3px;right:0;min-width:18px;height:18px;border-radius:9px;background:#c03318;color:#fff;font:700 12px/18px var(--ff);text-align:center}
+.av{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--ink);display:grid;place-items:center;font-weight:700;margin-left:4px}
+.dayl{display:flex;align-items:center;margin-top:8px;position:relative}.dayl h3{flex:1;font-size:20px;line-height:1.2;font-weight:700}.dayl small{display:block;font-size:13px;font-weight:500;color:var(--hm)}
+.strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;position:relative}
+.strip span{height:50px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--hm)}.strip b{font-size:16px;color:var(--hi)}
+.strip .on{background:var(--sel);color:var(--si)}.strip .on b{color:var(--si)}
+.B .hd{border-bottom:1px solid var(--line)}.B .strip span{height:44px;border-radius:8px}.B .dayl h3{font-size:18px}
+.C .hd{padding-bottom:16px}.C .dayl{margin-top:104px}.C .dayl h3{font-size:34px;line-height:1;letter-spacing:-.02em}.C .dayl small{font-size:15px;margin-top:5px}
+.C .strip span{border-radius:25px}
+.art{position:absolute;left:0;right:0;top:84px;width:100%!important;height:104px!important;stroke:none!important}
+
+/* timeline */
+.tl{position:relative;flex:1;overflow:hidden}
+.h{position:absolute;left:0;right:0;border-top:1px solid var(--line)}.h span{position:absolute;top:-9px;left:12px;font-size:12px;color:var(--mut);background:var(--bg);padding-right:6px}
+.ev{position:absolute;left:66px;right:14px;border-radius:calc(var(--r)*.7);padding:7px 10px;display:flex;gap:9px;overflow:hidden;background:var(--c);color:var(--t)}
+.ev b{font-size:15px;font-weight:650;display:block;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev small{font-size:13px;display:block}
+.ev svg{width:20px;height:20px}.ev.s{align-items:center;padding-block:0}.ev.s div{display:flex;gap:8px;align-items:baseline}
+.B .ev{background:var(--sf);color:var(--ink);border:1px solid var(--line)}.B .ev svg{color:var(--t)}.B:not(.dk) .ev svg{color:var(--t)}.B .ev small{color:var(--mut)}.B .ev.live{border:2px solid var(--pri)}
+.gp{margin-left:auto;align-self:flex-start;font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap}.gp svg{width:15px;height:15px}
+.nowl{position:absolute;left:58px;right:0;height:2px;background:#c03318}.ev{z-index:1}.dk .nowl{background:#ff8a6b}.nowl span{position:absolute;left:-52px;top:-10px;font:700 12px/20px var(--ff);background:#c03318;color:#fff;border-radius:10px;padding:0 6px;white-space:nowrap}
+.sl{flex:none;display:flex;align-items:center;gap:10px;margin:0 84px 10px 14px;padding:10px 12px;border-radius:var(--r);background:var(--tint);font-size:14px}.sl b{display:block}
+
+/* lists */
+.ls{flex:1;overflow:hidden;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.ls h4{margin:6px 0 -2px;font-size:15px;font-weight:700;color:var(--mut)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);margin-top:8px;border-radius:12px;background:color-mix(in srgb,var(--hi) 12%,transparent);padding:3px;position:relative}
+.seg span{height:40px;display:grid;place-items:center;border-radius:10px;font-weight:600;font-size:15px}.seg .on{background:var(--sel);color:var(--si)}
+.B .seg{background:none;padding:0;border-radius:0;margin-bottom:-12px}.B .seg span{border-radius:0;color:var(--mut)}.B .seg .on{background:none;color:var(--pri);box-shadow:inset 0 -3px var(--pri)}
+.C .seg{border-radius:23px;margin-top:104px}.C .seg span{border-radius:20px}
+.cd{background:var(--sf);border-radius:var(--r);padding:14px;border:1px solid var(--line)}
+.C .cd{border:0}.B .ls{gap:0;padding-top:6px}.B .cd{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 0}.B .ls h4{margin:14px 0 0}
+.ch{display:flex;align-items:center;gap:10px}.ch b{font-size:16px;font-weight:700}.ch div{flex:1}.ch small{display:block;font-size:13px;color:var(--mut)}.ch>svg{color:var(--mut)}
+.ic{width:40px;height:40px;border-radius:12px;background:var(--c);color:var(--t);display:grid;place-items:center;flex:none!important}
+.B .ic{border-radius:8px;width:36px;height:36px}.C .ic{border-radius:50%}
+.rt{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;margin:12px 0}.rt b{font-size:24px;line-height:1.1;letter-spacing:-.01em;display:block}.rt small{font-size:13px;color:var(--mut)}.rt div:last-child{text-align:right}
+.C .rt b{font-size:32px}.B .rt{margin:10px 0}.B .rt b{font-size:20px}
+.ln{height:2px;background:var(--flightT);position:relative;color:var(--flightT)}.C:not(.dk) .ln{background:#0b5480;color:#0b5480}.ln span{position:absolute;inset:-22px 0 auto;text-align:center;font-size:13px;font-weight:600}
+.tg{display:flex;flex-wrap:wrap;gap:8px}.tg span{display:flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;border-radius:16px;background:var(--tint);font-size:13px;font-weight:600}.tg svg{width:16px;height:16px}.B .tg span{border-radius:7px;background:none;border:1px solid var(--line)}
+.ty{padding:44px 16px 10px;background:var(--hd);color:var(--hi);display:flex;align-items:center;flex:none}.ty h3{flex:1;font-size:26px;font-weight:700}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--hd);color:var(--hm);font-weight:600;font-size:15px;text-align:center;flex:none}.tabs span{height:44px;line-height:44px}.tabs .on{color:var(--hi);box-shadow:inset 0 -3px currentColor}.B .tabs{border-bottom:1px solid var(--line)}.B .tabs .on{color:var(--pri)}
+.big{background:var(--pri);color:var(--on);border:0;padding:16px}.big b{font-size:21px;line-height:1.2}.big small{font-size:14px;color:inherit}.big .tg{margin-top:12px}.big .tg span{background:color-mix(in srgb,var(--on) 16%,transparent);border:0}.big .ch>svg{color:inherit}
+.B .big{border-radius:var(--r);padding:14px;border:0;margin-top:6px}
+.C .big{padding:0 0 16px;overflow:hidden}.C .big .ch,.C .big .tg{padding-inline:16px}.C .big .ch{padding-top:12px}.pic{display:block!important;width:100%!important;height:112px!important;stroke:none!important}
+
+/* nav */
+.fab{position:absolute;right:16px;bottom:92px;width:56px;height:56px;border-radius:var(--r);background:var(--pri);color:var(--on);display:grid;place-items:center;box-shadow:0 4px 12px #0003;z-index:3}.C .fab{border-radius:50%}.fab svg{width:26px;height:26px}
+.nv{flex:none;height:78px;display:flex;background:var(--sf);border-top:1px solid var(--line);padding:8px 4px 0}
+.C .nv{background:var(--bg)}
+.nv span{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut)}
+.nv i{width:56px;height:30px;border-radius:15px;display:grid;place-items:center}.nv .on{color:var(--ink)}.nv .on i{background:var(--tint);color:var(--ink)}
+.B .nv .on{color:var(--pri)}.B .nv .on i{background:none;color:var(--pri)}
+.six span{font-size:12px;font-weight:500}.six i{width:44px}
+
+/* desktop */
+.dt{flex-direction:row}.rail{width:96px;background:var(--hd);color:var(--hm);display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 0;flex:none;font-size:13px;font-weight:600}.rail span{display:flex;flex-direction:column;align-items:center;gap:4px}.rail i{width:58px;height:34px;border-radius:17px;display:grid;place-items:center}.rail .on{color:var(--hi)}.rail .on i{background:var(--sel);color:var(--si)}
+.rail .add{width:58px;height:58px;border-radius:16px;background:#7cc3ce;color:#06222a;display:grid;place-items:center;margin-bottom:8px}
+.main{flex:1;display:flex;flex-direction:column}.dt .hd{padding:14px 28px 14px;background:var(--sf);color:var(--ink);border-bottom:1px solid var(--line);--hm:var(--mut);--hi:var(--ink);--sel:var(--pri);--si:var(--on);display:flex;gap:28px;align-items:center}.dt .top{width:250px}.dt .strip{width:470px;margin:0 auto 0 0}
+.cols{flex:1;display:grid;grid-template-columns:minmax(0,620px) 380px;gap:32px;padding:20px 28px 0;overflow:hidden}.cols>div{display:flex;flex-direction:column;overflow:hidden}.cols h3{font-size:22px;margin-bottom:12px;line-height:1.2}
+.sg{display:flex;gap:12px;padding:14px;border-radius:14px;background:var(--sf);border:1px solid var(--line);margin-bottom:10px}.sg b{display:block;font-size:15px}.sg small{font-size:13px;color:var(--mut);display:block}.sg u{text-decoration:none;color:var(--pri);font-weight:700;font-size:14px;display:block;margin-top:6px}.sg.fix{background:#fbe9e3;border-color:#eec1b3}.sg.fix>svg{color:#a52b12}
+.cols h4{margin:12px 0 8px;font-size:15px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header class="band">
+<h1>Choose Trippy's new look</h1>
+<p class="lead">Three directions, each on the same three screens and with the same demo trip, followed by two ways to arrange the navigation. The app itself hasn't changed. My recommendation is Tide with four destinations.</p>
+<nav class="jump scroll" aria-label="Sections"><a href="#today">Today</a><a href="#tide">Tide</a><a href="#clear">Clear</a><a href="#postcard">Postcard</a><a href="#navigation">Navigation</a><a href="#decide">Decide</a></nav>
+</header>
+
+<section class="band" id="today" style="padding-top:0">
+<div class="intro"><h2>Today</h2><p>The add button changes color from screen to screen, small gray text is hard to read, and Day can open on empty hours while the only plan is in the evening.</p></div>
+<div class="row scroll now" tabindex="0" aria-label="Current screens">
+<figure><img src="current/phone-day.jpg" alt="Current Day screen with an empty timeline from 6 AM"><figcaption>Day</figcaption></figure>
+<figure><img src="current/phone-flights.jpg" alt="Current Flights screen with one flight card and a pale lavender add button"><figcaption>Flights</figcaption></figure>
+<figure><img src="current/phone-trips.jpg" alt="Current Trips screen with five unlabeled icons on the trip card"><figcaption>Trips</figcaption></figure>
+</div></section>
+
+<section class="band" id="tide">
+<div class="intro"><h2>Tide</h2><p>Built from the teal of your app icon, so icon and app finally match. A dark header anchors every screen, and soft colored blocks make a day easy to scan. Calm and familiar, with the least risk.</p></div>
+<div class="row scroll" tabindex="0" aria-label="Tide screens" data-d="A"></div></section>
+
+<section class="band" id="clear">
+<div class="intro"><h2>Clear</h2><p>A refined version of today's blue. White screens, thin lines instead of boxes, and the most content per screen. Good for long trips, but the least distinctive, and it doesn't match the icon.</p></div>
+<div class="row scroll" tabindex="0" aria-label="Clear screens" data-d="B"></div></section>
+
+<section class="band" id="postcard">
+<div class="intro"><h2>Postcard</h2><p>Every destination gets its own picture, with bold type and solid colors. The most memorable, but the header takes space from the timeline, and pictures are needed for any place people travel to.</p></div>
+<div class="row scroll" tabindex="0" aria-label="Postcard screens" data-d="C"></div></section>
+
+<section class="band" id="navigation">
+<div class="intro"><h2>Navigation</h2><p>Shown in Tide, but this choice works with any direction. Both phones show the stays of the trip.</p></div>
+<div class="steps"><div><h3>Four destinations (recommended)</h3><p>Flights, Stays and Activities share Plans. Labels keep space around them and each target is wider. From Day, stays take two taps the first time. Plans then reopens where you left it.</p></div><div><h3>Six tabs, as today</h3><p>Every list is one tap away. Labels only just fit side by side and run out of room when someone enlarges their text, and Trips sits beside screens that belong to one trip.</p></div></div>
+<div class="row scroll" tabindex="0" aria-label="Navigation options" id="nav"></div>
+<h3 style="font-size:24px;margin:22px 0 6px">On a wide window</h3><p style="max-width:66ch;margin-bottom:16px">A side rail replaces the stretched bottom bar, lists keep a readable width, and real problems come before ideas.</p>
+<div class="scroll" id="dw" tabindex="0" aria-label="Desktop layout"></div>
+</section>
+
+<section class="band" id="decide" style="background:#0d2d38;color:#fff">
+<h2>What I need from you</h2>
+<dl><div><dt>Tide, Clear or Postcard?</dt><dd>You can also mix, for example Tide with Postcard's pictures on the Trips screen.</dd></div>
+<div><dt>Four destinations or six tabs?</dt><dd>With four, is Plans the right name? Bookings is shorter to grasp, but a walk in the park isn't a booking.</dd></div>
+<div><dt>Day strip or arrows?</dt><dd>All three directions replace the arrows and dropdown with a strip of days that scrolls on long trips. Swiping between days stays.</dd></div></dl>
+<p style="margin-top:28px;font-size:14px;color:#a9c6cc">The trip, times and booking details in the mockups are invented.</p>
+</section>
+
+<script>
+{
+const P={day:'<path d="M4 5h16v5H4zM4 14h16v5H4z"/>',board:'<path d="M4 5h16v14H4zM9.5 5v14M14.5 5v14"/>',plans:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',trips:'<path d="M3.5 8h17v11h-17zM9 8V5h6v3M3.500 13h17"/>',
+plane:'<path d="M3 13l3 1 4-2-5-7 2-.6 7 5.300 4-1.700c2-.8 3 .8 1.500 1.700L7 17l-3-2z"/>',bed:'<path d="M3 18V7M3 15h18v3M21 15v-2a3 3 0 0 0-3-3h-7v5M7 12h.01"/>',compass:'<circle cx="12" cy="12" r="8.500"/><path d="M15 9l-2 4-4 2 2-4z"/>',
+wallet:'<path d="M4 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7l11-3v3M16 13h.01"/>',more:'<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>',plus:'<path d="M12 5v14M5 12h14"/>',down:'<path d="M6 9l6 6 6-6"/>',
+bulb:'<path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0l-1 2H9z"/>',map:'<path d="M9 4L3 7v13l6-3 6 3 6-3V4l-6 3zM9 4v13M15 7v13"/>',fork:'<path d="M7 3v7a2 2 0 0 0 4 0V3M9 12v9M16 21V3c3 2 3 8 0 10"/>',
+tram:'<path d="M6 7h12v9H6zM12 7V3M9 3h6M6 12h12M8 20l1.500-4M16 20l-1.500-4"/>',sight:'<path d="M4 20V9h3V6h3v3h4V6h3v3h3v11zM10 20v-5h4v5"/>',group:'<circle cx="9" cy="9" r="3"/><path d="M3 19c0-7 12-7 12 0M16 6a3 3 0 0 1 0 6M18 14c2 .7 3 2.500 3 5"/>',
+clip:'<path d="M18 11l-6 6a4 4 0 0 1-6-6l7-7a2.700 2.700 0 0 1 4 4l-7 7a1.300 1.300 0 0 1-2-2l6-6"/>',copy:'<path d="M9 9h10v11H9zM5 15V4h10"/>',share:'<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',cloud:'<path d="M7 18a4 4 0 0 1 0-8 5.500 5.500 0 0 1 10.500 1A3.500 3.500 0 0 1 17 18zM9.500 13.500l2 2 3-3.500"/>',warn:'<path d="M12 4L2.500 20h19zM12 10v4M12 17h.01"/>'};
+const i=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const art=(cls,dk,vb='0 0 375 112')=>`<svg class="${cls}" viewBox="${vb}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<rect width="375" height="112" fill="${dk?'#4a2063':'#ffc93c'}"/><circle cx="292" cy="38" r="20" fill="${dk?'#ffe9b0':'#fff3cf'}"/>
+<path d="M0 82Q60 38 128 62T250 52T375 72V112H0z" fill="${dk?'#6b3a86':'#f7a13d'}"/>
+<g fill="${dk?'#8a4d74':'#fff6e6'}"><path d="M18 74h34v38H18zM58 64h28v48H58zM92 78h38v34H92zM232 70h32v42h-32zM270 60h26v52h-26zM302 76h40v36h-40z"/></g>
+<g fill="${dk?'#c2553f':'#d4502f'}"><path d="M14 74l21-13 21 13zM54 64l18-12 18 12zM88 78l23-13 23 13zM228 70l20-12 20 12zM266 60l17-11 17 11zM298 76l24-13 24 13z"/></g>
+<g fill="${dk?'#2a1736':'#2a1736'}" opacity=".75"><path d="M27 84h6v9h-6zM39 84h6v9h-6zM68 76h6v9h-6zM103 88h6v9h-6zM115 88h6v9h-6zM245 82h6v9h-6zM280 74h6v9h-6zM313 86h6v9h-6zM326 86h6v9h-6z"/></g>
+<path d="M0 104h375v8H0z" fill="#2a1736"/><path d="M150 74h70a5 5 0 0 1 5 5v22h-80V79a5 5 0 0 1 5-5z" fill="#fff"/><path d="M145 88h80v13h-80z" fill="#c03318"/><path d="M152 79h15v9h-15zM171 79h15v9h-15zM190 79h15v9h-15zM209 79h10v9h-10z" fill="#2a1736"/><path d="M185 74V64M174 64h22" stroke="#2a1736" stroke-width="2.500"/><circle cx="162" cy="102" r="5" fill="#2a1736"/><circle cx="208" cy="102" r="5" fill="#2a1736"/></svg>`;
+const DEST=[['day','Day'],['board','Itinerary'],['plans','Plans'],['trips','Trips']],SIX=[['day','Day'],['board','Itinerary'],['plane','Flights'],['bed','Stays'],['compass','Activities'],['trips','Trips']];
+const nav=(on,l=DEST)=>`<div class="nv ${l===SIX?'six':''}">${l.map(([a,t])=>`<span class="${t===on?'on':''}"><i>${i(a)}</i>${t}</span>`).join('')}</div>`;
+const fab=`<div class="fab">${i('plus')}</div>`;
+const top=`<div class="top"><div class="nm"><b>Lisbon with friends ${i('down')}</b><span>Dec 20 – 26</span></div><div class="ib">${i('wallet')}</div><div class="ib">${i('more')}</div><div class="av">K</div></div>`;
+const strip=`<div class="strip">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,n)=>`<span class="${n===1?'on':''}">${d}<b>${20+n}</b></span>`).join('')}</div>`;
+const EV=[[10.5,12.5,'sight','sight','São Jorge Castle','10:30 AM – 12:30 PM'],[13,14,'food','fork','Lunch in Alfama','1:00 – 2:00 PM','',1],[15,15.7,'tram','tram','Tram 15E to Belém','3:00 PM'],[16,18,'sight','sight','Belém Tower','4:00 – 6:00 PM · 2 tickets'],[19.5,21,'food','fork','Dinner with everyone','7:30 – 9:00 PM','Group']];
+const tl=(px,from=10,to=21)=>{const y=t=>(t-from)*px+14;let h='';for(let t=from;t<=to;t++)h+=`<div class="h" style="top:${y(t)}px"><span>${(t-1)%12+1} ${t<12?'AM':'PM'}</span></div>`;
+return `<div class="tl">${h}${EV.map(([a,b,c,ic,t,s,g,live])=>`<div class="ev ${b-a<1?'s':''} ${live?'live':''}" style="top:${y(a)+1}px;height:${(b-a)*px-3}px;--c:var(--${c});--t:var(--${c}T)">${i(ic)}<div><b>${t}</b><small>${s}</small></div>${g?`<span class="gp">${i('group')}${g}</span>`:''}</div>`).join('')}<div class="nowl" style="top:${y(13.5)}px"><span>1:30</span></div></div>`};
+const wrap=(d,dk,x)=>`<div class="ph ${d} ${dk?'dk':''}">${x}</div>`;
+const day=(d,dk)=>wrap(d,dk,`<div class="hd">${d==='C'?art('art',dk):''}${top}<div class="dayl"><h3>${d==='C'?'Lisbon':'Monday in Lisbon'}<small>${d==='C'?'Monday, day 2 of 7':'Day 2 of 7'}</small></h3><div class="ib">${i('bulb')}<i>1</i></div><div class="ib">${i('map')}</div></div>${strip}</div>${tl(d==='B'?50:54)}<div class="sl">${i('bed')}<div><b>Alfama House</b>Tonight, night 1 of 3</div></div>${fab}${nav('Day')}`);
+const seg=on=>`<div class="seg">${['Flights','Stays','Activities'].map(t=>`<span class="${t===on?'on':''}">${t}</span>`).join('')}</div>`;
+const fl=(n,a,b,d1,t1,d2,t2,du,x)=>`<div class="cd"><div class="ch"><div class="ic" style="--c:var(--flight);--t:var(--flightT)">${i('plane')}</div><div><b>${n}</b><small>${d1}</small></div>${i('more')}</div><div class="rt"><div><b>${a}</b><small>${t1}</small></div><div class="ln"><span>${du}</span></div><div><b>${b}</b><small>${t2}${d2}</small></div></div><div class="tg">${x.map(([c,t])=>`<span>${i(c)}${t}</span>`).join('')}</div></div>`;
+const flights=(d,dk)=>wrap(d,dk,`<div class="hd">${d==='C'?art('art',dk):''}${top}${seg('Flights')}</div><div class="ls">${fl('TAP 202','JFK','LIS','Sunday, December 20','7:50 PM',' (Mon)','7:35 AM','6 h 45 min',[['copy','Seat 24A'],['copy','QX7P2M'],['clip','Boarding pass']])}${fl('United 144','OPO','EWR','Saturday, December 26','11:10 AM','','2:20 PM','8 h 10 min',[['copy','Seat 31C'],['clip','Add boarding pass']])}</div>${fab}${nav('Plans')}`);
+const st=(n,s,g)=>`<div class="cd"><div class="ch"><div class="ic" style="--c:var(--stay);--t:var(--stayT)">${i('bed')}</div><div><b>${n}</b><small>${s}</small></div>${i('more')}</div><div class="tg" style="margin-top:12px">${g.map(([c,t])=>`<span>${i(c)}${t}</span>`).join('')}</div></div>`;
+const stl=`${st('Alfama House','Mon, Dec 21 – Thu, Dec 24 · 3 nights',[['map','Directions'],['copy','AH-20931'],['clip','Booking']])}${st('Ribeira Rooms, Porto','Thu, Dec 24 – Sat, Dec 26 · 2 nights',[['map','Directions'],['group','Group']])}`;
+const tr=(n,s)=>`<div class="cd"><div class="ch"><div class="ic" style="--c:var(--tint);--t:var(--ink)">${i('trips')}</div><div><b>${n}</b><small>${s}</small></div>${i('more')}</div></div>`;
+const trips=(d,dk)=>wrap(d,dk,`<div class="ty"><h3>Trips</h3><div class="ib">${i('more')}</div><div class="av">K</div></div><div class="tabs"><span class="on">My Trips</span><span>Group Trips</span></div><div class="ls"><h4>Now</h4><div class="cd big">${d==='C'?art('pic',dk):''}<div class="ch"><div><b>Lisbon with friends</b><small>Dec 20 – 26 · Day 2 of 7</small></div>${i('more')}</div><div class="tg"><span>${i('share')}Invite</span><span>${i('cloud')}Offline ready</span></div></div><h4>Upcoming</h4>${tr('Weekend in Mexico City','Feb 12 – 15, 2027 · 4 days')}${tr('Kyoto in spring','Apr 3 – 12, 2027 · 10 days')}<h4>Past</h4>${tr('Iceland ring road','Aug 8 – 16, 2026 · 9 days')}</div>${fab}${nav('Trips')}`);
+const fig=(x,c)=>`<figure>${x}<figcaption>${c}</figcaption></figure>`;
+document.querySelectorAll('[data-d]').forEach(e=>{const d=e.dataset.d;e.innerHTML=fig(day(d),'Day')+fig(flights(d),'Flights')+fig(trips(d),'Trips')+fig(day(d,1),'Day at night')});
+const nav4=wrap('A',0,`<div class="hd">${top}${seg('Stays')}</div><div class="ls">${stl}</div>${fab}${nav('Plans')}`);
+document.getElementById('nav').innerHTML=fig(nav4,'Four destinations')+fig(wrap('A',0,`<div class="hd">${top}</div><div class="ls">${stl}</div>${fab}${nav('Stays',SIX)}`),'Six tabs');
+const sg=(c,ic,b,s,u)=>`<div class="sg ${c}">${i(ic)}<div><b>${b}</b><small>${s}</small><u>${u}</u></div></div>`;
+document.getElementById('dw').innerHTML=`<div class="dt A"><div class="rail"><div class="add">${i('plus')}</div>${DEST.map(([a,t],n)=>`<span class="${n?'':'on'}"><i>${i(a)}</i>${t}</span>`).join('')}</div><div class="main"><div class="hd"><div class="top"><div class="nm"><b>Lisbon with friends ${i('down')}</b><span>Dec 20 – 26 · Owner</span></div><div class="ib">${i('wallet')}</div></div>${strip}<div class="ib">${i('map')}</div><div class="ib">${i('more')}</div><div class="av">K</div></div><div class="cols"><div><h3>Monday in Lisbon</h3>${tl(56)}</div><div><h3>Suggestions</h3><h4 style="margin-top:0">Fix</h4>${sg('fix','warn','Tram 15E has no end time','It starts at 3:00 PM and Belém Tower is at 4:00 PM.','Set end time')}<h4>Ideas</h4>${sg('','fork','No breakfast planned','You land at 7:35 AM.','Add breakfast')}<h4>Tonight</h4><div class="sl" style="margin:0">${i('bed')}<div><b>Alfama House</b>Night 1 of 3</div></div></div></div></div></div>`;
+const dw=document.getElementById('dw'),fit=()=>{dw.firstChild.style.zoom=Math.max(.55,Math.min(1,(dw.clientWidth-2)/1280))},ro=new ResizeObserver(fit);ro.observe(dw);fit();
+}
+</script>
+</body>
+</html>

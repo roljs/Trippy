@@ -1,274 +1,256 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
+import '../photos/photo_hub_screen.dart';
+import '../plans/plan_parts.dart';
+import '../ui/ui.dart';
 import 'group_trip_dialogs.dart';
-import 'group_trips_tab.dart';
 
+/// A group: its code, its parties, and what its members and owner can do.
 class GroupTripDetailScreen extends ConsumerWidget {
   final String groupId;
 
   const GroupTripDetailScreen({super.key, required this.groupId});
 
-  static Future<void> open(BuildContext context, String groupId) {
-    return Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupTripDetailScreen(groupId: groupId),
-      ),
-    );
-  }
+  static Future<void> open(BuildContext context, String groupId) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => GroupTripDetailScreen(groupId: groupId)));
 
-  /// Shows the create dialog, then opens the new group.
+  /// Shows the sheet for a new group, then opens the group.
   static Future<void> createAndOpen(BuildContext context) async {
     final created = await CreateGroupTripDialog.show(context);
     if (created != null && context.mounted) await open(context, created.id);
   }
 
-  void _openTrip(BuildContext context, WidgetRef ref, Trip trip) {
+  void _openTrip(BuildContext context, WidgetRef ref, Trip trip,
+      {List<String>? together}) {
     ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
-    ref.read(navTabIndexProvider.notifier).setTab(0);
+    if (together != null) {
+      ref.read(participantLensProvider.notifier).selectAll(together);
+    }
+    ref.read(navigationProvider.notifier).openDay();
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  Future<void> _delete(BuildContext context, TripGroup group) async {
+  Future<void> _delete(
+      BuildContext context, WidgetRef ref, TripGroup group) async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    if (await DeleteGroupDialog.show(context, group) != true) return;
+    if (!await deleteGroup(context, ref, group)) return;
     if (navigator.mounted) navigator.pop();
     messenger.showSnackBar(
-      SnackBar(content: Text('Group "${group.title}" was deleted.')),
-    );
+        SnackBar(content: Text('Group "${group.title}" was deleted.')));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(currentUserIdProvider);
-    final groupsAsync = ref.watch(userGroupTripsProvider);
-    final group = groupsAsync.value
-        ?.where((g) => g.id == groupId)
-        .firstOrNull;
+    final state = ref.watch(userGroupTripsProvider);
+    final group = state.value?.where((g) => g.id == groupId).firstOrNull;
     if (group == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Group Trip')),
-        body: Center(
-          child: groupsAsync.value == null && !groupsAsync.hasError
-              ? const CircularProgressIndicator()
-              : const Text('You are no longer part of this group.'),
-        ),
+      return PageFrame(
+        title: 'Group trip',
+        body: state.value == null && !state.hasError
+            ? const LoadingCards()
+            : const EmptyState(
+                icon: Icons.groups_outlined,
+                title: 'You are no longer part of this group.',
+                text: 'Your own trips are still here.',
+              ),
       );
     }
 
     final isOwner = group.isOwnedBy(userId);
-    final myTrips = {
-      for (final t in ref.watch(userTripsProvider).value ?? const <Trip>[])
-        if (group.partyTrips.containsKey(t.id)) t.id: t,
-    };
-    final canLink = isOwner ||
-        myTrips.values.any((t) => t.getRole(userId)?.canEdit ?? false);
+    final mine = [
+      for (final trip in ref.watch(userTripsProvider).value ?? const <Trip>[])
+        if (group.partyTrips.containsKey(trip.id)) trip,
+    ];
+    bool canEdit(Trip trip) => trip.getRole(userId)?.canEdit ?? false;
+    final editable = mine.where(canEdit).toList();
+    final parties = group.sortedParties;
+    final trip = mine.firstOrNull;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(group.title)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        group.destination,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (isOwner) const GroupOwnerBadge(),
-                  ],
+    return PageFrame(
+      title: group.title,
+      subtitle: '${group.destination} · '
+          '${DateFormatters.tripDates(group.startDate, group.endDate)}',
+      body: PageList(children: [
+        if (trip == null && isOwner)
+          TintPanel(
+            icon: Icons.link_rounded,
+            title: 'Link your trip',
+            children: [
+              const Text('Then your plans and theirs show up together.'),
+              ButtonRow(children: [
+                if (ref.watch(linkableTripsProvider).isNotEmpty)
+                  FilledButton(
+                    key: const ValueKey('link_trip_button'),
+                    onPressed: () => LinkTripDialog.show(context, group),
+                    child: const Text('Choose a trip'),
+                  ),
+                OutlinedButton.icon(
+                  key: const ValueKey('link_new_trip_button'),
+                  onPressed: () =>
+                      LinkTripDialog.show(context, group, createNew: true),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('New trip'),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  DateFormatters.formatTripDateRange(
-                    group.startDate,
-                    group.endDate,
-                  ),
-                  style: const TextStyle(color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 8),
-                GroupInviteCodeRow(group: group),
-                const Divider(height: 24),
-                Text(
-                  'Parties (${group.partyTrips.length})',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (group.partyTrips.isEmpty)
-                  const Text(
-                    'No trips are linked yet.',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                for (final party in group.sortedParties)
-                  _PartyTile(
-                    group: group,
-                    party: party,
-                    myTrip: myTrips[party.tripId],
-                    userId: userId,
-                    onOpen: (trip) => _openTrip(context, ref, trip),
-                  ),
-                if (canLink) ...[
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: ElevatedButton.icon(
-                      key: const ValueKey('link_trip_button'),
-                      onPressed: () => LinkTripDialog.show(context, group),
-                      icon: const Icon(Icons.link_rounded, size: 18),
-                      label: const Text('Link a trip'),
-                    ),
-                  ),
-                ],
-                if (isOwner) ...[
-                  const Divider(height: 32),
-                  const Text(
-                    'Manage group',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const ValueKey('edit_group_button'),
-                        onPressed: () =>
-                            EditGroupDetailsDialog.show(context, group),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit details'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const ValueKey('transfer_group_button'),
-                        onPressed: () =>
-                            TransferGroupOwnershipDialog.show(context, group),
-                        icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                        label: const Text('Transfer ownership'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const ValueKey('delete_group_button'),
-                        onPressed: () => _delete(context, group),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.red,
-                        ),
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Delete group'),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
+              ]),
+            ],
+          ),
+        RowBlock(children: [GroupInviteCodeRow(group: group)]),
+        if (trip != null)
+          ButtonRow(children: [
+            if (parties.length > 1)
+              FilledButton.icon(
+                key: const ValueKey('see_group_together'),
+                onPressed: () => _openTrip(context, ref, trip,
+                    together: [for (final p in parties) p.tripId]),
+                icon: const Icon(Icons.groups_rounded),
+                label: const Text('See together'),
+              ),
+            OutlinedButton.icon(
+              key: const ValueKey('group_photos'),
+              onPressed: () {
+                ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
+                PhotoHubScreen.open(context);
+              },
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Photos'),
+            ),
+          ]),
+        const GroupTitle('Parties'),
+        if (parties.isEmpty)
+          Text('No trips are linked yet.',
+              style: TideText.body.copyWith(color: context.tide.inkMuted))
+        else
+          RowBlock(children: [
+            for (final party in parties)
+              _party(context, ref, group, party,
+                  mine.where((t) => t.id == party.tripId).firstOrNull,
+                  canEdit),
+          ]),
+        if (editable.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('link_trip_button'),
+              onPressed: () => LinkTripDialog.show(context, group),
+              icon: const Icon(Icons.link_rounded),
+              label: const Text('Link another trip'),
             ),
           ),
-        ),
-      ),
+        for (final trip in editable) ...[
+          GroupTitle(editable.length == 1
+              ? 'Plans you add from now on'
+              : 'New plans of ${trip.title}'),
+          PlansPrivacy(
+            value: trip.groupDefaultVisibility,
+            text: 'You can change this for each plan.',
+            onChanged: (value) => attempt(
+              context,
+              () => ref.read(tripRepositoryProvider).updatePartyGroupSettings(
+                    groupId: group.id,
+                    tripId: trip.id,
+                    displayName: trip.groupPartyName ??
+                        group.partyForTrip(trip.id)?.displayName ??
+                        'Me',
+                    colorHex: trip.groupPartyColor ??
+                        group.partyForTrip(trip.id)?.colorHex ??
+                        kGroupPartyColorPalette.first,
+                    defaultVisibility: value,
+                  ),
+              failed: 'This couldn\'t be changed',
+            ),
+          ),
+        ],
+        if (isOwner || editable.isNotEmpty) ...[
+          const GroupTitle('Manage'),
+          RowBlock(children: [
+            if (isOwner) ...[
+              RowEntry(
+                key: const ValueKey('edit_group_button'),
+                icon: Icons.edit_outlined,
+                title: 'Edit details',
+                onTap: () => EditGroupDetailsDialog.show(context, group),
+              ),
+              RowEntry(
+                key: const ValueKey('replace_group_code'),
+                icon: Icons.autorenew_rounded,
+                title: 'Replace invite code',
+                subtitle: 'The old one stops working',
+                onTap: () => replaceGroupCode(context, ref, group),
+              ),
+              RowEntry(
+                key: const ValueKey('transfer_group_button'),
+                icon: Icons.swap_horiz_rounded,
+                title: 'Hand over the group',
+                onTap: () =>
+                    TransferGroupOwnershipDialog.show(context, group),
+              ),
+            ],
+            for (final trip in editable)
+              RowEntry(
+                key: ValueKey('unlink_trip_${trip.id}'),
+                icon: Icons.link_off_rounded,
+                title: editable.length == 1
+                    ? 'Unlink my trip'
+                    : 'Unlink ${trip.title}',
+                onTap: () => UnlinkTripDialog.show(context, group, trip),
+              ),
+            if (isOwner)
+              RowEntry(
+                key: const ValueKey('delete_group_button'),
+                icon: Icons.delete_outline_rounded,
+                title: 'Delete group',
+                destructive: true,
+                end: const SizedBox.shrink(),
+                onTap: () => _delete(context, ref, group),
+              ),
+          ]),
+        ],
+      ]),
     );
   }
-}
 
-class _PartyTile extends ConsumerWidget {
-  final TripGroup group;
-  final GroupPartySummary party;
-
-  /// The party's trip when the user is on it, otherwise null.
-  final Trip? myTrip;
-  final String userId;
-  final ValueChanged<Trip> onOpen;
-
-  const _PartyTile({
-    required this.group,
-    required this.party,
-    required this.myTrip,
-    required this.userId,
-    required this.onOpen,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mine = myTrip;
+  Widget _party(
+      BuildContext context,
+      WidgetRef ref,
+      TripGroup group,
+      GroupPartySummary party,
+      Trip? mine,
+      bool Function(Trip) canEdit) {
     final trip = mine ?? ref.watch(peerTripProvider(party.tripId)).value;
-
-    return Card(
+    final dates = trip == null
+        ? null
+        : '${trip.title}, '
+            '${DateFormatters.tripDates(trip.startDate, trip.endDate)}';
+    return RowEntry(
       key: ValueKey('group_party_${party.tripId}'),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: parsePartyColor(party.colorHex),
-                  child: Text(
-                    party.initials,
-                    style: const TextStyle(fontSize: 12, color: Colors.white),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        mine == null
-                            ? party.displayName
-                            : '${party.displayName} (You)',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      if (trip != null)
-                        Text(
-                          '${trip.title} • ${DateFormatters.formatTripDateRange(trip.startDate, trip.endDate)}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+      leading: PersonMark(party.displayName,
+          color: parsePartyColor(party.colorHex)),
+      title: party.displayName,
+      subtitle: mine == null ? dates : 'Your party · $dates',
+      end: mine == null
+          ? const SizedBox.shrink()
+          : ActionsButton(
+              key: ValueKey('party_menu_${party.tripId}'),
+              tooltip: 'More for ${party.displayName}',
+              title: party.displayName,
+              actions: [
+                MenuAction(Icons.open_in_new_rounded, 'Open trip',
+                    () => _openTrip(context, ref, mine),
+                    key: ValueKey('open_trip_${mine.id}')),
+                if (canEdit(mine))
+                  MenuAction(Icons.palette_outlined, 'Name and color',
+                      () => PartyDialog.show(context, group, mine),
+                      key: ValueKey('edit_party_${mine.id}')),
               ],
             ),
-            if (mine != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    key: ValueKey('open_trip_${mine.id}'),
-                    onPressed: () => onOpen(mine),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: const Text('Open trip'),
-                  ),
-                  if (mine.getRole(userId)?.canEdit ?? false)
-                    TextButton.icon(
-                      key: ValueKey('unlink_trip_${mine.id}'),
-                      onPressed: () =>
-                          UnlinkTripDialog.show(context, group, mine),
-                      icon: const Icon(Icons.link_off_rounded, size: 16),
-                      label: const Text('Unlink my trip'),
-                    ),
-                ],
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -5,6 +5,15 @@ import 'package:crypto/crypto.dart';
 
 import '../models/models.dart';
 
+/// The database did not answer. Not the same as "there is nothing".
+class StoreUnavailable implements Exception {}
+
+/// Stored as a time of the database, which its automatic deletion needs.
+class FirestoreTime {
+  final DateTime time;
+  const FirestoreTime(this.time);
+}
+
 /// Lightweight Firestore REST API client for Cloud Run & MCP server.
 /// Uses dart:io HttpClient (no heavy SDK dependencies).
 class FirestoreRestClient {
@@ -34,8 +43,15 @@ class FirestoreRestClient {
     }
   }
 
+  /// The emulator while testing, the real database otherwise
+  static final _database =
+      switch (Platform.environment['FIRESTORE_EMULATOR_HOST']) {
+        final host? when host.isNotEmpty => 'http://$host',
+        _ => 'https://firestore.googleapis.com',
+      };
+
   String get _baseUrl =>
-      'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents';
+      '$_database/v1/projects/$projectId/databases/(default)/documents';
 
   /// Resolves an OAuth2 access token via explicit token, env var, or GCP metadata server.
   Future<String?> _resolveToken() async {
@@ -72,8 +88,9 @@ class FirestoreRestClient {
         final expiresIn = json['expires_in'] as int? ?? 3600;
         if (token != null) {
           _cachedMetadataToken = token;
-          _tokenExpiry =
-              DateTime.now().add(Duration(seconds: (expiresIn - 60).clamp(60, 3600)));
+          _tokenExpiry = DateTime.now().add(
+            Duration(seconds: (expiresIn - 60).clamp(60, 3600)),
+          );
           return token;
         }
       }
@@ -102,6 +119,9 @@ class FirestoreRestClient {
     if (value is int) return {'integerValue': value.toString()};
     if (value is double) return {'doubleValue': value};
     if (value is String) return {'stringValue': value};
+    if (value is FirestoreTime) {
+      return {'timestampValue': value.time.toUtc().toIso8601String()};
+    }
     if (value is DateTime) return {'stringValue': value.toIso8601String()};
     if (value is List) {
       return {
@@ -157,40 +177,190 @@ class FirestoreRestClient {
     return raw;
   }
 
+  // ---------- Single documents, for the sign-in of assistants
+
+  /// Sends a request about one document. Returns the status and the answer,
+  /// or throws [StoreUnavailable] unless the status says something about it.
+  Future<({int status, Map<String, dynamic> body})> _ask(
+    String method,
+    String url, [
+    Map<String, Object?>? sent,
+  ]) async {
+    final token = await _resolveToken();
+    try {
+      if (token == null) throw StoreUnavailable();
+      final req = await _client.openUrl(method, Uri.parse(url));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      if (sent != null) {
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(sent));
+      }
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final body = await resp.transform(utf8.decoder).join();
+      // Not found, or it is not as it was expected to be
+      const says = {200, 400, 404, 409, 412};
+      if (!says.contains(resp.statusCode)) throw StoreUnavailable();
+      return (
+        status: resp.statusCode,
+        body: jsonDecode(body) as Map<String, dynamic>,
+      );
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: No answer: ${e.runtimeType}');
+      throw StoreUnavailable();
+    }
+  }
+
+  /// Writes if [condition] is met. Conditions only work in a commit: in the
+  /// address of a document, the version is ignored.
+  Future<bool> _commit(
+    Map<String, Object?> write, [
+    Map<String, Object?>? condition,
+  ]) async {
+    final done = await _ask('POST', '$_baseUrl:commit', {
+      'writes': [
+        {...write, 'currentDocument': ?condition},
+      ],
+    });
+    return done.status == HttpStatus.ok;
+  }
+
+  String _name(String path) =>
+      'projects/$projectId/databases/(default)/documents/$path';
+
+  /// Null if there is none. [version] tells whether it changed since.
+  Future<({Map<String, dynamic> data, String version})?> readDocument(
+    String path,
+  ) async {
+    final found = await _ask('GET', '$_baseUrl/$path');
+    if (found.status == HttpStatus.notFound) return null;
+    if (found.status != HttpStatus.ok) throw StoreUnavailable();
+    return (
+      data: decodeFields(found.body['fields'] as Map<String, dynamic>?),
+      version: found.body['updateTime'] as String,
+    );
+  }
+
+  Future<void> createDocument(String path, Map<String, Object?> data) async {
+    final done = await _commit(
+      {
+        'update': {'name': _name(path), 'fields': encodeFields(data)},
+      },
+      const {'exists': false},
+    );
+    if (!done) throw StoreUnavailable();
+  }
+
+  /// Changes only the fields in [data]. Returns false, without changing
+  /// anything, if the document is gone or has another version.
+  Future<bool> updateDocument(
+    String path,
+    Map<String, Object?> data, {
+    String? ifUnchangedSince,
+  }) => _commit(
+    {
+      'update': {'name': _name(path), 'fields': encodeFields(data)},
+      'updateMask': {'fieldPaths': data.keys.toList()},
+    },
+    {
+      if (ifUnchangedSince == null)
+        'exists': true
+      else
+        'updateTime': ifUnchangedSince,
+    },
+  );
+
+  Future<void> deleteDocument(String path) async {
+    if (!await _commit({'delete': _name(path)})) throw StoreUnavailable();
+  }
+
+  /// The documents of [collection] whose list [field] holds [value], with
+  /// their paths and versions
+  Future<List<({String path, Map<String, dynamic> data, String version})>>
+  findDocuments(String collection, String field, String value) async {
+    final token = await _resolveToken();
+    try {
+      if (token == null) throw StoreUnavailable();
+      final req = await _client.postUrl(Uri.parse('$_baseUrl:runQuery'));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.contentType = ContentType.json;
+      req.write(
+        jsonEncode({
+          'structuredQuery': {
+            'from': [
+              {'collectionId': collection},
+            ],
+            'where': {
+              'fieldFilter': {
+                'field': {'fieldPath': field},
+                'op': 'ARRAY_CONTAINS',
+                'value': {'stringValue': value},
+              },
+            },
+          },
+        }),
+      );
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != HttpStatus.ok) throw StoreUnavailable();
+      final prefix = _name('');
+      return [
+        for (final row in jsonDecode(body) as List<dynamic>)
+          if ((row as Map<String, dynamic>)['document']
+              case final Map<String, dynamic> doc)
+            (
+              path: (doc['name'] as String).substring(prefix.length),
+              data: decodeFields(doc['fields'] as Map<String, dynamic>?),
+              version: doc['updateTime'] as String,
+            ),
+      ];
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: No answer: ${e.runtimeType}');
+      throw StoreUnavailable();
+    }
+  }
+
   /// Fetch all trips in the Firestore database
   Future<List<Trip>?> getTrips() async {
     final token = await _resolveToken();
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trips');
-      final req = await _client.getUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      final resp = await req.close();
-      if (resp.statusCode != HttpStatus.ok) return null;
-
-      final body = await resp.transform(utf8.decoder).join();
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      final docs = json['documents'] as List<dynamic>? ?? [];
-
       final trips = <Trip>[];
-      for (final doc in docs) {
-        final docMap = doc as Map<String, dynamic>;
-        final fields = docMap['fields'] as Map<String, dynamic>?;
-        if (fields != null) {
-          final decoded = decodeFields(fields);
-          // Set ID from document path if missing
-          final name = docMap['name'] as String? ?? '';
-          final docId = name.split('/').last;
-          if (decoded['id'] == null || (decoded['id'] as String).isEmpty) {
-            decoded['id'] = docId;
-          }
-          trips.add(Trip.fromMap(decoded));
+      String? next;
+      do {
+        final uri = Uri.parse('$_baseUrl/trips')
+            .replace(queryParameters: {'pageSize': '300', 'pageToken': ?next});
+        final req = await _client.getUrl(uri);
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final resp = await req.close();
+        if (resp.statusCode != HttpStatus.ok) {
+          await resp.drain<void>();
+          return null;
         }
-      }
+
+        final body = await resp.transform(utf8.decoder).join();
+        final json = jsonDecode(body) as Map<String, dynamic>;
+        for (final doc in json['documents'] as List<dynamic>? ?? []) {
+          final docMap = doc as Map<String, dynamic>;
+          final fields = docMap['fields'] as Map<String, dynamic>?;
+          if (fields != null) {
+            final decoded = decodeFields(fields);
+            // Set ID from document path if missing
+            final name = docMap['name'] as String? ?? '';
+            final docId = name.split('/').last;
+            if (decoded['id'] == null || (decoded['id'] as String).isEmpty) {
+              decoded['id'] = docId;
+            }
+            trips.add(Trip.fromMap(decoded));
+          }
+        }
+        next = json['nextPageToken'] as String?;
+      } while (next != null && next.isNotEmpty);
       return trips;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching trips: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching trips: ${e.runtimeType}',
+      );
       return null;
     }
   }
@@ -228,7 +398,9 @@ class FirestoreRestClient {
       }
       return activities;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching activities for $tripId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching activities for $tripId: $e',
+      );
       return null;
     }
   }
@@ -266,7 +438,9 @@ class FirestoreRestClient {
       }
       return stays;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching stays for $tripId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching stays for $tripId: $e',
+      );
       return null;
     }
   }
@@ -304,7 +478,9 @@ class FirestoreRestClient {
       }
       return flights;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching flights for $tripId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching flights for $tripId: $e',
+      );
       return null;
     }
   }
@@ -315,7 +491,9 @@ class FirestoreRestClient {
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trips/${act.tripId}/activities/${act.id}');
+      final uri = Uri.parse(
+        '$_baseUrl/trips/${act.tripId}/activities/${act.id}',
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
@@ -326,13 +504,17 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving activity ${act.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving activity ${act.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving activity ${act.id}: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error saving activity ${act.id}: $e',
+      );
       return false;
     }
   }
@@ -349,7 +531,9 @@ class FirestoreRestClient {
       final resp = await req.close();
       return resp.statusCode == HttpStatus.ok;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error deleting activity $activityId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error deleting activity $activityId: $e',
+      );
       return false;
     }
   }
@@ -371,8 +555,10 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving stay ${stay.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving stay ${stay.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
@@ -405,7 +591,9 @@ class FirestoreRestClient {
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trips/${flight.tripId}/flights/${flight.id}');
+      final uri = Uri.parse(
+        '$_baseUrl/trips/${flight.tripId}/flights/${flight.id}',
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
@@ -416,13 +604,17 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving flight ${flight.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving flight ${flight.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving flight ${flight.id}: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error saving flight ${flight.id}: $e',
+      );
       return false;
     }
   }
@@ -439,7 +631,9 @@ class FirestoreRestClient {
       final resp = await req.close();
       return resp.statusCode == HttpStatus.ok;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error deleting flight $flightId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error deleting flight $flightId: $e',
+      );
       return false;
     }
   }
@@ -482,7 +676,9 @@ class FirestoreRestClient {
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities?pageSize=300');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/activities?pageSize=300',
+      );
       final req = await _client.getUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final resp = await req.close();
@@ -510,7 +706,9 @@ class FirestoreRestClient {
       }
       return activities;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching group activities for $groupId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching group activities for $groupId: $e',
+      );
       return null;
     }
   }
@@ -540,7 +738,9 @@ class FirestoreRestClient {
             PhotoAlbum.fromMap(decodeFields(fields), groupId: groupId),
       ];
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching albums of $parent: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching albums of $parent: $e',
+      );
       return null;
     }
   }
@@ -551,7 +751,9 @@ class FirestoreRestClient {
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/stays?pageSize=100');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/stays?pageSize=100',
+      );
       final req = await _client.getUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final resp = await req.close();
@@ -579,7 +781,9 @@ class FirestoreRestClient {
       }
       return stays;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching group stays for $groupId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching group stays for $groupId: $e',
+      );
       return null;
     }
   }
@@ -590,7 +794,9 @@ class FirestoreRestClient {
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/flights?pageSize=100');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/flights?pageSize=100',
+      );
       final req = await _client.getUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final resp = await req.close();
@@ -618,7 +824,9 @@ class FirestoreRestClient {
       }
       return flights;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error fetching group flights for $groupId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error fetching group flights for $groupId: $e',
+      );
       return null;
     }
   }
@@ -629,7 +837,9 @@ class FirestoreRestClient {
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities/${act.id}');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/activities/${act.id}',
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
@@ -640,13 +850,17 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving group activity ${act.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving group activity ${act.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving group activity ${act.id}: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error saving group activity ${act.id}: $e',
+      );
       return false;
     }
   }
@@ -657,13 +871,17 @@ class FirestoreRestClient {
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/activities/$activityId');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/activities/$activityId',
+      );
       final req = await _client.deleteUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final resp = await req.close();
       return resp.statusCode == HttpStatus.ok;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error deleting group activity $activityId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error deleting group activity $activityId: $e',
+      );
       return false;
     }
   }
@@ -685,13 +903,17 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving group stay ${stay.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving group stay ${stay.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving group stay ${stay.id}: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error saving group stay ${stay.id}: $e',
+      );
       return false;
     }
   }
@@ -708,7 +930,9 @@ class FirestoreRestClient {
       final resp = await req.close();
       return resp.statusCode == HttpStatus.ok;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error deleting group stay $stayId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error deleting group stay $stayId: $e',
+      );
       return false;
     }
   }
@@ -719,7 +943,9 @@ class FirestoreRestClient {
     if (token == null) return false;
 
     try {
-      final uri = Uri.parse('$_baseUrl/trip_groups/$groupId/flights/${flight.id}');
+      final uri = Uri.parse(
+        '$_baseUrl/trip_groups/$groupId/flights/${flight.id}',
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
@@ -730,13 +956,17 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving group flight ${flight.id} (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving group flight ${flight.id} (${resp.statusCode})',
+        );
         return false;
       }
       return true;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error saving group flight ${flight.id}: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error saving group flight ${flight.id}: $e',
+      );
       return false;
     }
   }
@@ -753,7 +983,9 @@ class FirestoreRestClient {
       final resp = await req.close();
       return resp.statusCode == HttpStatus.ok;
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error deleting group flight $flightId: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error deleting group flight $flightId: $e',
+      );
       return false;
     }
   }
@@ -761,22 +993,30 @@ class FirestoreRestClient {
   /// What only the app changes. This server may hold an older copy of a trip,
   /// which must not bring back a replaced code or drop somebody who just joined.
   static const _appManagedTripFields = {
-    'ownerId', 'members', 'memberIds', 'inviteCode', 'defaultInviteRole',
-    'groupId', 'groupPartyName', 'groupPartyColor', 'groupDefaultVisibility',
-    'groupMemberUserIds', 'createdAt',
+    'ownerId',
+    'members',
+    'memberIds',
+    'inviteCode',
+    'defaultInviteRole',
+    'groupId',
+    'groupPartyName',
+    'groupPartyColor',
+    'groupDefaultVisibility',
+    'groupMemberUserIds',
+    'createdAt',
   };
 
   Future<bool> createTrip(Trip trip) => _saveDocument('trips/${trip.id}', {
-        ...trip.toMap(),
-        'memberIds': <String>{trip.ownerId, ...trip.members.keys}.toList(),
-      });
+    ...trip.toMap(),
+    'memberIds': <String>{trip.ownerId, ...trip.members.keys}.toList(),
+  });
 
   /// Update trip in Firestore (e.g. dayLocations, metadata)
   Future<bool> saveTrip(Trip trip) => _saveDocument(
-        'trips/${trip.id}',
-        trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
-        keepOtherFields: true,
-      );
+    'trips/${trip.id}',
+    trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
+    keepOtherFields: true,
+  );
 
   /// Makes the code of [trip] work for joining, like the app does.
   Future<bool> saveTripInvite(Trip trip) {
@@ -815,8 +1055,10 @@ class FirestoreRestClient {
 
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
-        final body = await utf8.decodeStream(resp);
-        stderr.writeln('FirestoreRestClient: Error saving $path (${resp.statusCode}): $body');
+        await resp.drain<void>();
+        stderr.writeln(
+          'FirestoreRestClient: Error saving $path (${resp.statusCode})',
+        );
         return false;
       }
       return true;
@@ -839,9 +1081,11 @@ class FirestoreRestClient {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.set('X-Goog-User-Project', projectId);
       req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({
-        'email': [email.trim().toLowerCase()]
-      }));
+      req.write(
+        jsonEncode({
+          'email': [email.trim().toLowerCase()],
+        }),
+      );
 
       final resp = await req.close();
       if (resp.statusCode == HttpStatus.ok) {
@@ -856,7 +1100,9 @@ class FirestoreRestClient {
         }
       }
     } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error looking up UID for $email: $e');
+      stderr.writeln(
+        'FirestoreRestClient: Error looking up a user ID: ${e.runtimeType}',
+      );
     }
     return null;
   }
@@ -875,9 +1121,7 @@ class FirestoreRestClient {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.set('X-Goog-User-Project', projectId);
       req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({
-        'idToken': idToken.trim(),
-      }));
+      req.write(jsonEncode({'idToken': idToken.trim()}));
 
       final resp = await req.close();
       if (resp.statusCode == HttpStatus.ok) {
@@ -888,10 +1132,13 @@ class FirestoreRestClient {
           final first = users.first as Map<String, dynamic>;
           final localId = first['localId'] as String?;
           final email = first['email'] as String?;
+          // A guest has signed in with nothing
+          final providers = first['providerUserInfo'] as List<dynamic>?;
           if (localId != null && localId.isNotEmpty) {
             return {
               'uid': localId,
               'email': ?email,
+              if (providers == null || providers.isEmpty) 'guest': 'true',
             };
           }
         }
@@ -909,7 +1156,9 @@ class FirestoreRestClient {
 
   /// Looks up a Personal Access Token from Firestore `mcp_api_keys/{tokenHash}`.
   /// Returns a map with `userId`, `userEmail`, `name` if valid and enabled, else null.
-  Future<Map<String, dynamic>?> lookupPersonalAccessToken(String rawToken) async {
+  Future<Map<String, dynamic>?> lookupPersonalAccessToken(
+    String rawToken,
+  ) async {
     final clean = rawToken.trim();
     if (clean.isEmpty) return null;
     final tokenHash = hashPat(clean);
@@ -929,8 +1178,10 @@ class FirestoreRestClient {
       if (fields == null) return null;
 
       final decoded = decodeFields(fields);
-      final isEnabled = decoded['enabled'] != false;
-      if (!isEnabled) return null;
+      if (decoded['enabled'] == false ||
+          !_keyEnd(decoded).isAfter(DateTime.now())) {
+        return null;
+      }
 
       final userId = decoded['userId'] as String?;
       final userEmail = decoded['userEmail'] as String?;
@@ -957,6 +1208,16 @@ class FirestoreRestClient {
     }
   }
 
+  /// Keys from before there was an end date work for 90 days.
+  static DateTime _keyEnd(Map<String, dynamic> key) {
+    final end = DateTime.tryParse('${key['expiresAt']}');
+    if (end != null) return end;
+    final created = DateTime.tryParse('${key['createdAt']}');
+    return created == null
+        ? DateTime.utc(2027, 3, 31)
+        : created.add(const Duration(days: 90));
+  }
+
   /// Use is recorded at most every five minutes, to save writes.
   static bool isLastUsedStale(Object lastUsedAt, DateTime now) {
     final at = DateTime.tryParse(lastUsedAt.toString());
@@ -965,13 +1226,17 @@ class FirestoreRestClient {
 
   Future<void> _touchPatLastUsed(String tokenHash, String authToken) async {
     try {
-      final uri = Uri.parse('$_baseUrl/mcp_api_keys/$tokenHash?updateMask.fieldPaths=lastUsedAt');
+      final uri = Uri.parse(
+        '$_baseUrl/mcp_api_keys/$tokenHash?updateMask.fieldPaths=lastUsedAt',
+      );
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $authToken');
       req.headers.contentType = ContentType.json;
       final payload = {
         'fields': {
-          'lastUsedAt': {'stringValue': DateTime.now().toUtc().toIso8601String()},
+          'lastUsedAt': {
+            'stringValue': DateTime.now().toUtc().toIso8601String(),
+          },
         },
       };
       req.write(jsonEncode(payload));
@@ -998,7 +1263,9 @@ class FirestoreRestClient {
       final req = await _client.patchUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.contentType = ContentType.json;
-      final prefix = rawToken.length > 15 ? '${rawToken.substring(0, 14)}...' : rawToken;
+      final prefix = rawToken.length > 15
+          ? '${rawToken.substring(0, 14)}...'
+          : rawToken;
       final payload = {
         'fields': encodeFields({
           'userId': userId,
@@ -1007,37 +1274,22 @@ class FirestoreRestClient {
           'tokenPrefix': prefix,
           'createdAt': DateTime.now().toUtc().toIso8601String(),
           'lastUsedAt': DateTime.now().toUtc().toIso8601String(),
+          'expiresAt': DateTime.now()
+              .toUtc()
+              .add(const Duration(days: 90))
+              .toIso8601String(),
           'enabled': true,
         }),
       };
       req.write(jsonEncode(payload));
       final resp = await req.close();
       if (resp.statusCode == HttpStatus.ok) return true;
-      final body = await resp.transform(utf8.decoder).join();
-      stderr.writeln('Failed to register PAT (${resp.statusCode}): $body');
+      await resp.drain<void>();
+      stderr.writeln('Failed to register PAT (${resp.statusCode})');
       return false;
     } catch (e) {
       stderr.writeln('FirestoreRestClient: Error registering PAT: $e');
       return false;
     }
   }
-
-  /// Revoke a Personal Access Token in Firestore
-  Future<bool> revokePersonalAccessToken(String rawToken) async {
-    final tokenHash = hashPat(rawToken);
-    final token = await _resolveToken();
-    if (token == null) return false;
-
-    try {
-      final uri = Uri.parse('$_baseUrl/mcp_api_keys/$tokenHash');
-      final req = await _client.deleteUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      final resp = await req.close();
-      return resp.statusCode == HttpStatus.ok;
-    } catch (e) {
-      stderr.writeln('FirestoreRestClient: Error revoking PAT: $e');
-      return false;
-    }
-  }
 }
-

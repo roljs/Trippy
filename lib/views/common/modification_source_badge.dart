@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/tide.dart';
 import 'package:intl/intl.dart';
 
 /// Clear UI badge displaying whether an entity was last modified via
@@ -42,34 +43,23 @@ class ModificationSourceBadge extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    const Color fgColor = Color(0xFF7C3AED);
-    const Color bgColor = Color(0xFFF5F3FF);
-    const Color borderColor = Color(0xFFDDD6FE);
-    const IconData iconData = Icons.smart_toy_rounded;
-
     final timeStr = lastModifiedAt != null ? _formatTime(lastModifiedAt!) : '';
     final tooltipText = lastModifiedAt != null
-        ? 'Last modified via MCP Server at $timeStr'
-        : 'Last modified via MCP Server';
+        ? 'Changed by your AI assistant at $timeStr'
+        : 'Changed by your AI assistant';
 
     return Tooltip(
       message: tooltipText,
       child: Container(
         key: const ValueKey('modification_badge_mcp'),
-        padding: EdgeInsets.symmetric(
-          horizontal: isCompact ? 4.0 : 6.0,
-          vertical: isCompact ? 2.5 : 3.5,
-        ),
+        width: isCompact ? 18 : 24,
+        height: isCompact ? 18 : 24,
         decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(isCompact ? 4 : 6),
-          border: Border.all(color: borderColor, width: 0.8),
+          color: context.tide.primaryTint,
+          borderRadius: BorderRadius.circular(TideRadius.small),
         ),
-        child: Icon(
-          iconData,
-          size: isCompact ? 12 : 14,
-          color: fgColor,
-        ),
+        child: Icon(Icons.smart_toy_rounded,
+            size: isCompact ? 12 : 14, color: context.tide.onPrimaryTint),
       ),
     );
   }

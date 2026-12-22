@@ -7,6 +7,7 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/group_party_details_section.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 void main() {
   group('Group Item Controls & Shareable Personal Details (Tasks 4.1 & 4.2)', () {
@@ -69,7 +70,7 @@ void main() {
       );
     });
 
-    testWidgets('Personal activity sheet shows visibility toggle & Upgrade to Group', (tester) async {
+    testWidgets('Personal activity sheet shows visibility toggle & sharing with the group', (tester) async {
       final act = Activity(
         id: 'act_1',
         tripId: tripA.id,
@@ -111,7 +112,7 @@ void main() {
       // Tap Upgrade -> confirm dialog -> moves activity to Group Activities
       await tester.tap(find.byKey(const ValueKey('upgrade_to_group_button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Upgrade'));
+      await tester.tap(find.text('Share'));
       await tester.pumpAndSettle();
 
       final groupActs = await repo.getGroupActivities('grp_jp');
@@ -165,7 +166,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('group_item_participation_toggle')), findsOneWidget);
       expect(find.byKey(const ValueKey('group_quick_add_linked_flight')), findsOneWidget);
-      expect(find.text('Save Changes'), findsNothing);
+      expect(find.byKey(const ValueKey('save_item')), findsNothing);
     });
 
     testWidgets('GroupPartyDetailsSection supports Private/Shared toggle and clickable peer shared chips', (tester) async {
@@ -222,23 +223,23 @@ void main() {
       expect(find.byKey(const ValueKey('peer_shared_details_dialog_trip_b')), findsOneWidget);
       expect(find.text('22C'), findsOneWidget);
       expect(find.text('MAYA99'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
       // Expand My Personal Details, enter seat, toggle Shared with Group, and save!
       await tester.tap(find.byKey(const ValueKey('add_my_personal_details_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('Private'), findsOneWidget);
+      expect(find.text('Only your party sees this'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('personal_details_seat_field')),
         '14A',
       );
-      await tester.tap(find.byKey(const ValueKey('my_personal_details_share_toggle')));
+      await tapKey(tester, 'my_personal_details_share_toggle');
       await tester.pumpAndSettle();
-      expect(find.text('Shared with Group'), findsOneWidget);
+      expect(find.text('The others see these details'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('save_my_personal_details_btn')));
+      await tapKey(tester, 'save_my_personal_details_btn');
       await tester.pumpAndSettle();
 
       final saved = await repo.getAccessibleGroupPartyDetails(

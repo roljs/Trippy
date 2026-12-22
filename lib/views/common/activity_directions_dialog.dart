@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
@@ -19,11 +18,7 @@ class ActivityDirectionsDialog extends ConsumerStatefulWidget {
     this.configuredHomeAddress,
   });
 
-  /// Entrypoint:
-  /// Iteration #31 Requirement 3:
-  /// Directions on transport activities should not go directly to Google Maps,
-  /// but show the "Get Directions" intermediate screen with From and To
-  /// pre-selected based on the transport activity.
+  /// Asks for both ends, with what is known already filled in.
   static Future<void> openDirectionsForActivity({
     required BuildContext context,
     required Activity activity,
@@ -49,6 +44,9 @@ class _ActivityDirectionsDialogState
     extends ConsumerState<ActivityDirectionsDialog> {
   late final TextEditingController _fromController;
   late final TextEditingController _toController;
+
+  /// Tried to open directions without both ends
+  bool _incomplete = false;
 
   @override
   void initState() {
@@ -131,13 +129,7 @@ class _ActivityDirectionsDialogState
     final to = _toController.text.trim();
 
     if (from.isEmpty || to.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Please provide both From and To locations for directions.'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      setState(() => _incomplete = true);
       return;
     }
 
@@ -192,145 +184,66 @@ class _ActivityDirectionsDialogState
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-
-    return Dialog(
-      key: const ValueKey('activity_directions_dialog'),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 40,
-        vertical: 24,
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: isMobile ? double.infinity : 480,
+  Widget _field(String label, String end, TextEditingController controller,
+          {required bool isFrom}) =>
+      TextFormField(
+        key: ValueKey('directions_${end}_field'),
+        controller: controller,
+        minLines: 1,
+        maxLines: 2,
+        onChanged: (_) {
+          if (_incomplete) setState(() {});
+        },
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: 'Place or address',
+          errorText: _incomplete && controller.text.trim().isEmpty
+              ? 'Add a place'
+              : null,
+          suffixIcon: IconButton(
+            key: ValueKey('directions_${end}_location_picker_button'),
+            tooltip: 'Choose from your plans',
+            icon: const Icon(Icons.place_outlined, size: 22),
+            onPressed: () => _pickLocation(isFrom: isFrom),
+          ),
         ),
-        child: Padding(
-          padding: EdgeInsets.all(isMobile ? 16 : 20),
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        key: const ValueKey('activity_directions_dialog'),
+        title: const Text('Directions'),
+        scrollable: true,
+        content: SizedBox(
+          width: 360,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.directions_rounded,
-                        color: AppColors.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Get Directions',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'For ${widget.currentActivity.title}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              // From field (Iteration #33 Req 3: icons inside textbox removed)
-              TextFormField(
-                key: const ValueKey('directions_from_field'),
-                controller: _fromController,
-                decoration: InputDecoration(
-                  labelText: 'From (Origin)',
-                  hintText: 'Enter location or address',
-                  suffixIcon: IconButton(
-                    key: const ValueKey(
-                        'directions_from_location_picker_button'),
-                    tooltip:
-                        'Select location from Stays, Activities, Airports, or Home',
-                    icon: const Icon(Icons.more_horiz_rounded,
-                        size: 20, color: AppColors.primary),
-                    onPressed: () => _pickLocation(isFrom: true),
-                  ),
-                ),
-              ),
-
-              // Swap Button
-              const SizedBox(height: 4),
+              _field('From', 'from', _fromController, isFrom: true),
               Center(
-                child: IconButton(
+                child: TextButton.icon(
                   key: const ValueKey('reverse_directions_button'),
-                  tooltip: 'Swap From and To locations',
-                  icon: const Icon(Icons.swap_vert_rounded,
-                      color: AppColors.primary, size: 22),
                   onPressed: _swapLocations,
+                  icon: const Icon(Icons.swap_vert_rounded, size: 20),
+                  label: const Text('Swap'),
                 ),
               ),
-              const SizedBox(height: 4),
-
-              // To field (Iteration #33 Req 3: prefix icon removed, old popup menu removed, only "..." picker)
-              TextFormField(
-                key: const ValueKey('directions_to_field'),
-                controller: _toController,
-                decoration: InputDecoration(
-                  labelText: 'To (Destination)',
-                  hintText: 'Enter location or address',
-                  suffixIcon: IconButton(
-                    key: const ValueKey(
-                        'directions_to_location_picker_button'),
-                    tooltip:
-                        'Select location from Stays, Activities, Airports, or Home',
-                    icon: const Icon(Icons.more_horiz_rounded,
-                        size: 20, color: AppColors.primary),
-                    onPressed: () => _pickLocation(isFrom: false),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Action buttons (Iteration #33 Req 3: "Directions" instead of "Show Directions")
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    key: const ValueKey('show_directions_button'),
-                    onPressed: _showDirections,
-                    icon: const Icon(Icons.directions_rounded, size: 18),
-                    label: const Text('Directions'),
-                  ),
-                ],
-              ),
+              _field('To', 'to', _toController, isFrom: false),
             ],
           ),
         ),
-      ),
-    );
-  }
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('show_directions_button'),
+            onPressed: _showDirections,
+            icon: const Icon(Icons.map_outlined, size: 20),
+            label: const Text('Open in Maps'),
+          ),
+        ],
+      );
 }

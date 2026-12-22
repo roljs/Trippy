@@ -5,13 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/offline/attachment_cache_service.dart';
-import '../../views/common/attachment_preview_dialog.dart';
+import '../../views/common/document_viewer.dart';
 import 'attachment_picker/attachment_picker.dart';
 
 /// Why a file was not uploaded, in words for the user.
 class AttachmentUploadException implements Exception {
   final String message;
-  const AttachmentUploadException(this.message);
+  final String? fileName;
+  const AttachmentUploadException(this.message, [this.fileName]);
 
   factory AttachmentUploadException.from(Object error) {
     final code = error is FirebaseException ? error.code : '';
@@ -20,7 +21,8 @@ class AttachmentUploadException implements Exception {
         'You are not allowed to add this file to this trip.',
       'unauthenticated' => 'Sign in to add files.',
       'quota-exceeded' => 'The file storage is full.',
-      _ => 'The file could not be uploaded. Check your connection.',
+      _ => 'The file could not be uploaded. Check your connection and try '
+            'again.',
     });
   }
 
@@ -31,24 +33,33 @@ class AttachmentUploadException implements Exception {
 /// Helper to pick files, paste images from the clipboard, and upload them
 /// to Firebase Storage.
 class AttachmentUploadHelper {
-  /// Stands in for choosing and uploading a file in tests.
-  @visibleForTesting
+  /// Stands in for choosing and uploading a file, in tests and with the sample
+  /// trip of the tour.
   static Future<String?> Function()? uploadOverride;
+
+  /// Takes the place of the upload itself in tests.
+  @visibleForTesting
+  static Future<String> Function(Uint8List bytes)? storeOverride;
 
   /// Picks a file from the device and uploads it to Firebase Storage.
   /// Returns the download URL, or null if cancelled.
   /// Throws [AttachmentUploadException] if it was not uploaded.
   static Future<String?> pickAndUploadFile({
     String? tripId,
+    bool photo = false,
   }) async {
     if (uploadOverride case final override?) return override();
-    final picked = await pickAttachmentFilePlatform();
+    final picked = await pickAttachmentFilePlatform(photo: photo);
     if (picked == null) return null;
-    return uploadBytes(
-      bytes: picked.bytes,
-      fileName: picked.name,
-      tripId: tripId,
-    );
+    try {
+      return await uploadBytes(
+        bytes: picked.bytes,
+        fileName: picked.name,
+        tripId: tripId,
+      );
+    } on AttachmentUploadException catch (e) {
+      throw AttachmentUploadException(e.message, picked.name);
+    }
   }
 
   /// Reads image bytes from system clipboard and uploads them to Firebase Storage.
@@ -57,6 +68,7 @@ class AttachmentUploadHelper {
   static Future<String?> pasteAndUploadImage({
     String? tripId,
   }) async {
+    if (uploadOverride case final override?) return override();
     Uint8List? imageBytes;
     try {
       imageBytes = await Pasteboard.image;
@@ -79,12 +91,15 @@ class AttachmentUploadHelper {
     required String fileName,
     String? tripId,
   }) async {
+    if (storeOverride case final store?) return store(bytes);
+    if (await uploadOverride?.call() case final url?) return url;
     // Storage rules refuse both.
     if (bytes.isEmpty) {
-      throw const AttachmentUploadException('This file is empty.');
+      throw const AttachmentUploadException('This file is empty. Choose another one.');
     }
     if (bytes.length >= 25 * 1024 * 1024) {
-      throw const AttachmentUploadException('Files must be under 25 MB.');
+      throw const AttachmentUploadException(
+          'Files must be under 25 MB. Make it smaller, or add a link to it.');
     }
     try {
       final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -237,10 +252,7 @@ class AttachmentUploadHelper {
 
     // 1. If context is provided, open the rich interactive preview dialog with zoom & offline support
     if (context != null && context.mounted) {
-      await AttachmentPreviewDialog.show(
-        context,
-        rawAttachment: raw,
-      );
+      await DocumentViewerScreen.open(context, [ViewedDocument(raw)]);
       return true;
     }
 

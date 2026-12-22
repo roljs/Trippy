@@ -1,0 +1,92 @@
+/* Trippy design tokens (direction: Tide). The only place with color, type,
+   spacing, radius and motion values. Names match the names used in code:
+   --surface-raised becomes surfaceRaised. */
+
+/* type: size/line height. An element with .scaled can set --text-scale. */
+.light,.dark,.scaled{
+  --font:Figtree,Roboto,system-ui,sans-serif;
+  --display:700 calc(28px*var(--text-scale,1))/1.15 var(--font);
+  --title:700 calc(22px*var(--text-scale,1))/1.25 var(--font);
+  --heading:700 calc(18px*var(--text-scale,1))/1.3 var(--font);
+  --subhead:600 calc(16px*var(--text-scale,1))/1.35 var(--font);
+  --body:400 calc(15px*var(--text-scale,1))/1.45 var(--font);
+  --body-strong:600 calc(15px*var(--text-scale,1))/1.45 var(--font);
+  --reading:400 calc(17px*var(--text-scale,1))/1.6 var(--font); /* long notes */
+  --label:600 calc(13px*var(--text-scale,1))/1.35 var(--font);
+  --caption:500 calc(12px*var(--text-scale,1))/1.35 var(--font);
+  --caption-capped:500 calc(12px*min(var(--text-scale,1),1.3))/1.35 var(--font); /* hour labels, bottom bar */
+}
+
+.light,.dark{
+  /* spacing */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;
+  --touch:48px;
+
+  /* corner radius */
+  --radius-small:8px;--radius-control:12px;--radius-card:16px;--radius-sheet:24px;--radius-full:999px;
+
+  /* motion */
+  --quick:120ms;--calm:220ms;--ease:cubic-bezier(.2,0,0,1);
+}
+
+.light{
+  color-scheme:light;
+  --background:#f3f6f5;--surface:#ffffff;--surface-raised:#ffffff;
+  --ink:#0d2d38;--ink-muted:#4b636b;
+  --line:#d6e0df;--line-strong:#738a91;
+  --primary:#1b6074;--primary-pressed:#134a5a;--on-primary:#ffffff;--primary-tint:#d8e8ea;--on-primary-tint:#0d2d38;
+  --header:#0d2d38;--on-header:#ffffff;--on-header-muted:#a9c6cc;--header-well:#27434d;--header-selected:#ffffff;--on-header-selected:#0d2d38;
+  --danger:#8f4640;--danger-pressed:#743631;--on-danger:#ffffff;--danger-tint:#f4e6e3;--on-danger-tint:#743631;
+  --success-tint:#dcefe2;--on-success-tint:#1c5c36;
+  --warning-tint:#fbedcb;--on-warning-tint:#6b4300;
+  --now:#b0531f;--on-now:#ffffff;
+  --message:#0d2d38;--on-message:#ffffff;--message-action:#9ad3dc;
+  --scrim:#0d2d3880;--shadow:0 1px 2px #0d2d3814;--shadow-raised:0 6px 20px #0d2d3833;
+
+  --flight:#d9e6f1;--on-flight:#23435c;
+  --stay:#e7e1f0;--on-stay:#473858;
+  --transport:#d5e9e6;--on-transport:#0f4945;
+  --dining:#efe1d6;--on-dining:#56381d;
+  --attraction:#dfe7d9;--on-attraction:#344625;
+  --entertainment:#f1dfe1;--on-entertainment:#5a3239;
+  --other:#e0e5e7;--on-other:#374246;
+
+  --city1:#6a496c;--city1-tint:#eee4ee;--city2:#396e58;--city2-tint:#deece5;
+  --city3:#9b5947;--city3-tint:#f7e3dd;--city4:#1c596c;--city4-tint:#dcebf0;
+  --city5:#886b3b;--city5-tint:#efe7da;--city6:#536089;--city6-tint:#e3e8f4;
+  --city7:#6e3944;--city7-tint:#f4e3e5;--city8:#596134;--city8-tint:#e6eadd;--on-city:#ffffff;
+
+  --scene-sky:#a9d3d6;--scene-sun:#fff1c9;--scene-far:#7fb4ba;--scene-mid:#4d8d98;--scene-near:#1b6074;--scene-ground:#0d2d38;
+  --scene-wall:#fdf4e6;--scene-roof:#d9653b;--scene-window:#1b6074;--scene-warm:#efb366;
+}
+
+.dark{
+  color-scheme:dark;
+  --background:#0a1b21;--surface:#132b33;--surface-raised:#1a3740;
+  --ink:#e6f0ef;--ink-muted:#a0b8bc;
+  --line:#27454e;--line-strong:#6f8d95;
+  --primary:#7cc3ce;--primary-pressed:#a5dae2;--on-primary:#06222a;--primary-tint:#1d414b;--on-primary-tint:#e6f0ef;
+  --header:#0f2f3a;--on-header:#ffffff;--on-header-muted:#a9c6cc;--header-well:#23444f;--header-selected:#7cc3ce;--on-header-selected:#06222a;
+  --danger:#dfaaa2;--danger-pressed:#ecc6c0;--on-danger:#3a1714;--danger-tint:#3b2725;--on-danger-tint:#ecc6c0;
+  --success-tint:#173d28;--on-success-tint:#a8e0bd;
+  --warning-tint:#433109;--on-warning-tint:#f7d588;
+  --now:#f0a677;--on-now:#361604;
+  --message:#e6f0ef;--on-message:#0d2d38;--message-action:#1b6074;
+  --scrim:#00000099;--shadow:none;--shadow-raised:0 6px 20px #00000080;
+
+  --flight:#2c4356;--on-flight:#d1e8fc;
+  --stay:#463a53;--on-stay:#eadff8;
+  --transport:#224845;--on-transport:#cbede9;
+  --dining:#513b28;--on-dining:#f7e0cd;
+  --attraction:#38452d;--on-attraction:#dcead2;
+  --entertainment:#55363b;--on-entertainment:#fbdbdf;
+  --other:#3a4245;--on-other:#dee6ea;
+
+  --city1:#6c4d6e;--city1-tint:#403140;--city2:#3c6d58;--city2-tint:#253c32;
+  --city3:#945746;--city3-tint:#4b2e26;--city4:#275e6f;--city4-tint:#223b43;
+  --city5:#82663a;--city5-tint:#413420;--city6:#536086;--city6-tint:#303649;
+  --city7:#73414a;--city7-tint:#482f33;--city8:#5a6338;--city8-tint:#353925;--on-city:#ffffff;
+
+  --scene-sky:#16404c;--scene-sun:#f4e3b2;--scene-far:#215564;--scene-mid:#1a4653;--scene-near:#123541;--scene-ground:#07161b;
+  --scene-wall:#c9b8a0;--scene-roof:#a84a2a;--scene-window:#ffd98a;--scene-warm:#8a6334;
+}

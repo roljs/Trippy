@@ -53,6 +53,7 @@ if [[ "$skip_build" == false ]]; then
   flutter build appbundle --release
 fi
 
-args=(publishReleaseBundle --artifact-dir "$root/build/app/outputs/bundle/release" --track "$track")
+# --rerun: otherwise Gradle skips the upload after an interrupted run
+args=(publishReleaseBundle --rerun --artifact-dir "$root/build/app/outputs/bundle/release" --track "$track")
 [[ "$dry_run" == true ]] && args+=(-PplayCommit=false)
 (cd android && ./gradlew "${args[@]}")

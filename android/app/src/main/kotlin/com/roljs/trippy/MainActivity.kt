@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
+import com.android.installreferrer.api.InstallReferrerClient
+import com.android.installreferrer.api.InstallReferrerStateListener
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,7 +33,91 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "trippy/assistant_apps",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installed" -> result.success(
+                    call.arguments<List<String>>().orEmpty().filter {
+                        packageManager.getLaunchIntentForPackage(it) != null
+                    },
+                )
+                "open" -> {
+                    val app = call.arguments<String>()
+                        ?.let(packageManager::getLaunchIntentForPackage)
+                    if (app != null) startActivity(app)
+                    result.success(app != null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "trippy/share",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "text") return@setMethodCallHandler result.notImplemented()
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, call.argument<String>("text"))
+                call.argument<String>("subject")?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+            }
+            startActivity(Intent.createChooser(send, null))
+            result.success(true)
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "trippy/install",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "invite") inviteFromInstall(result) else result.notImplemented()
+        }
     }
+
+    /**
+     * The invite code that Google Play passed along when Trippy was installed
+     * from an invite link, given only once.
+     */
+    private fun inviteFromInstall(result: MethodChannel.Result) {
+        val prefs = getSharedPreferences("trippy_install", MODE_PRIVATE)
+        if (prefs.getBoolean("referrerRead", false)) return result.success(null)
+        val client = InstallReferrerClient.newBuilder(this).build()
+        var answered = false
+        fun answer(code: String?, read: Boolean) {
+            if (answered) return
+            answered = true
+            if (read) prefs.edit().putBoolean("referrerRead", true).apply()
+            runOnUiThread { result.success(code) }
+            try { client.endConnection() } catch (_: Exception) {}
+        }
+        try {
+            client.startConnection(object : InstallReferrerStateListener {
+                override fun onInstallReferrerSetupFinished(response: Int) {
+                    when (response) {
+                        InstallReferrerClient.InstallReferrerResponse.OK -> answer(
+                            inviteIn(try { client.installReferrer.installReferrer } catch (_: Exception) { null }),
+                            true,
+                        )
+                        InstallReferrerClient.InstallReferrerResponse.FEATURE_NOT_SUPPORTED -> answer(null, true)
+                        // Asked again on the next start
+                        else -> answer(null, false)
+                    }
+                }
+
+                override fun onInstallReferrerServiceDisconnected() = answer(null, false)
+            })
+        } catch (_: Exception) {
+            answer(null, false)
+        }
+    }
+
+    private fun inviteIn(referrer: String?): String? = referrer
+        ?.split('&')
+        ?.map { Uri.decode(it) }
+        ?.firstOrNull { it.startsWith("invite=") }
+        ?.removePrefix("invite=")
+        ?.trim()
+        ?.uppercase()
+        ?.takeIf { Regex("^[A-Z0-9-]{4,40}$").matches(it) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

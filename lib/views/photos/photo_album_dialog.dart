@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
-import '../../core/theme/app_colors.dart';
 import '../../models/models.dart';
 import '../../services/photos/photo_provider_adapter.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/photo_hub_providers.dart';
 import '../../state/trip_providers.dart';
+import '../ui/ui.dart';
 import 'photo_hub_screen.dart';
 
 /// Links an external album to the active trip, or edits one.
@@ -16,10 +16,7 @@ class PhotoAlbumDialog extends ConsumerStatefulWidget {
   const PhotoAlbumDialog({super.key, this.album});
 
   static Future<void> show(BuildContext context, {PhotoAlbum? album}) =>
-      showDialog<void>(
-        context: context,
-        builder: (_) => PhotoAlbumDialog(album: album),
-      );
+      showEditor<void>(context, (_) => PhotoAlbumDialog(album: album));
 
   @override
   ConsumerState<PhotoAlbumDialog> createState() => _PhotoAlbumDialogState();
@@ -31,8 +28,6 @@ class _PhotoAlbumDialogState extends ConsumerState<PhotoAlbumDialog> {
   late final _url = TextEditingController(text: widget.album?.webUrl);
   late PhotoProviderType? _provider = widget.album?.provider;
 
-  /// Set once the user picks a service, so a pasted link no longer changes it.
-  late bool _pickedProvider = widget.album != null;
   late bool _shared = widget.album?.isSharedWithGroup ?? true;
 
   /// The album picked from the connected account.
@@ -61,7 +56,7 @@ class _PhotoAlbumDialogState extends ConsumerState<PhotoAlbumDialog> {
 
   void _onUrlChanged(String _) {
     final guess = PhotoProviderType.fromUrl(_cleanUrl);
-    if (!_pickedProvider && guess != null && guess != _provider) {
+    if (guess != null && guess != _provider) {
       setState(() => _provider = guess);
     }
   }
@@ -119,206 +114,154 @@ class _PhotoAlbumDialogState extends ConsumerState<PhotoAlbumDialog> {
           .savePhotoAlbum(album, previous: old);
       if (mounted) Navigator.pop(context);
     } catch (e) {
+      debugPrint('Could not save an album: $e');
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'Could not save the album: $e';
+        _error = 'The album couldn\'t be saved. Check your connection and try '
+            'again.';
       });
     }
   }
 
+  bool get _hasChanges =>
+      !_saving &&
+      (_title.text.trim() != (widget.album?.title ?? '') ||
+          _url.text.trim() != (widget.album?.webUrl ?? '') ||
+          (widget.album != null &&
+              _shared != widget.album!.isSharedWithGroup));
+
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-    final inGroup = ref.watch(activeGroupProvider).value != null;
+    final group = ref.watch(activeGroupProvider).value;
     final adapters = ref.watch(photoAdaptersProvider);
     final provider = _provider;
+    final adapter = provider == null ? null : adapters[provider]!;
+    final services = [
+      for (final type in PhotoProviderType.values)
+        if (adapters[type]!.supportsDirectUpload) type,
+    ];
 
-    return Dialog(
-      key: const ValueKey('photo_album_dialog'),
-      insetPadding:
-          EdgeInsets.symmetric(horizontal: isMobile ? 12 : 40, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: isMobile ? double.infinity : 500),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.album == null ? 'Link an album' : 'Edit album',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: isMobile ? 0 : 6,
-                  children: [
-                    for (final type in PhotoProviderType.values)
-                      ChoiceChip(
-                        key: ValueKey('photo_provider_${type.id}'),
-                        avatar: Icon(photoProviderIcon(type), size: 16),
-                        showCheckmark: false,
-                        label: Text(type.label),
-                        selected: provider == type,
-                        onSelected: (_) => setState(() {
-                          _provider = type;
-                          _pickedProvider = true;
-                        }),
-                      ),
-                  ],
-                ),
-                if (provider != null) ...[
-                  const SizedBox(height: 10),
-                  _CapabilityNote(
-                    key: ValueKey('photo_capability_${provider.id}'),
-                    adapter: adapters[provider]!,
-                  ),
-                  if (adapters[provider]!.supportsDirectUpload)
-                    _AccountAlbums(
-                      key: ValueKey('account_albums_${provider.id}'),
-                      adapter: adapters[provider]!,
-                      selectedId: _external?.id,
-                      newAlbumTitle: () {
-                        final typed = _title.text.trim();
-                        return typed.isNotEmpty
-                            ? typed
-                            : ref.read(activeTripProvider)?.title ?? 'Trip';
-                      },
-                      onSelected: _useExternal,
-                    ),
-                ],
-                const SizedBox(height: 14),
-                TextFormField(
-                  key: const ValueKey('photo_album_url'),
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  onChanged: _onUrlChanged,
-                  decoration: const InputDecoration(
-                    labelText: 'Album link',
-                    hintText: 'https://photos.app.goo.gl/...',
-                    helperText:
-                        'Share the album in its own app, then paste the link. '
-                        'Anyone you share this album with can open it.',
-                    helperMaxLines: 3,
-                  ),
-                  validator: (_) => PhotoAlbum.isValidUrl(_cleanUrl)
-                      ? null
-                      : 'Paste the full link, starting with https://',
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('photo_album_title'),
-                  controller: _title,
-                  maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    hintText: 'Our Lisbon photos',
-                    counterText: '',
-                  ),
-                  validator: (value) => (value ?? '').trim().isEmpty
-                      ? 'Give the album a name'
-                      : null,
-                ),
-                if (inGroup)
-                  SwitchListTile(
-                    key: const ValueKey('photo_album_share'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Share with the group',
-                        style: TextStyle(fontSize: 14)),
-                    subtitle: Text(
-                      _shared
-                          ? 'Every party sees this album.'
-                          : 'Only people on your own trip see it.',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    value: _shared,
-                    onChanged: (value) => setState(() => _shared = value),
-                  ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(color: Colors.red.shade700, fontSize: 13),
-                    ),
-                  ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    key: const ValueKey('save_photo_album'),
-                    onPressed: _saving ? null : _save,
-                    child: Text(widget.album == null ? 'Link album' : 'Save'),
-                  ),
-                ),
-              ],
-            ),
-          ),
+    return Form(
+      key: _formKey,
+      child: SheetFrame(
+        key: const ValueKey('photo_album_dialog'),
+        title: widget.album == null ? 'Link an album' : 'Edit album',
+        hasChanges: () => _hasChanges,
+        footer: BusyButton(
+          key: const ValueKey('save_photo_album'),
+          label: widget.album == null ? 'Link album' : 'Save',
+          busyLabel: 'Saving',
+          busy: _saving,
+          onPressed: _save,
         ),
+        children: [
+          TextFormField(
+            key: const ValueKey('photo_album_url'),
+            controller: _url,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            onChanged: _onUrlChanged,
+            decoration: const InputDecoration(
+              labelText: 'Album link',
+              hintText: 'https://photos.app.goo.gl/...',
+              suffixIcon: Icon(Icons.link_rounded, size: 20),
+              helperText:
+                  'Share the album in its own app, then paste the link here.',
+              helperMaxLines: 3,
+            ),
+            validator: (_) => PhotoAlbum.isValidUrl(_cleanUrl)
+                ? null
+                : 'Paste the full link, starting with https://',
+          ),
+          if (adapter != null)
+            NoteBanner(
+              key: ValueKey('photo_capability_${provider!.id}'),
+              icon: photoProviderIcon(provider),
+              title: provider.label,
+              text: _capability(adapter),
+            ),
+          TextFormField(
+            key: const ValueKey('photo_album_title'),
+            controller: _title,
+            maxLength: 200,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              hintText: 'Our Lisbon photos',
+              counterText: '',
+            ),
+            validator: (value) => (value ?? '').trim().isEmpty
+                ? 'Give the album a name'
+                : null,
+          ),
+          if (group != null)
+            RowBlock(children: [
+              SwitchEntry(
+                key: const ValueKey('photo_album_share'),
+                title: 'Share with the group',
+                subtitle: _shared
+                    ? 'Everyone in ${group.title} can open it'
+                    : 'Only people on your own trip see it',
+                value: _shared,
+                onChanged: (value) => setState(() => _shared = value),
+              ),
+            ]),
+          if (_error != null)
+            NoteBanner(
+                icon: Icons.warning_amber_rounded,
+                tone: NoteTone.bad,
+                title: 'Not saved',
+                text: _error),
+          if (services.isNotEmpty) ...[
+            const GroupTitle('Or connect, to see photos here'),
+            RowBlock(children: [
+              for (final type in services) ...[
+                RowEntry(
+                  key: ValueKey('photo_provider_${type.id}'),
+                  icon: photoProviderIcon(type),
+                  title: type.label,
+                  selected: provider == type,
+                  onTap: () => setState(() => _provider = type),
+                ),
+                if (provider == type)
+                  _AccountAlbums(
+                    key: ValueKey('account_albums_${type.id}'),
+                    adapter: adapters[type]!,
+                    selectedId: _external?.id,
+                    newAlbumTitle: () {
+                      final typed = _title.text.trim();
+                      return typed.isNotEmpty
+                          ? typed
+                          : ref.read(activeTripProvider)?.title ?? 'Trip';
+                    },
+                    onSelected: _useExternal,
+                  ),
+              ],
+            ]),
+          ],
+        ],
       ),
     );
   }
 }
 
 /// Says honestly what Trippy can do with albums of this service.
-class _CapabilityNote extends StatelessWidget {
-  final PhotoProviderAdapter adapter;
-
-  const _CapabilityNote({super.key, required this.adapter});
-
-  @override
-  Widget build(BuildContext context) {
-    final label = adapter.provider.label;
-    final connected = adapter.supportsDirectUpload;
-    final text = connected
-        ? 'Connect your account to upload from Trippy and see the photos by '
-            'trip day.'
-        : adapter.provider == PhotoProviderType.other
-            ? 'Opens with one tap. Trippy cannot show or add photos here.'
-            : adapter.provider.hasApi
-                ? 'Opens in $label with one tap. Uploading and showing photos '
-                    'inside Trippy are not available yet.'
-                : '$label does not let other apps add or show photos of shared '
-                    'albums, so this one opens in $label with one tap.';
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          connected ? Icons.cloud_upload_outlined : Icons.info_outline_rounded,
-          size: 16,
-          color: AppColors.textSecondary,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style:
-                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-        ),
-      ],
-    );
+String _capability(PhotoProviderAdapter adapter) {
+  final label = adapter.provider.label;
+  if (adapter.supportsDirectUpload) {
+    return 'Connect your account to add photos from Trippy and see them by '
+        'day.';
   }
+  if (adapter.provider == PhotoProviderType.other) {
+    return 'The album opens with one tap. Its photos can\'t be shown inside '
+        'Trippy.';
+  }
+  return adapter.provider.hasApi
+      ? 'The album opens in $label with one tap. Adding and showing photos '
+          'inside Trippy isn\'t available yet.'
+      : 'The album opens with one tap. $label does not let other apps add or '
+          'show photos of shared albums.';
 }
 
 /// Lets the user pick, or create, an album in their connected account.
@@ -379,63 +322,52 @@ class _AccountAlbumsState extends ConsumerState<_AccountAlbums> {
     final connected =
         ref.watch(photoConnectionProvider(service)).value ?? false;
     final albums = _albums;
+    final chosen =
+        albums?.where((a) => a.id == widget.selectedId).firstOrNull;
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: TideSpace.s2,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              if (!connected)
-                OutlinedButton(
-                  onPressed: _busy ? null : _connect,
-                  child: Text('Connect ${service.label}'),
-                )
-              else ...[
-                if (albums == null)
-                  OutlinedButton(
-                    onPressed: _busy ? null : _load,
-                    child: const Text('Choose from my albums'),
-                  ),
-                if (widget.adapter.canCreateAlbums)
-                  OutlinedButton(
-                    onPressed: _busy ? null : _create,
-                    child: const Text('Create a new album'),
-                  ),
-              ],
-            ],
-          ),
+          if (!connected)
+            OutlinedButton(
+              onPressed: _busy ? null : _connect,
+              child: Text('Connect ${service.label}'),
+            )
+          else ...[
+            if (albums == null)
+              OutlinedButton(
+                onPressed: _busy ? null : _load,
+                child: const Text('Choose from my albums'),
+              ),
+            if (widget.adapter.canCreateAlbums)
+              TextButton(
+                onPressed: _busy ? null : _create,
+                child: const Text('Create a new album'),
+              ),
+          ],
           if (_busy) const LinearProgressIndicator(),
           if (albums != null && albums.isEmpty && !_busy)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('No albums found.', style: TextStyle(fontSize: 12)),
-            ),
+            Text('No albums found.',
+                style: TideText.detail.copyWith(color: context.tide.inkMuted)),
           if (albums != null && albums.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: const ValueKey('account_album_picker'),
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Your albums'),
-              initialValue: albums.any((a) => a.id == widget.selectedId)
-                  ? widget.selectedId
-                  : null,
-              items: [
-                for (final album in albums)
-                  DropdownMenuItem(
-                    value: album.id,
-                    child: Text(album.title, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (id) =>
-                  widget.onSelected(albums.firstWhere((a) => a.id == id)),
+            Builder(
+              builder: (context) => ChoiceField(
+                key: const ValueKey('account_album_picker'),
+                label: 'Your albums',
+                value: chosen?.title,
+                onTap: () => showActions(context, [
+                  for (final album in albums)
+                    MenuAction(Icons.photo_library_outlined, album.title,
+                        () => widget.onSelected(album),
+                        checked: album.id == widget.selectedId),
+                ]),
+              ),
             ),
           if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 12),
-            ),
+            Text(_error!,
+                style: TideText.detail.copyWith(color: context.tide.danger)),
         ],
       ),
     );

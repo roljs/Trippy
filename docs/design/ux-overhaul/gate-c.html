@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy screens</title>
+<meta name="claude:search" content="All phone and desktop screens for the redesign of Trippy, a travel itinerary app: day timeline, itinerary, flights, stays, activities, editors, trips, groups, travel wallet, photos, sign-in, setup and settings, in light and dark.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip}
+html{scroll-padding-top:72px}
+.pg{background:var(--background);color:var(--ink);font:var(--body);font-size:16px}
+.pg>header{background:var(--header);color:var(--on-header);padding:clamp(28px,4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font:var(--display);font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.pg>header p{max-width:64ch;margin:14px 0 0}
+.jump{display:flex;gap:8px;overflow-x:auto;background:var(--header);position:sticky;top:0;z-index:9;padding:8px max(16px,calc((100vw - 1240px)/2),4vw);scrollbar-width:none}
+.jump a,.jump button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-full);background:var(--header-well);color:var(--on-header);font:var(--body-strong);text-decoration:none;cursor:pointer}
+.jump button{background:var(--header-selected);color:var(--on-header-selected)}
+.jump :focus-visible{outline:3px solid var(--on-header);outline-offset:-3px}
+section{padding:clamp(28px,3.6vw,48px) max(16px,calc((100vw - 1240px)/2),4vw) 0}
+section:last-of-type{padding-bottom:56px}
+section>h2{font:var(--title);font-size:28px;letter-spacing:-.01em;margin:0}
+section>p{max-width:70ch;margin:6px 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:36px 28px;align-items:flex-start}
+figure{margin:0;width:min(100%,360px)}figure.w{width:100%}
+figcaption{font:var(--subhead);margin-bottom:10px}figcaption span{display:block;font:var(--label);font-weight:400;color:var(--ink-muted);min-height:18px}
+</style>
+</head>
+<body class="pg light">
+<header><h1>Every screen</h1><p>All of Trippy in the approved style: Tide, Mineral colors, the folding picture and four destinations. All trips, names and codes are invented.</p></header>
+<nav class="jump" aria-label="Sections"><button type="button" id="theme">Dark</button><button type="button" id="large" aria-pressed="false">Large text</button></nav>
+<main></main>
+<script src="parts.js"></script>
+<script src="screens.js"></script>
+<script src="screens-plans.js"></script>
+<script src="screens-trips.js"></script>
+<script src="screens-more.js"></script>
+<script src="screens-start.js"></script>
+<script src="screens-wide.js"></script>
+<script>
+const AREAS={'First start':'Two short ways to learn Trippy, both optional. The assistant comes first, because that is where Trippy is most useful.','Your AI assistant':'Connect it, let it plan a test trip, ask for a change. Three steps, nothing secret to copy.',Navigation:'Switching trips, adding, and the menus behind the header.',Day:'Your plan for one day.',Itinerary:'The whole trip in four views, each named and one tap away.',Plans:'Flights, stays and activities, together in one place.',Editors:'All editors share one frame. Notes and Docs & Links were approved earlier and stay as they are.',Trips:'Your trips, group trips and inviting people.','Wallet and photos':'Documents when you need them, and albums for afterward.',Welcome:'Signing in and joining.',Settings:'Everyday settings first, technical ones last.',Shared:'What every screen does while loading, offline or when something fails.','Wide windows':'A rail replaces the bottom bar from 600 wide. Everything else keeps its shape and gets a second column where it helps.'};
+const main=document.querySelector('main'),nav=document.querySelector('.jump');
+for(const [a,p] of Object.entries(AREAS)){const list=Object.values(SCR).filter(s=>s.area===a);if(!list.length)continue;const id=a.toLowerCase().replace(/\W+/g,'-');
+nav.insertAdjacentHTML('beforeend',`<a href="#${id}">${a}</a>`);
+main.insertAdjacentHTML('beforeend',`<section id="${id}"><h2>${a}</h2><p>${p}</p><div class="row">${list.map(s=>`<figure class="${s.wide?'w':''}" id="s-${s.id}"><figcaption>${s.t}<span>${s.s}</span></figcaption>${s.wide?`<div class="wscroll" tabindex="0" role="region" aria-label="${s.t}">${s.html}</div>`:s.html}</figure>`).join('')}</div></section>`)}
+const setTheme=d=>{[document.body,...document.querySelectorAll('.ph,.desk')].forEach(p=>{p.classList.toggle('dark',d);p.classList.toggle('light',!d)});document.getElementById('theme').textContent=d?'Light':'Dark'};
+document.getElementById('theme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
+setTheme(false);
+document.getElementById('large').onclick=e=>{const on=e.target.getAttribute('aria-pressed')!=='true';e.target.setAttribute('aria-pressed',on);e.target.textContent=on?'Normal text':'Large text';document.querySelectorAll('.ph').forEach(p=>{p.classList.toggle('scaled',on);p.style.setProperty('--text-scale',on?2:1)});settle()};
+const settle=()=>settleScreens(document);
+settle();document.fonts.ready.then(settle);
+</script>
+</body>
+</html>

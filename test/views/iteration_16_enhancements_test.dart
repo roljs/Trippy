@@ -10,6 +10,8 @@ import 'package:trippy/views/common/app_nav_scaffold.dart';
 import 'package:trippy/views/flights/flights_view.dart';
 import 'package:trippy/views/logistics/widgets/calendar_itinerary_view.dart';
 import 'package:trippy/views/logistics/widgets/compact_itinerary_view.dart';
+import '../helpers/day.dart';
+import 'package:trippy/views/ui/ui.dart';
 
 class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? _initialId;
@@ -42,9 +44,9 @@ void main() {
       await mockRepo.createTrip(testTrip);
     });
 
-    testWidgets('Req 1 & 7: "Day" navigation label and mobile trip code hiding in AppNavScaffold',
+    testWidgets('Req 1 & 7: "Day" navigation label and no trip code in AppNavScaffold',
         (tester) async {
-      // 1) Test Desktop view (width 1200): Trip code chip is visible and "Day" label is shown
+      // 1) Desktop (width 1200)
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -67,8 +69,8 @@ void main() {
       expect(find.text('Day'), findsOneWidget);
       expect(find.text('Day Planner'), findsNothing);
 
-      // Desktop: Trip code chip should be visible
-      expect(find.textContaining('TRIP16'), findsOneWidget);
+      // The code is in Invite people of the trip, not on the header
+      expect(find.textContaining('TRIP16'), findsNothing);
 
       // 2) Test Mobile view (width 400): Trip code chip is hidden so title is not truncated
       tester.view.physicalSize = const Size(400, 800);
@@ -108,7 +110,7 @@ void main() {
       expect(coords2.lng, closeTo(-122.1235, 0.01));
     });
 
-    testWidgets('Req 2: Calendar view removes stay overlay and shows stay icon in bottom right corner',
+    testWidgets('Req 2: Calendar view removes stay overlay and lists the stays below',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -149,20 +151,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Stay overlays are removed: hotel name does not clutter the day square
-      expect(find.text('Bellevue Club Hotel'), findsNothing);
+      // The name of the hotel does not clutter the day
+      expect(
+          find.descendant(
+              of: keyed('calendar_night_2026-11-01'),
+              matching: find.text('Bellevue Club Hotel')),
+          findsNothing);
 
-      // Small stay icon is shown on the bottom right corner
-      final stayIconFinder = find.byIcon(Icons.hotel_rounded);
-      expect(stayIconFinder, findsWidgets);
-
-      // Tapping the stay icon triggers onStayTap to show Stay details
-      await tester.tap(stayIconFinder.first);
+      // The stays of the month open from the list below it
+      await tester.ensureVisible(keyed('calendar_stay_stay_1'));
+      await tester.tap(keyed('calendar_stay_stay_1'));
       await tester.pumpAndSettle();
       expect(tappedStay, equals(testStay));
 
-      // City / location name is rendered inside subtle rounded outline rectangle
-      expect(find.text('WA'), findsWidgets);
+      expect(find.text('Bellevue'), findsWidgets);
     });
 
     testWidgets('Req 3: Compact view consolidates Day of the Week under Date and shows Sleep At after Date',
@@ -192,17 +194,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Header row check:
-      // "Date" exists, "Day of the Week" header does NOT exist as a separate header column
-      expect(find.text('Date'), findsOneWidget);
+      // The day of the week is below the date, not in a column of its own
       expect(find.text('Day of the Week'), findsNothing);
-
-      // "Sleep At" should be present
-      expect(find.text('Sleep At'), findsOneWidget);
-      expect(find.text('Places to Visit'), findsOneWidget);
-
-      // Verify day of the week label is shown under the date in the table cells (e.g., Sunday, Monday)
-      expect(find.text('Sunday'), findsWidgets);
+      final number = find.descendant(
+          of: keyed('compact_day_1'), matching: find.text('1'));
+      final weekday = find.descendant(
+          of: keyed('compact_day_1'), matching: find.text('Sun'));
+      expect(tester.getTopLeft(weekday).dy,
+          greaterThan(tester.getTopLeft(number).dy));
+      // Where you sleep comes right after the date
+      final sleep = find.descendant(
+          of: keyed('compact_day_1'), matching: find.text('No stay yet'));
+      expect(tester.getTopLeft(sleep).dx,
+          greaterThan(tester.getTopRight(number).dx));
     });
 
     testWidgets('Req 5: Flight card renders Origin, Graphic, and Destination with responsive flex on mobile',
@@ -241,10 +245,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Flight card duration graphic and non-stop text render cleanly without overflow
+      // Flight card duration renders cleanly without overflow
       expect(find.text('DL0167'), findsOneWidget);
-      expect(find.text('Non-stop'), findsOneWidget);
-      expect(find.byIcon(Icons.flight), findsWidgets);
+      expect(find.text('SEA'), findsOneWidget);
+      expect(find.text('HND'), findsOneWidget);
+      expect(find.text('10h 40m'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -333,13 +338,13 @@ void main() {
       expect(find.text('DL0167 Departure Flight: SEA to HND'), findsNothing);
 
       // Stays category filter chip should be removed
-      expect(find.widgetWithText(FilterChip, 'Stays'), findsNothing);
+      expect(find.widgetWithText(TideChip, 'Stays'), findsNothing);
       // Other category chips should still be present
-      expect(find.widgetWithText(FilterChip, 'Attractions'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'Dining'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'Transport'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'Entertainment'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'Other'), findsOneWidget);
+      expect(find.widgetWithText(TideChip, 'Attractions'), findsOneWidget);
+      expect(find.widgetWithText(TideChip, 'Dining'), findsOneWidget);
+      expect(find.widgetWithText(TideChip, 'Transport'), findsOneWidget);
+      expect(find.widgetWithText(TideChip, 'Entertainment'), findsOneWidget);
+      expect(find.widgetWithText(TideChip, 'Other'), findsOneWidget);
     });
   });
 }

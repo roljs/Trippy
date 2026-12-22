@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'package:trippy/mcp/firestore_rest_client.dart';
+import 'package:trippy/mcp/guest_data.dart';
 import 'package:trippy/mcp/trippy_mcp_server.dart';
 import 'package:trippy/mcp/trippy_mcp_service.dart';
+import 'package:trippy/mcp/trippy_sign_in.dart';
 
 void main(List<String> args) async {
   int? port;
@@ -38,6 +41,9 @@ Environment Variables:
   TRIPPY_USER_ID        User UID.
   TRIPPY_USER_EMAIL     User email address.
   TRIPPY_PROJECT_ID     GCP / Firebase project ID.
+  TRIPPY_PUBLIC_URL     Address of this server on the internet. Assistants sign
+                        in, and nobody gets sample trips. Set on Cloud Run.
+  TRIPPY_WEB_URL        Address of the Trippy web app, which asks the user.
 ''');
       exit(0);
     } else if (arg == '--port' || arg == '-p') {
@@ -70,15 +76,36 @@ Environment Variables:
   }
 
   final isHttp = port != null;
+  final env = Platform.environment;
+  final projectId = env['TRIPPY_PROJECT_ID'] ?? 'trippy-prod-4524f';
+  // Cloud Run sets K_SERVICE. There, a missing address must not open the
+  // server to callers without access.
+  final publicUrl = env['TRIPPY_PUBLIC_URL'] ??
+      (env.containsKey('K_SERVICE')
+          ? 'https://trippy-mcp-server-392329008088.us-central1.run.app'
+          : null);
+  final store = FirestoreRestClient(
+      projectId: projectId, initialToken: token ?? env['TRIPPY_AUTH_TOKEN']);
   final service = TrippyMcpService(
-    projectId: Platform.environment['TRIPPY_PROJECT_ID'] ?? 'trippy-prod-4524f',
+    projectId: projectId,
+    firestore: store,
     initialAuthToken: token,
     initialUserId: userId,
     initialUserEmail: email,
     serverApiKey: apiKey,
     isHttpMode: isHttp,
   );
-  final server = TrippyMcpServer(service: service);
+  final server = TrippyMcpServer(
+    service: service,
+    signIn: !isHttp || publicUrl == null
+        ? null
+        : TrippySignIn(
+            publicUrl: publicUrl,
+            webUrl: env['TRIPPY_WEB_URL'] ?? 'https://trippy-prod-4524f.web.app',
+            store: store,
+          ),
+    guestData: !isHttp || publicUrl == null ? null : GuestData(store),
+  );
 
   if (port != null) {
     final http = await server.startHttpServer(port: port);

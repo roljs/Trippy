@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
+import 'package:trippy/views/common/add_activity_sheet.dart';
 
 void main() {
   group('Day Planner Suggestions & Overlap Management Tests', () {
@@ -86,22 +87,16 @@ void main() {
 
       // Suggestions pane is visible on the side
       expect(find.byKey(const ValueKey('suggestions_pane')), findsOneWidget);
-      expect(find.text('SUGGESTIONS FOR TODAY'), findsOneWidget);
+      expect(find.text('Suggestions'), findsOneWidget);
 
-      // The header is compact until it is double-tapped.
-      final header =
-          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      await tester.tap(header);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(header);
+
+      // On a phone the header says when the first plan starts and the last ends
+      tester.view.physicalSize = const Size(400, 800);
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 500));
-
-      // Day header shows start time of first activity (9:00 AM) and end time of last activity (9:00 PM) as Start and End
-      expect(find.textContaining('Start: 9:00 AM • End: 9:00 PM'), findsOneWidget);
+      expect(find.text('Plans from 9:00 AM to 9:00 PM'), findsOneWidget);
     });
 
-    testWidgets('Header shows "No activities scheduled" when day has no activities',
+    testWidgets('Says that nothing is planned when day has no activities',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -125,19 +120,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The header is compact until it is double-tapped.
-      final header =
-          find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      await tester.tap(header);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(header);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.textContaining('No activities scheduled'), findsOneWidget);
+      expect(find.text('Nothing planned for Monday'), findsOneWidget);
     });
 
-    testWidgets('Desktop view: can hide suggestions panel into floating bulb icon and restore it',
+    testWidgets('Desktop view: can hide suggestions panel with the bulb and restore it',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -163,17 +150,16 @@ void main() {
 
       // Suggestions pane is visible
       expect(find.byKey(const ValueKey('suggestions_pane')), findsOneWidget);
-      expect(find.byKey(const ValueKey('floating_suggestions_bulb')), findsNothing);
 
-      // Click the close button on the suggestions header
+      // The bulb hides them
       final closeBtn = find.byTooltip('Hide suggestions');
       expect(closeBtn, findsOneWidget);
       await tester.tap(closeBtn);
       await tester.pumpAndSettle();
 
-      // Suggestions pane is now hidden, floating bulb is shown
+      // Suggestions are now hidden
       expect(find.byKey(const ValueKey('suggestions_pane')), findsNothing);
-      expect(find.byKey(const ValueKey('floating_suggestions_bulb')), findsOneWidget);
+      expect(find.byTooltip('Suggestions'), findsOneWidget);
 
       // Click the floating bulb to restore suggestions panel to the side
       await tester.tap(find.byKey(const ValueKey('floating_suggestions_bulb')));
@@ -219,7 +205,7 @@ void main() {
 
       // Suggestions pane is now shown on top in the modal bottom sheet
       expect(find.byKey(const ValueKey('suggestions_pane')), findsOneWidget);
-      expect(find.text('SUGGESTIONS FOR TODAY'), findsOneWidget);
+      expect(find.textContaining('Suggestions'), findsWidgets);
     });
 
     testWidgets('Overlap detection lists conflicting activities and allows individual selection',
@@ -271,8 +257,8 @@ void main() {
 
       // Overlap group card must be rendered
       expect(find.byKey(const ValueKey('overlap_group_1')), findsOneWidget);
-      expect(find.text('CONFLICT'), findsWidgets);
-      expect(find.textContaining('Overlap Conflict • Group 1'), findsOneWidget);
+      expect(find.text('To fix'), findsOneWidget);
+      expect(find.text('Grand Palace Tour and River Cruise overlap'), findsOneWidget);
 
       // Both activities are listed individually within the group
       expect(find.byKey(const ValueKey('overlap_activity_overlap_act_1')), findsOneWidget);
@@ -284,7 +270,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('overlap_activity_overlap_act_1')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Edit Activity'), findsOneWidget);
+      expect(find.byType(AddActivitySheet), findsOneWidget);
     });
 
     testWidgets('Consecutive activities touching at boundary (10:00-11:00 and 11:00-12:00) do NOT overlap',
@@ -334,7 +320,7 @@ void main() {
 
       // No overlap conflict group should exist
       expect(find.byKey(const ValueKey('overlap_group_1')), findsNothing);
-      expect(find.text('CONFLICT'), findsNothing);
+      expect(find.textContaining('overlap'), findsNothing);
     });
   });
 }

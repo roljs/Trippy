@@ -6,7 +6,8 @@ import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
 import 'package:trippy/views/logistics/logistics_view.dart';
 import 'package:trippy/views/logistics/widgets/flight_day_card_widget.dart';
-import 'package:trippy/views/logistics/widgets/stay_header_bridge_widget.dart';
+
+import '../helpers/day.dart';
 
 void main() {
   testWidgets('Arrival flight departing Nov 1 and arriving Nov 2 spans across Nov 1 to Day 2 center',
@@ -46,6 +47,7 @@ void main() {
       ProviderScope(
         overrides: [
           activeTripProvider.overrideWithValue(trip),
+          canEditActiveTripProvider.overrideWithValue(true),
           activeTripFlightsProvider
               .overrideWith((ref) => Stream.value([arrivalFlight])),
           activeTripStaysProvider
@@ -68,28 +70,13 @@ void main() {
     expect(days[0], DateTime(2026, 11, 1));
     expect(days[1], DateTime(2026, 11, 2));
 
-    // 2. Verify overnight flight appears horizontally as a StayHeaderBridgeWidget spanning Nov 1 to Day 2
-    final overnightFlightBridgeFinder = find.byWidgetPredicate(
-      (w) => w is StayHeaderBridgeWidget && w.stay?.id == 'stay_flight_flt_arr_overnight',
-    );
-    expect(overnightFlightBridgeFinder, findsOneWidget);
-
-    final bridgeWidget =
-        tester.widget<StayHeaderBridgeWidget>(overnightFlightBridgeFinder);
-    expect(bridgeWidget.spanDays, 1);
-    expect(find.text('Delta Air Lines DL0167'), findsWidgets);
-
-    // Also verify flight card is rendered inside Day 1 column
+    // 2. The overnight flight is a bar from Nov 1 to Nov 2, and in its day
+    expect(keyed('board_flight_flt_arr_overnight'), findsOneWidget);
+    expect(find.textContaining('DL0167'), findsWidgets);
     expect(find.byType(FlightDayCardWidget), findsOneWidget);
 
-    // 3. Verify empty stay placeholder is clickable
-    final emptyStayFinder = find.byWidgetPredicate(
-      (w) => w is StayHeaderBridgeWidget && w.stay == null,
-    );
-    expect(emptyStayFinder, findsWidgets);
-
-    // Tap on the empty stay placeholder to open AddStaySheet
-    await tester.tap(emptyStayFinder.first);
+    // 3. A night without a stay can be filled
+    await tester.tap(keyed('board_no_stay_2'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AddStaySheet), findsOneWidget);

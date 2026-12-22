@@ -984,7 +984,7 @@ test('albums: a dissolved group takes no new albums, but they can be moved out',
 test('mcp keys: the owner creates one without lastUsedAt and reads it; nobody else can', async () => {
   const path = 'mcp_api_keys/hash1';
   const key = { userId: 'maya', userEmail: 'maya@example.com', name: 'Wizard', tokenPrefix: 'trp_ab',
-    createdAt: now, enabled: true };
+    createdAt: now, expiresAt: later, enabled: true };
   await denied(commit('leo', set(path, key)));
   await ok(commit('maya', set(path, key)));
   await ok(get('maya', path));
@@ -999,7 +999,33 @@ test('mcp keys: the owner creates one without lastUsedAt and reads it; nobody el
     await denied(commit(uid, del(path)));
   }
   await denied(commit('maya', patch(path, { userId: 'leo' })));
+  // An ended key cannot come back
+  await ok(commit('maya', patch(path, { enabled: false })));
+  await denied(commit('maya', patch(path, { enabled: true })));
   await ok(commit('maya', del(path)));
+});
+
+test('assistants: the user sees and ends their own; only the server makes or changes them', async () => {
+  const path = 'mcp_connections/c1';
+  const connection = { userId: 'maya', name: 'Claude', website: 'claude.ai', enabled: true,
+    rights: ['trips.read'], createdAt: now, expiresAt: later };
+  await denied(commit('maya', set(path, connection)));
+  await admin(set(path, connection));
+  await ok(get('maya', path));
+  await ok(query('maya', 'mcp_connections', ['userId', 'EQUAL', 'maya']));
+  await denied(commit('maya', patch(path, { rights: ['trips.read', 'trips.write'] })));
+  for (const uid of ['leo', null]) {
+    await denied(get(uid, path));
+    await denied(query(uid, 'mcp_connections', ['userId', 'EQUAL', 'maya']));
+    await denied(commit(uid, del(path)));
+  }
+  await ok(commit('maya', del(path)));
+
+  // Codes are for the server alone, also for the user they are about
+  await admin(set('mcp_codes/x', { userId: 'maya' }));
+  await denied(get('maya', 'mcp_codes/x'));
+  await denied(query('maya', 'mcp_codes', ['userId', 'EQUAL', 'maya']));
+  await denied(commit('maya', set('mcp_codes/y', { userId: 'maya' })));
 });
 
 // --- Attacks that must fail ---

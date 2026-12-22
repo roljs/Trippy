@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/utils/attachment_upload_helper.dart';
 import '../../models/models.dart';
 import '../../services/offline/attachment_cache_service.dart';
 import '../../state/travel_wallet_providers.dart';
-import 'attachment_preview_dialog.dart';
+import '../ui/ui.dart';
+import 'document_viewer.dart';
 
 extension AttachmentCategoryStyle on AttachmentCategory {
   IconData get icon => switch (this) {
@@ -19,11 +19,11 @@ extension AttachmentCategoryStyle on AttachmentCategory {
         AttachmentCategory.other => Icons.description_rounded,
       };
 
-  Color get color => switch (this) {
-        AttachmentCategory.boardingPass => AppColors.flight,
-        AttachmentCategory.hotelConfirmation => AppColors.stay,
-        AttachmentCategory.ticket => AppColors.attraction,
-        _ => AppColors.primary,
+  Color color(TideColors c) => switch (this) {
+        AttachmentCategory.boardingPass => c.onFlight,
+        AttachmentCategory.hotelConfirmation => c.onStay,
+        AttachmentCategory.ticket => c.onAttraction,
+        _ => c.primary,
       };
 }
 
@@ -35,17 +35,14 @@ Future<AttachmentCategory?> pickAttachmentCategory(
     showDialog<AttachmentCategory>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Document type', style: TextStyle(fontSize: 16)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+        title: const Text('Document type'),
         children: [
           for (final category in AttachmentCategory.values)
-            ListTile(
+            RowEntry(
               key: ValueKey('attachment_category_${category.id}'),
-              leading: Icon(category.icon, color: category.color, size: 20),
-              title: Text(category.displayName),
-              trailing: category == current
-                  ? const Icon(Icons.check_rounded, color: AppColors.primary)
-                  : null,
+              icon: category.icon,
+              title: category.displayName,
+              selected: category == current,
               onTap: () => Navigator.pop(ctx, category),
             ),
         ],
@@ -58,6 +55,9 @@ class AttachmentCard extends ConsumerWidget {
   final String attachment;
   final AttachmentCategory category;
   final bool isPinned;
+
+  /// Is shown beside the list
+  final bool isOpen;
   final VoidCallback onOpen;
   final String? subtitle;
 
@@ -73,6 +73,7 @@ class AttachmentCard extends ConsumerWidget {
     required this.attachment,
     required this.category,
     required this.isPinned,
+    this.isOpen = false,
     required this.onOpen,
     this.subtitle,
     this.badge,
@@ -89,19 +90,33 @@ class AttachmentCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.tide;
     final isOffline =
         ref.watch(attachmentCachedProvider(attachment)).value ?? false;
-    final hasMenu =
-        onCategoryChanged != null || onRename != null || onRemove != null;
-
+    final name = AttachmentUploadHelper.formatAttachmentLabel(attachment);
+    final actions = [
+      if (onTogglePin != null)
+        MenuAction(
+            isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            isPinned ? 'Unpin' : 'Pin to the top',
+            onTogglePin!),
+      if (onRename != null)
+        MenuAction(Icons.edit_outlined, 'Rename', onRename!),
+      if (onCategoryChanged != null)
+        MenuAction(Icons.label_outline_rounded, 'Change type',
+            () => _changeCategory(context)),
+      if (onRemove != null)
+        MenuAction(Icons.delete_outline_rounded, 'Remove', onRemove!,
+            destructive: true),
+    ];
     return Material(
-      color: Colors.white,
+      color: c.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: isPinned ? AppColors.primary : AppColors.border,
-        ),
+        borderRadius: BorderRadius.circular(TideRadius.control),
+        side: isOpen
+            ? BorderSide(color: c.primary, width: 2)
+            : BorderSide(color: c.line),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -113,163 +128,70 @@ class AttachmentCard extends ConsumerWidget {
                 fit: StackFit.expand,
                 children: [
                   _Thumbnail(attachment: attachment, category: category),
-                  if (badge != null)
-                    Positioned(
-                      left: 6,
-                      top: 6,
-                      right: 6,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _GroupBadge(label: badge!),
-                      ),
-                    ),
-                  if (isOffline)
-                    const Positioned(
-                      right: 6,
-                      bottom: 6,
-                      child: Tooltip(
-                        message: 'Offline Ready',
-                        child: CircleAvatar(
-                          radius: 10,
-                          backgroundColor: Colors.white,
-                          child: Icon(
-                            Icons.offline_pin_rounded,
-                            size: 18,
-                            color: AppColors.success,
-                          ),
-                        ),
-                      ),
-                    ),
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    right: 8,
+                    child: Wrap(spacing: 4, runSpacing: 4, children: [
+                      if (isPinned)
+                        const StatusBadge('Pinned',
+                            icon: Icons.push_pin_rounded,
+                            tone: BadgeTone.solid),
+                      if (badge != null)
+                        StatusBadge(badge!,
+                            icon: Icons.groups_rounded,
+                            tone: BadgeTone.solid),
+                    ]),
+                  ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-              child: Text(
-                AttachmentUploadHelper.formatAttachmentLabel(attachment),
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (subtitle != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  subtitle!,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            SizedBox(
-              height: 40,
-              child: Row(
-                children: [
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      category.displayName,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        height: 1.15,
-                        color: category.color,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (onTogglePin != null)
-                    IconButton(
-                      tooltip: isPinned ? 'Unpin' : 'Pin to the top',
-                      constraints:
-                          const BoxConstraints.tightFor(width: 36, height: 40),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        isPinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                        size: 18,
-                        color: isPinned
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
-                      ),
-                      onPressed: onTogglePin,
-                    ),
-                  if (hasMenu)
-                    SizedBox(
-                      width: 36,
-                      child: PopupMenuButton<VoidCallback>(
-                        tooltip: 'Document options',
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.more_vert_rounded, size: 18),
-                        onSelected: (action) => action(),
-                        itemBuilder: (_) => [
-                          if (onCategoryChanged != null)
-                            PopupMenuItem(
-                              value: () => _changeCategory(context),
-                              child: const Text('Change type'),
-                            ),
-                          if (onRename != null)
-                            PopupMenuItem(
-                              value: onRename,
-                              child: const Text('Edit name or URL'),
-                            ),
-                          if (onRemove != null)
-                            PopupMenuItem(
-                              value: onRemove,
-                              child: const Text('Remove'),
-                            ),
+              padding:
+                  EdgeInsets.fromLTRB(12, 6, actions.isEmpty ? 12 : 0, 6),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          style: TideText.bodyStrong,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      Row(children: [
+                        if (isOffline) ...[
+                          Tooltip(
+                            message: 'Saved on this device',
+                            child: Icon(Icons.offline_pin_rounded,
+                                size: 14, color: c.onSuccessTint),
+                          ),
+                          const SizedBox(width: 4),
                         ],
-                      ),
-                    ),
-                ],
-              ),
+                        Expanded(
+                          child: Text(
+                            subtitle ?? category.displayName,
+                            style:
+                                TideText.caption.copyWith(color: c.inkMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
+                if (actions.isNotEmpty)
+                  ActionsButton(
+                      tooltip: 'More for $name',
+                      title: name,
+                      actions: actions),
+              ]),
             ),
           ],
         ),
       ),
     );
   }
-}
-
-class _GroupBadge extends StatelessWidget {
-  final String label;
-
-  const _GroupBadge({required this.label});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.groups_rounded, size: 12, color: AppColors.primary),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      );
 }
 
 class _Thumbnail extends ConsumerWidget {
@@ -282,12 +204,12 @@ class _Thumbnail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isPdf = AttachmentCacheService.isPdf(attachment);
     final placeholder = ColoredBox(
-      color: category.color.withValues(alpha: 0.10),
+      color: category.color(context.tide).withValues(alpha: 0.10),
       child: Center(
         child: Icon(
           isPdf ? Icons.picture_as_pdf_rounded : category.icon,
           size: 34,
-          color: isPdf ? Colors.red.shade600 : category.color,
+          color: isPdf ? context.tide.danger : category.color(context.tide),
         ),
       ),
     );
@@ -321,71 +243,80 @@ class _Thumbnail extends ConsumerWidget {
   }
 }
 
-/// Cards side by side: two on a phone, more on wider screens.
+/// Cards side by side: two on a phone, more on wider screens. Pinned ones are
+/// larger.
 class AttachmentCardLayout extends StatelessWidget {
-  final List<Widget> children;
+  final List<AttachmentCard> children;
 
   const AttachmentCardLayout({super.key, required this.children});
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) {
+        builder: (context, box) {
           const spacing = 10.0;
-          final columns = (constraints.maxWidth / 200).floor().clamp(2, 5);
-          final width =
-              (constraints.maxWidth - spacing * (columns - 1)) / columns;
+          final text = MediaQuery.textScalerOf(context).scale(1);
+          final columns = (box.maxWidth / (200 * text)).floor().clamp(
+              // Two fit on any phone unless the text is large
+              text <= 1.3 && box.maxWidth > 250 ? 2 : 1,
+              5);
+          final width = (box.maxWidth - spacing * (columns - 1)) / columns;
           return Wrap(
             spacing: spacing,
             runSpacing: spacing,
             children: [
               for (final child in children)
-                SizedBox(width: width, height: 190, child: child),
+                SizedBox(
+                  width: child.isPinned && columns > 1
+                      ? width * 2 + spacing
+                      : width,
+                  height: (child.isPinned ? 150 : 108) + 58 * text,
+                  child: child,
+                ),
             ],
           );
         },
       );
 }
 
-/// Opens [attachments] in the full-screen viewer, then refreshes the offline
+/// Opens [documents] in the full-screen viewer, then refreshes the offline
 /// badges, because viewing a document also saves it for offline use.
 Future<void> openAttachmentCarousel(
   BuildContext context,
   WidgetRef ref, {
-  required List<String> attachments,
+  required List<ViewedDocument> documents,
   required int initialIndex,
 }) async {
-  await AttachmentPreviewDialog.showAll(
-    context,
-    attachments: attachments,
-    initialIndex: initialIndex,
-  );
+  await DocumentViewerScreen.open(context, documents,
+      initialIndex: initialIndex);
   if (!context.mounted) return;
   ref.invalidate(attachmentCachedProvider);
   ref.invalidate(attachmentThumbnailProvider);
 }
 
-/// Editable cards for the attachments of one item.
+/// The documents of one item, pinned ones first.
 class AttachmentCardGrid extends ConsumerWidget {
   final List<String> attachments;
   final Map<String, AttachmentMeta> attachmentMeta;
   final AttachmentCategory defaultCategory;
-  final ValueChanged<Map<String, AttachmentMeta>> onMetaChanged;
-  final ValueChanged<int> onRename;
-  final ValueChanged<int> onRemove;
+
+  /// Null where documents have no type and pin, or cannot be changed.
+  final ValueChanged<Map<String, AttachmentMeta>>? onMetaChanged;
+  final ValueChanged<int>? onRename;
+  final ValueChanged<int>? onRemove;
 
   const AttachmentCardGrid({
     super.key,
     required this.attachments,
     required this.attachmentMeta,
     required this.defaultCategory,
-    required this.onMetaChanged,
-    required this.onRename,
-    required this.onRemove,
+    this.onMetaChanged,
+    this.onRename,
+    this.onRemove,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void update(String attachment, AttachmentMeta meta) => onMetaChanged(
+    void update(String attachment, AttachmentMeta meta) => onMetaChanged!(
           attachmentMeta.withMeta(
             attachment,
             meta.copyWith(
@@ -394,32 +325,37 @@ class AttachmentCardGrid extends ConsumerWidget {
           ),
         );
 
-    return AttachmentCardLayout(
-      children: [
+    final order = [
+      for (final pinned in [true, false])
         for (final (i, attachment) in attachments.indexed)
-          AttachmentCard(
-            key: ValueKey('attachment_card_$i'),
-            attachment: attachment,
-            category: attachmentMeta.of(attachment).category ?? defaultCategory,
-            isPinned: attachmentMeta.of(attachment).isPinned,
-            onOpen: () => openAttachmentCarousel(
-              context,
-              ref,
-              attachments: attachments,
-              initialIndex: i,
-            ),
-            onTogglePin: () {
-              final meta = attachmentMeta.of(attachment);
-              update(attachment, meta.copyWith(isPinned: !meta.isPinned));
-            },
-            onCategoryChanged: (category) => update(
-              attachment,
-              attachmentMeta.of(attachment).copyWith(category: category),
-            ),
-            onRename: () => onRename(i),
-            onRemove: () => onRemove(i),
-          ),
-      ],
-    );
+          if (attachmentMeta.of(attachment).isPinned == pinned) i,
+    ];
+    final shown = [for (final i in order) attachments[i]];
+    AttachmentCard card(int at, int i) {
+      final attachment = attachments[i];
+      final meta = attachmentMeta.of(attachment);
+      final changes = onMetaChanged != null;
+      return AttachmentCard(
+        key: ValueKey('attachment_card_$i'),
+        attachment: attachment,
+        category: meta.category ?? defaultCategory,
+        isPinned: meta.isPinned,
+        onOpen: () => openAttachmentCarousel(context, ref,
+            documents: [for (final one in shown) ViewedDocument(one)],
+            initialIndex: at),
+        onTogglePin: changes
+            ? () => update(attachment, meta.copyWith(isPinned: !meta.isPinned))
+            : null,
+        onCategoryChanged: changes
+            ? (category) =>
+                update(attachment, meta.copyWith(category: category))
+            : null,
+        onRename: onRename == null ? null : () => onRename!(i),
+        onRemove: onRemove == null ? null : () => onRemove!(i),
+      );
+    }
+
+    return AttachmentCardLayout(
+        children: [for (final (at, i) in order.indexed) card(at, i)]);
   }
 }

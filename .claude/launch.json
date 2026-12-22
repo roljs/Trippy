@@ -4,8 +4,44 @@
     {
       "name": "trippy-emulator",
       "runtimeExecutable": "flutter",
-      "runtimeArgs": ["run", "-d", "web-server", "--web-hostname", "localhost", "--web-port", "5055", "-t", "test/e2e/emulator_app.dart"],
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-hostname",
+        "localhost",
+        "--web-port",
+        "5055",
+        "-t",
+        "test/e2e/emulator_app.dart"
+      ],
       "port": 5055
+    },
+    {
+      "name": "mockups",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5056",
+        "--bind",
+        "localhost",
+        "--directory",
+        "docs/design/ux-overhaul"
+      ],
+      "port": 5056
+    },
+    {
+      "name": "web-build",
+      "runtimeExecutable": "firebase",
+      "runtimeArgs": [
+        "emulators:start",
+        "--only",
+        "hosting",
+        "--project",
+        "demo-trippy"
+      ],
+      "port": 5000
     }
   ]
 }

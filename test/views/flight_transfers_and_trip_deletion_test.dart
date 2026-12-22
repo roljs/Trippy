@@ -8,6 +8,8 @@ import 'package:trippy/views/attractions/attractions_view.dart';
 import 'package:trippy/views/common/app_nav_scaffold.dart';
 import 'package:trippy/views/dashboard/trip_dashboard_screen.dart';
 import 'package:trippy/views/flights/flights_view.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? initial;
@@ -119,6 +121,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([transferActivity])),
           ],
@@ -131,10 +134,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify Ground Transfers section is shown on Flight Card
-      expect(find.textContaining('Airport Ground Transfers'), findsOneWidget);
+      // The ride is on the card of the flight, where another can be linked
       expect(find.text('Transport: Hotel to CDG Airport'), findsOneWidget);
-      expect(find.text('Link Transfer'), findsOneWidget);
+      await tapKey(tester, 'flight_menu_flt_af_100');
+      expect(find.text('Link a transfer'), findsOneWidget);
     });
 
     testWidgets('AttractionsView displays linked flight badge with flight number', (tester) async {
@@ -147,6 +150,7 @@ void main() {
           overrides: [
             tripRepositoryProvider.overrideWithValue(repo),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([flight])),
             activeTripActivitiesProvider.overrideWith((ref) => Stream.value([transferActivity])),
           ],
@@ -160,7 +164,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify linked flight badge is rendered
-      expect(find.textContaining('AF123 (Air France)'), findsOneWidget);
+      expect(find.textContaining('AF123'), findsOneWidget);
     });
   });
 
@@ -189,7 +193,7 @@ void main() {
     });
 
 
-    testWidgets('TripDashboardScreen renders Delete Trip icon button for owner and deletes trip upon confirmation',
+    testWidgets('TripDashboardScreen lets the owner delete a trip upon confirmation',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -201,28 +205,22 @@ void main() {
             tripRepositoryProvider.overrideWithValue(repo),
             userTripsProvider.overrideWith((ref) => Stream.value([trip])),
             activeTripProvider.overrideWithValue(trip),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripIdProvider.overrideWith(() => FakeActiveTripIdNotifier()),
           ],
           child: const MaterialApp(
-            home: TripDashboardScreen(),
+            home: Scaffold(body: TripDashboardScreen()),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Find Delete Trip IconButton
-      final deleteBtn = find.byTooltip('Delete Trip');
-      expect(deleteBtn, findsOneWidget);
-
-      await tester.tap(deleteBtn);
+      await tapKey(tester, 'trip_card_actions_deletable_trip_1');
+      await tester.tap(find.text('Delete trip'));
       await tester.pumpAndSettle();
 
-      // Confirm dialog appears
-      expect(find.text('Delete Trip'), findsWidgets);
-      expect(find.textContaining('Are you sure you want to delete'), findsOneWidget);
-
-      // Tap Delete in dialog
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+      expect(find.text('Delete Delete Me Trip?'), findsOneWidget);
+      await tester.tap(find.text('Delete trip').last);
       await tester.pumpAndSettle();
 
       // Verify trip was deleted from repository
@@ -230,7 +228,7 @@ void main() {
       expect(remaining.where((t) => t.id == 'deletable_trip_1'), isEmpty);
     });
 
-    testWidgets('AppNavScaffold only displays quick-add FAB on Itinerary tab (index 0)', (tester) async {
+    testWidgets('AppNavScaffold has the same button to add plans on Day, Itinerary and Plans', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -253,48 +251,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tab 0: Day Planner tab - FAB should NOT be present (removed per Req 7)
-      expect(find.byType(FloatingActionButton), findsNothing);
+      for (final tab in ['nav_day', 'nav_itinerary', 'nav_plans']) {
+        await tapKey(tester, tab);
+        expect(keyed('add_to_trip'), findsOneWidget, reason: tab);
+      }
 
-      // Switch to Itinerary - FAB should be present
-      await tester.tap(find.descendant(
-        of: find.byType(BottomNavigationBar),
-        matching: find.text('Itinerary'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Add Booking or Activity'), findsOneWidget);
-
-      // Switch to Flights - FAB should be hidden
-      await tester.tap(find.descendant(
-        of: find.byType(BottomNavigationBar),
-        matching: find.text('Flights'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Add Booking or Activity'), findsNothing);
-
-      // Switch to Stays - FAB should be hidden
-      await tester.tap(find.descendant(
-        of: find.byType(BottomNavigationBar),
-        matching: find.text('Stays'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Add Booking or Activity'), findsNothing);
-
-      // Switch to Activities - FAB should be hidden
-      await tester.tap(find.descendant(
-        of: find.byType(BottomNavigationBar),
-        matching: find.text('Activities'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Add Booking or Activity'), findsNothing);
-
-      // Switch back to Day Planner - FAB should be hidden
-      await tester.tap(find.descendant(
-        of: find.byType(BottomNavigationBar),
-        matching: find.text('Day'),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Add Booking or Activity'), findsNothing);
+      // On Trips it makes a new trip
+      await tapKey(tester, 'nav_trips');
+      expect(keyed('add_to_trip'), findsNothing);
+      expect(keyed('create_trip_fab'), findsOneWidget);
     });
   });
 }

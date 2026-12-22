@@ -216,7 +216,7 @@ In Day Planner, implement the following features:
      - Merges notes cleanly without duplicate repetitions.
      - Updates `bookingStatus`, `ticketUrl`, `confirmationRef`, `cost`, and times when provided.
    - Returns separate counts in response: `activitiesCount`, `updatedActivitiesCount`, `createdActivitiesCount`.
-   - Cleaned up pre-existing duplicates on 2026-11-05 in production Firestore (`trip_sample`).
+   - Cleaned up pre-existing duplicates on 2026-11-05 in production Firestore.
    - Added unit test in `test/mcp/trippy_mcp_server_test.dart` verifying that existing activities are updated in-place rather than duplicated.
 4. [x] Documented web and mobile client configuration instructions for the hosted Trippy MCP Server (`https://trippy-mcp-server-392329008088.us-central1.run.app/mcp`) in `README.md` and `README_MCP.md`:
    - Added dedicated `## Model Context Protocol (MCP) Server` section to `README.md` with live Cloud Run endpoints (HTTP POST `/mcp`, SSE `/sse`, and health check `/health`).

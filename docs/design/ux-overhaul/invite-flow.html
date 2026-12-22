@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy invitations</title>
+<meta name="claude:search" content="Phone mockups of a travel app's invitation flow: sharing an invite link, a join page on the website, installing from the app store with the invite carried along, signing in with Google, choosing which trip joins a group, and typing an invite code as a guest or offline. Drawn as phone screens in light and dark.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip}
+.pg{background:var(--background);color:var(--ink);font:var(--body);font-size:16px}
+.pg>header{background:var(--header);color:var(--on-header);padding:clamp(28px,4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font:var(--display);font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.pg>header p{max-width:66ch;margin:14px 0 0}
+.jump{display:flex;gap:8px;overflow-x:auto;background:var(--header);position:sticky;top:0;z-index:9;padding:8px max(16px,calc((100vw - 1240px)/2),4vw);scrollbar-width:none}
+.jump a,.jump button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-full);background:var(--header-well);color:var(--on-header);font:var(--body-strong);text-decoration:none;cursor:pointer}
+.jump button{background:var(--header-selected);color:var(--on-header-selected)}
+section{padding:clamp(28px,3.6vw,48px) max(16px,calc((100vw - 1240px)/2),4vw) 0}
+section:last-of-type{padding-bottom:56px}
+section>h2{font:var(--title);font-size:28px;margin:0}
+section>p{max-width:70ch;margin:6px 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:36px 28px;align-items:flex-start}
+figure{margin:0;width:min(100%,360px)}
+figcaption{font:var(--subhead);margin-bottom:10px}figcaption span{display:block;font:var(--label);font-weight:400;color:var(--ink-muted);min-height:36px}
+.urlbar{display:flex;gap:6px;align-items:center;background:var(--other);color:var(--on-other);font:var(--label);padding:8px 14px;white-space:nowrap;overflow:hidden}
+.urlbar span{overflow:hidden;text-overflow:ellipsis}
+.share-apps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;font:var(--label)}
+.share-apps i{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 6px;border-radius:var(--radius-full);background:var(--other);color:var(--on-other)}
+.lp{border:1px solid var(--line);border-radius:var(--radius-card);padding:10px 14px;margin-left:28px;display:grid}
+.lp small{color:var(--ink-muted)}
+</style>
+</head>
+<body class="pg light">
+<header><h1>Invitations</h1><p>For people who get an invite on their phone and don't have Trippy yet. A link in place of typed instructions, Google Play carrying the invite through the install, Google sign-in for anything shared, and New trip unless the dates overlap. All names, trips and codes are invented.</p></header>
+<nav class="jump" aria-label="Sections"><button type="button" id="theme">Dark</button></nav>
+<main></main>
+<script src="parts.js"></script>
+<script src="screens.js"></script>
+<script src="screens-plans.js"></script>
+<script src="screens-trips.js"></script>
+<script src="screens-more.js"></script>
+<script src="screens-start.js"></script>
+<script src="screens-invite.js"></script>
+<script>
+const AREAS={'Sharing the invite':'Invite people shares a message with the link. The code is still in it, for those who type it.','No Trippy yet':'Tapping the link on an Android phone without Trippy: Google Play first, and the invite comes along to the first start. Then the fallbacks.','Code in Trippy':'Typing a code in Join with a code, as a guest and without a connection. Group codes and trip codes work the same.'};
+const main=document.querySelector('main'),nav=document.querySelector('.jump');
+for(const [a,p] of Object.entries(AREAS)){const list=Object.values(SCR).filter(s=>s.area===a);const id=a.toLowerCase().replace(/\W+/g,'-');
+nav.insertAdjacentHTML('beforeend',`<a href="#${id}">${a}</a>`);
+main.insertAdjacentHTML('beforeend',`<section id="${id}"><h2>${a}</h2><p>${p}</p><div class="row">${list.map(s=>`<figure id="s-${s.id}"><figcaption>${s.t}<span>${s.s}</span></figcaption>${s.html}</figure>`).join('')}</div></section>`)}
+const setTheme=d=>{[document.body,...document.querySelectorAll('.ph')].forEach(p=>{p.classList.toggle('dark',d);p.classList.toggle('light',!d)});document.getElementById('theme').textContent=d?'Light':'Dark'};
+document.getElementById('theme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
+setTheme(false);
+const settle=()=>typeof settleScreens==='function'&&settleScreens(document);
+settle();document.fonts.ready.then(settle);
+</script>
+</body>
+</html>

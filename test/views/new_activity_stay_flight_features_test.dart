@@ -9,6 +9,8 @@ import 'package:trippy/views/attractions/attractions_view.dart';
 import 'package:trippy/views/common/add_activity_sheet.dart';
 import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? _initialId;
@@ -53,6 +55,7 @@ void main() {
           overrides: [
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
           child: MaterialApp(
@@ -95,6 +98,7 @@ void main() {
           overrides: [
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
           child: const MaterialApp(
@@ -106,29 +110,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Select Stay category chip
-      final stayChip = find.text('Hotel & Stay');
-      expect(stayChip, findsOneWidget);
-      await tester.tap(stayChip);
+      await tapKey(
+          tester, 'activity_category_dropdown_ActivityCategory.attraction');
+      await tester.tap(find.text('Hotel & Stay').last);
       await tester.pumpAndSettle();
-
-      // Check stay section is displayed
-      expect(find.text('Link to Hotel / Stay'), findsOneWidget);
-      expect(find.text('Grand Hyatt Tokyo'), findsWidgets);
-
-      // Tap Quick: Check-in button
-      final checkInBtn = find.text('Quick: Check-in');
-      expect(checkInBtn, findsOneWidget);
-      await tester.tap(checkInBtn);
+      // The stay of that night is chosen already
+      expect(keyed('activity_stay_stay_hotel_1'), findsOneWidget);
+      await tester.tap(find.text('Check-in'));
       await tester.pumpAndSettle();
 
       // Check fields auto-filled (Location and Confirmation Ref fields hidden from UI in Iteration #21)
       expect(find.text('Check-in: Grand Hyatt Tokyo'), findsOneWidget);
 
       // Save activity
-      final saveBtn = find.text('Add to Day');
-      await tester.ensureVisible(saveBtn);
-      await tester.tap(saveBtn);
+      await tester.tap(keyed('save_item'));
       await tester.pumpAndSettle();
 
       // Verify activity in repository
@@ -152,6 +147,7 @@ void main() {
           overrides: [
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
           child: const MaterialApp(
@@ -165,7 +161,7 @@ void main() {
 
       // Enter stay details
       await tester.enterText(
-        find.widgetWithText(TextField, 'Lodging Name'),
+        keyed('stay_name_field'),
         'Nikko Ryokan Suites',
       );
       await tester.enterText(
@@ -173,13 +169,8 @@ void main() {
         'Nikko, Japan',
       );
 
-      // Verify the auto-create activities checkbox is visible and checked
-      expect(find.text('Automatically create Check-in & Check-out activities'), findsOneWidget);
-
-      // Tap Add Stay Bridge
-      final addBtn = find.text('Add Stay Bridge');
-      await tester.ensureVisible(addBtn);
-      await tester.tap(addBtn);
+      expect(find.text('Add check-in and check-out'), findsOneWidget);
+      await tester.tap(keyed('save_item'));
       await tester.pumpAndSettle();
 
       // Verify repo has check-in and check-out activities
@@ -200,6 +191,7 @@ void main() {
           overrides: [
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
           child: const MaterialApp(
@@ -212,42 +204,30 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'Airline'),
+        keyed('flight_airline_field'),
         'Japan Airlines',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Flight #'),
+        keyed('flight_number_field'),
         'JL0068',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Departure Airport'),
+        find.widgetWithText(TextField, 'From'),
         'SEA',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Arrival Airport'),
+        find.widgetWithText(TextField, 'To'),
         'HND',
       );
       await tester.pumpAndSettle();
 
-      // Check ground transfer section is present
-      expect(find.text('Airport Ground Transfers'), findsOneWidget);
-
-      // Check both transfer checkboxes
-      final depTransferTile = find.textContaining('Transfer: Hotel to SEA Airport');
-      final arrTransferTile = find.textContaining('Transfer: HND Airport to Hotel');
-      expect(depTransferTile, findsOneWidget);
-      expect(arrTransferTile, findsOneWidget);
-
-      await tester.ensureVisible(depTransferTile);
-      await tester.tap(depTransferTile);
-      await tester.ensureVisible(arrTransferTile);
-      await tester.tap(arrTransferTile);
-      await tester.pumpAndSettle();
+      expect(find.text('Add transfer to SEA'), findsOneWidget);
+      expect(find.text('Add transfer from HND'), findsOneWidget);
+      await tapKey(tester, 'add_departure_transfer');
+      await tapKey(tester, 'add_arrival_transfer');
 
       // Save flight
-      final addFlightBtn = find.text('Add Flight');
-      await tester.ensureVisible(addFlightBtn);
-      await tester.tap(addFlightBtn);
+      await tester.tap(keyed('save_item'));
       await tester.pumpAndSettle();
 
       // Verify ground transport activities in repo
@@ -297,6 +277,7 @@ void main() {
           overrides: [
             activeTripIdProvider.overrideWith(() => _FakeActiveTripIdNotifier(testTrip.id)),
             activeTripProvider.overrideWith((ref) => testTrip),
+            canEditActiveTripProvider.overrideWithValue(true),
             tripRepositoryProvider.overrideWithValue(mockRepo),
           ],
           child: const MaterialApp(
@@ -313,14 +294,14 @@ void main() {
       expect(find.textContaining('Day 4'), findsWidgets);
 
       // Switch grouping to By Category
-      final byCategoryBtn = find.text('By Category');
-      await tester.tap(byCategoryBtn);
+      await tapKey(tester, 'activity_sorting');
+      await tester.tap(find.text('By category'));
       await tester.pumpAndSettle();
 
-      // Check category headers
-      expect(find.text('Attraction'), findsWidgets);
-      expect(find.text('Food & Dining'), findsWidgets);
-      expect(find.text('Entertainment'), findsWidgets);
+      // The filter and the heading
+      expect(find.text('Attractions'), findsNWidgets(2));
+      expect(find.text('Dining'), findsNWidgets(2));
+      expect(find.text('Entertainment'), findsNWidgets(2));
     });
 
     test('6) CityColorHelper ensures stays in same city have identical color and multi-city rows use first city', () {
@@ -359,8 +340,8 @@ void main() {
       final paletteTokyo2 = CityColorHelper.getStayPalette(stay: stayTokyo2, allStaysInTrip: allStays);
       final paletteNikko = CityColorHelper.getStayPalette(stay: stayNikko, allStaysInTrip: allStays);
 
-      expect(paletteTokyo1.gradient, equals(paletteTokyo2.gradient));
-      expect(paletteTokyo1.gradient, isNot(equals(paletteNikko.gradient)));
+      expect(paletteTokyo1, equals(paletteTokyo2));
+      expect(paletteTokyo1, isNot(equals(paletteNikko)));
 
       // Overnight flight stays get the flight palette
       final overnightFlightStay = Stay(

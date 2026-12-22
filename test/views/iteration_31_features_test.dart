@@ -12,6 +12,8 @@ import 'package:trippy/views/common/location_selection_dialog.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/day_planner/widgets/day_route_directions_dialog.dart';
 import 'package:trippy/views/logistics/widgets/activity_card_widget.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _TestFocusedTripDateNotifier extends FocusedTripDateNotifier {
   final DateTime _initial;
@@ -86,7 +88,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter activity title
-      final titleField = find.widgetWithText(TextField, 'Activity Title');
+      final titleField = keyed('activity_title_field');
       expect(titleField, findsOneWidget);
       await tester.enterText(titleField, 'Bangkok Highlights Tour');
 
@@ -112,12 +114,7 @@ void main() {
           findsOneWidget);
 
       // Save activity
-      final saveBtn = find.widgetWithText(ElevatedButton, 'Add to Day');
-      expect(saveBtn, findsOneWidget);
-      await tester.ensureVisible(saveBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(saveBtn);
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'save_item');
 
       // Verify activity was added with both locations
       final activities = await mockRepo.getActivities(testTrip.id);
@@ -135,7 +132,7 @@ void main() {
     // Requirement 2: "Multiple Locations" Indicator in Day View & ActivityCardWidget
     // -------------------------------------------------------------------------
     testWidgets(
-        'Req 2.a: ActivityCardWidget displays "Multiple Locations" for multi-location activity',
+        'Req 2.a: ActivityCardWidget says how many places multi-location activity',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 1000);
       tester.view.devicePixelRatio = 1.0;
@@ -172,11 +169,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Multiple Locations'), findsOneWidget);
+      expect(find.textContaining('3 places'), findsOneWidget);
     });
 
     testWidgets(
-        'Req 2.b: DayPlannerView displays "Multiple Locations" for multi-location activity and counts all stops in route directions',
+        'Req 2.b: DayPlannerView lists the places of an activity and counts all stops in route directions',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 1000);
       tester.view.devicePixelRatio = 1.0;
@@ -220,11 +217,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // "Multiple Locations" appears on the activity timeline card
-      expect(find.text('Multiple Locations'), findsOneWidget);
+      // An hour has no room for their names
+      expect(find.textContaining('3 places'), findsOneWidget);
 
       // Route stops count reflects all 3 locations + 1 wake up + 1 sleep at = 5 locations
-      expect(find.byTooltip('Day Route Directions (5 locations)'),
+      expect(find.byTooltip('Directions for the day, 5 stops'),
           findsOneWidget);
     });
 
@@ -445,60 +442,31 @@ void main() {
 
       expect(find.byType(LocationSelectionDialog), findsOneWidget);
 
-      // Top day selector exists with navigation buttons and dropdown
-      expect(find.byKey(const ValueKey('location_picker_prev_day_button')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('location_picker_day_dropdown')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('location_picker_next_day_button')),
-          findsOneWidget);
+      Future<void> kind(String name) async {
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
 
-      // Currently on Day 1 of 4
-      expect(find.text('Day 1 of 4'), findsOneWidget);
-
-      // 1. Tab 1 (Stays): Mandarin Oriental is shown (active on Day 1)
+      // Starts at the day it was opened for: the stay of day 1
+      expect(keyed('location_picker_all_days'), findsOneWidget);
       expect(find.text('Mandarin Oriental Bangkok'), findsOneWidget);
       expect(find.text('Rachamankha Chiang Mai'), findsNothing);
 
-      // 2. Tab 2 (Activities):
-      await tester.tap(find.byIcon(Icons.local_activity_rounded));
-      await tester.pumpAndSettle();
-
-      // Multi-location activity on Day 1 is expanded into individual rows with (1/2) and (2/2)
+      // Each place of an activity can be chosen
+      await kind('Activities');
       expect(find.text('Bangkok City Tour (1/2)'), findsOneWidget);
-      expect(find.text('Wat Phra Kaew'), findsOneWidget);
+      expect(find.textContaining('Wat Phra Kaew'), findsOneWidget);
       expect(find.text('Bangkok City Tour (2/2)'), findsOneWidget);
-      expect(find.text('Jim Thompson House'), findsOneWidget);
+      expect(find.textContaining('Jim Thompson House'), findsOneWidget);
 
-      // 3. Switch Day filter to Day 2 using the Next Day chevron button
-      final nextDayBtn =
-          find.byKey(const ValueKey('location_picker_next_day_button'));
-      await tester.tap(nextDayBtn);
-      await tester.pumpAndSettle();
-
-      // Day header now shows Day 2 of 4
-      expect(find.text('Day 2 of 4'), findsOneWidget);
-
-      // On Day 2, Activities tab now shows Wat Phra That Doi Suthep
+      // Another day filters every kind
+      await tapKey(tester, 'location_picker_day_2');
       expect(find.text('Wat Phra That Doi Suthep'), findsOneWidget);
       expect(find.text('Bangkok City Tour (1/2)'), findsNothing);
-
-      // Check Tab 3 (Airports) for Day 2:
-      await tester.tap(find.byIcon(Icons.flight_rounded));
-      await tester.pumpAndSettle();
-
-      // Flight TG 102 airports appear on Day 2
+      await kind('Airports');
       expect(find.text('Bangkok (BKK)'), findsOneWidget);
       expect(find.text('Chiang Mai (CNX)'), findsOneWidget);
-
-      // Check Tab 1 (Stays) for Day 2:
-      await tester.tap(find.byIcon(Icons.hotel_rounded));
-      await tester.pumpAndSettle();
-
-      // Rachamankha Chiang Mai is now active on Day 2
-      expect(find.text('Rachamankha Chiang Mai'), findsOneWidget);
-
-      // Selecting a stay returns the location
+      await kind('Stays');
       await tester.tap(find.text('Rachamankha Chiang Mai'));
       await tester.pumpAndSettle();
 

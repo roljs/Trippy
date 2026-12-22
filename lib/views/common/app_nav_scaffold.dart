@@ -1,33 +1,34 @@
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
+import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/assistant_flow_providers.dart';
 import '../../state/dissolved_group_cleanup.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/photo_hub_providers.dart';
-import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_invite_publisher.dart';
+import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
-import '../attractions/attractions_view.dart';
-import '../dashboard/group_trip_dialogs.dart';
+import '../../state/waiting_invite.dart';
+import '../dashboard/group_trip_detail_screen.dart';
+import '../dashboard/trip_transfer.dart';
 import '../dashboard/trip_dashboard_screen.dart';
+import '../dashboard/trip_editor.dart';
 import '../day_planner/day_planner_view.dart';
-import '../flights/flights_view.dart';
 import '../logistics/logistics_view.dart';
-import '../photos/photo_hub_screen.dart';
+import '../onboarding/assistant_coach.dart';
+import '../onboarding/assistant_flow.dart';
+import '../onboarding/start_screen.dart';
 import '../photos/share_to_trip_sheet.dart';
-import '../stays/stays_view.dart';
-import '../wallet/travel_wallet_screen.dart';
-import 'add_activity_sheet.dart';
-import 'add_flight_sheet.dart';
-import 'add_stay_sheet.dart';
-import 'offline_sync_dialog.dart';
-import 'participant_lens_bar.dart';
-import 'user_account_button.dart';
-import 'welcome_tour_dialog.dart';
+import '../plans/plans_view.dart';
+import '../ui/ui.dart';
+import 'open_editors.dart';
 
+/// Holds the main destinations, and moves between them.
 class AppNavScaffold extends ConsumerStatefulWidget {
   const AppNavScaffold({super.key});
 
@@ -37,6 +38,9 @@ class AppNavScaffold extends ConsumerStatefulWidget {
 
 class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
   late final AppLifecycleListener _lifecycle;
+
+  /// Keeps the destinations as they are when the window gets wide or narrow
+  final _content = GlobalKey();
 
   @override
   void initState() {
@@ -49,8 +53,42 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _openShared(ref.read(incomingPhotosProvider));
-      _openInvite();
+      _openFirst();
     });
+  }
+
+  /// An invite comes first, then what the address asks for, then the welcome.
+  Future<void> _openFirst() async {
+    if (ref.read(pendingGroupInviteCodeProvider) != null) {
+      await _openInvite();
+    } else if (ref.read(pendingAssistantFlowProvider)) {
+      _openAssistantFlow();
+    } else {
+      await _welcome(onlyWithoutTrips: true);
+    }
+  }
+
+  void _openAssistantFlow() {
+    if (!ref.read(pendingAssistantFlowProvider)) return;
+    ref.read(pendingAssistantFlowProvider.notifier).clear();
+    AssistantFlow.open(context);
+  }
+
+  /// Shown once. Those who have trips already know Trippy from another device
+  /// or are on their way to a trip, so they are not interrupted.
+  Future<void> _welcome({bool onlyWithoutTrips = false}) async {
+    final seen =
+        await ref.read(welcomeTourCompletedProvider.notifier).isCompleted();
+    if (seen || !mounted) return;
+    if (onlyWithoutTrips) {
+      try {
+        final trips = await ref.read(userTripsProvider.future);
+        if (trips.isNotEmpty || !mounted) return;
+      } catch (_) {
+        return;
+      }
+    }
+    await StartScreen.open(context);
   }
 
   @override
@@ -94,487 +132,296 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
         if (party != null) {
           ref.read(activeTripIdProvider.notifier).selectTrip(party.tripId);
         }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('You are already in "${joined.title}".')),
-        );
+        showMessage(context, 'You are already in "${joined.title}".');
       } else {
-        await JoinGroupTripDialog.show(context, initialInviteCode: code);
+        await JoinTripSheet.show(context, code: code, goesOn: true);
       }
       if (!mounted) return;
       ref.read(pendingGroupInviteCodeProvider.notifier).clear();
-      final toured =
-          await ref.read(welcomeTourCompletedProvider.notifier).isCompleted();
-      if (!toured && mounted) {
-        await WelcomeTourDialog.show(context, ref);
-      }
+      await _welcome();
     } finally {
       _invitePending = false;
     }
   }
 
-  void _openAddActivity([Activity? activityToEdit, DateTime? initialDate]) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => AddActivitySheet(
-        activityToEdit: activityToEdit,
-        initialDate: initialDate,
-      ),
-    );
-  }
-
-  void _openAddStay([Stay? stayToEdit, DateTime? initialCheckIn, DateTime? initialCheckOut]) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => AddStaySheet(
-        stayToEdit: stayToEdit,
-        initialCheckInDate: initialCheckIn,
-        initialCheckOutDate: initialCheckOut,
-      ),
-    );
-  }
-
-  void _openAddFlight([Flight? flightToEdit]) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => AddFlightSheet(flightToEdit: flightToEdit),
-    );
-  }
-
-  void _showQuickAddOptions() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Add to Trip',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.attractionContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.event_note_rounded,
-                      color: AppColors.attraction),
-                ),
-                title: const Text('Activity / Meal / Tour',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Add an activity inside a day column'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openAddActivity();
-                },
-              ),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.stayContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.hotel_rounded,
-                      color: AppColors.stay),
-                ),
-                title: const Text('Stay / Transition Bridge',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle:
-                    const Text('Hotel or overnight stay spanning days'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openAddStay();
-                },
-              ),
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.flightContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.flight_takeoff_rounded,
-                      color: AppColors.flight),
-                ),
-                title: const Text('Flight Booking',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Add airline leg to Flights view'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openAddFlight();
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen(tripInvitePublisherProvider, (_, _) {});
+    // Keeps looking up a code typed without a connection
+    ref.listen(waitingInviteProvider, (_, _) {});
     ref.listen(dissolvedGroupCleanupProvider, (previous, next) {
       for (final message in next.skip(previous?.length ?? 0)) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(message)));
       }
     });
-    final activeTrip = ref.watch(activeTripProvider);
-    final showsGroup = ref.watch(tripShowsGroupProvider(activeTrip?.groupId));
-    final role = ref.watch(activeTripRoleProvider);
-    final canEdit = ref.watch(canEditActiveTripProvider);
-    final currentIndex = ref.watch(navTabIndexProvider);
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-    final stage = ref.watch(activeTripStageProvider);
-    final isPostTrip = stage == TripStage.postTrip;
     ref.listen(incomingPhotosProvider, (_, photos) => _openShared(photos));
     ref.listen(pendingGroupInviteCodeProvider, (_, _) => _openInvite());
+    ref.listen(pendingAssistantFlowProvider, (_, _) => _openAssistantFlow());
 
-    final rolePill = Container(
-      padding: const EdgeInsets.symmetric(
-          horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: role.isOwner
-            ? const Color(0xFFFEF3C7)
-            : (role.canEdit
-                ? const Color(0xFFDCFCE7)
-                : const Color(0xFFF1F5F9)),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        role.displayName.toUpperCase(),
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.5,
-          color: role.isOwner
-              ? const Color(0xFFD97706)
-              : (role.canEdit
-                  ? const Color(0xFF15803D)
-                  : AppColors.textSecondary),
+    final place = ref.watch(navigationProvider);
+    final wide = isWideWindow(context);
+    final coached = ref.watch(assistantCoachShownProvider);
+    // All tabs stay mounted, so hero tags would clash on navigation.
+    final content = HeroMode(
+      key: _content,
+      enabled: false,
+      child: Stack(alignment: Alignment.bottomCenter, children: [
+        IndexedStack(
+          sizing: StackFit.expand,
+          index: place.index,
+          children: [
+            DayPlannerView(
+              onActivityTap: (activity) =>
+                  openActivityEditor(context, activity: activity),
+              onStayTap: (stay) => openStayEditor(context, stay: stay),
+              onFlightTap: (flight) =>
+                  openFlightEditor(context, flight: flight),
+            ),
+            const LogisticsView(),
+            const PlansView(),
+            TripDashboardScreen(
+              onTripSelected: () =>
+                  ref.read(navigationProvider.notifier).openDay(),
+            ),
+          ],
         ),
-      ),
+        if (coached) const AssistantCoach(),
+      ]),
     );
 
-    return Scaffold(
-      appBar: currentIndex == 5 // Dashboard has its own app bar
-          ? null
-          : AppBar(
-              titleSpacing: 16,
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                activeTrip?.title ?? 'Trippy',
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.3,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (!isMobile) ...[
-                              const SizedBox(width: 8),
-                              rolePill,
-                            ],
-                          ],
-                        ),
-                        if (activeTrip != null)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  activeTrip.destination,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              // Leaves the first line to the title on a phone.
-                              if (isMobile) ...[const SizedBox(width: 8), rolePill],
-                            ],
-                          ),
-                      ],
+    return PopScope(
+      canPop: place == Destination.day,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) ref.read(navigationProvider.notifier).openDay();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          body: wide
+              ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const _SideRail(),
+                  Expanded(
+                    // Clear of the system's buttons, as on tablets
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      right: false,
+                      child: MediaQuery.removePadding(
+                          context: context, removeLeft: true, child: content),
                     ),
                   ),
-                  if (activeTrip != null) ...[
-                    IconButton(
-                      key: const ValueKey('travel_wallet_button'),
-                      icon: const Icon(Icons.wallet_rounded,
-                          color: AppColors.primary),
-                      tooltip: 'Travel Wallet',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => TravelWalletScreen.open(context, ref),
-                    ),
-                    // Hidden on mobile, where the code is on the Trips tab.
-                    if (!isMobile) ...[
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: const Icon(Icons.share_rounded, size: 14),
-                        label: Text(
-                          activeTrip.inviteCode,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w700,
-                            fontSize: 11,
-                          ),
-                        ),
-                        onPressed: () {
-                          ref.read(navTabIndexProvider.notifier).setTab(5); // Switch to trips tab
-                        },
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-              actions: [
-                if (activeTrip != null) ...[
-                  if (isPostTrip) const _PhotoHubButton(),
-                  PopupMenuButton<String>(
-                    key: const ValueKey('trip_header_more_menu'),
-                    icon: Badge(
-                      isLabelVisible: (activeTrip.notes != null &&
-                              activeTrip.notes!.trim().isNotEmpty) ||
-                          activeTrip.links.isNotEmpty ||
-                          activeTrip.attachments.isNotEmpty,
-                      smallSize: 8,
-                      child: const Icon(Icons.more_vert),
-                    ),
-                    tooltip: 'More Options',
-                    onSelected: (val) {
-                      if (val == 'notes') {
-                        EditTripDialog.show(context, ref, activeTrip);
-                      } else if (val == 'offline') {
-                        OfflineSyncDialog.show(context, trip: activeTrip);
-                      } else if (val == 'photos') {
-                        PhotoHubScreen.open(context);
-                      } else if (val == 'group_settings') {
-                        GroupSettingsDialog.show(context, activeTrip);
-                      }
-                    },
-                    constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(
-                        value: 'notes',
-                        child: Row(
-                          children: [
-                            Badge(
-                              isLabelVisible: (activeTrip.notes != null &&
-                                      activeTrip.notes!.trim().isNotEmpty) ||
-                                  activeTrip.links.isNotEmpty ||
-                                  activeTrip.attachments.isNotEmpty,
-                              smallSize: 7,
-                              child: const Icon(Icons.description_outlined,
-                                  size: 20, color: AppColors.primary),
-                            ),
-                            const SizedBox(width: 10),
-                            const Expanded(child: Text('Trip Details & Notes')),
-                          ],
-                        ),
-                      ),
-                      if (!isPostTrip)
-                        const PopupMenuItem(
-                          key: ValueKey('photo_hub_menu_item'),
-                          value: 'photos',
-                          child: Row(
-                            children: [
-                              Icon(Icons.photo_library_outlined,
-                                  size: 20, color: AppColors.primary),
-                              SizedBox(width: 10),
-                              Expanded(child: Text('Photo Hub')),
-                            ],
-                          ),
-                        ),
-                      if (showsGroup)
-                        const PopupMenuItem(
-                          value: 'group_settings',
-                          child: Row(
-                            children: [
-                              Icon(Icons.groups_rounded,
-                                  size: 20, color: AppColors.primary),
-                              SizedBox(width: 10),
-                              Expanded(child: Text('Group Trip Settings')),
-                            ],
-                          ),
-                        ),
-                      const PopupMenuItem(
-                        value: 'offline',
-                        child: Row(
-                          children: [
-                            Icon(Icons.cloud_sync_outlined,
-                                size: 20, color: AppColors.primary),
-                            SizedBox(width: 10),
-                            Expanded(child: Text('Offline Travel Mode')),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const UserAccountButton(),
-                const SizedBox(width: 8),
-              ],
-            ),
-      body: Column(
-        children: [
-          if (currentIndex != 5) const ParticipantLensBar(),
-          Expanded(
-            // Every tab has its own floating button with the same hero tag, which
-            // must not take part in the transition to another screen.
-            child: HeroMode(
-              enabled: false,
-              child: IndexedStack(
-              index: currentIndex,
-              children: [
-                DayPlannerView(
-                  onOpenAddActivity: ([date, act]) => _openAddActivity(act, date),
-                  onActivityTap: (act) => _openAddActivity(act),
-                  onStayTap: _openAddStay,
-                  onFlightTap: (f) => _openAddFlight(f),
-                  onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
-                ),
-                LogisticsView(
-                  onOpenAddActivity: ([date]) => _openAddActivity(null, date),
-                  onActivityTap: (act) => _openAddActivity(act),
-                  onStayTap: _openAddStay,
-                  onFlightTap: (f) => _openAddFlight(f),
-                  onAddStayForDates: (inD, outD) => _openAddStay(null, inD, outD),
-                ),
-                FlightsView(
-                  onAddFlight: _openAddFlight,
-                  onFlightTap: (f) => _openAddFlight(f),
-                ),
-                StaysView(
-                  onAddStay: _openAddStay,
-                  onStayTap: _openAddStay,
-                ),
-                AttractionsView(
-                  onAddActivity: _openAddActivity,
-                  onActivityTap: _openAddActivity,
-                ),
-                TripDashboardScreen(
-                  onTripSelected: () =>
-                      ref.read(navTabIndexProvider.notifier).setTab(0),
-                ),
-              ],
-            ),
-            ),
-          ),
-        ],
+                ])
+              : content,
+          bottomNavigationBar: wide ? null : const _BottomBar(),
+          floatingActionButton:
+              wide || coached ? null : const AddButton(),
+        ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: currentIndex,
-        type: BottomNavigationBarType.fixed,
-        selectedFontSize: 11,
-        unselectedFontSize: 10,
-        onTap: (idx) => ref.read(navTabIndexProvider.notifier).setTab(idx),
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.view_agenda_outlined),
-            activeIcon: Icon(Icons.view_agenda_rounded),
-            label: 'Day',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_view_week_rounded),
-            activeIcon: Icon(Icons.calendar_view_week_sharp),
-            label: 'Itinerary',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.flight_rounded),
-            activeIcon: Icon(Icons.flight_takeoff_rounded),
-            label: 'Flights',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.hotel_outlined),
-            activeIcon: Icon(Icons.hotel_rounded),
-            label: 'Stays',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.explore_outlined),
-            activeIcon: Icon(Icons.explore_rounded),
-            label: 'Activities',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.luggage_outlined),
-            activeIcon: Icon(Icons.luggage_rounded),
-            label: 'Trips',
-          ),
-        ],
-      ),
-      floatingActionButton: canEdit && (currentIndex == 1)
-          ? FloatingActionButton(
-              onPressed: _showQuickAddOptions,
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              tooltip: 'Add Booking or Activity',
-              child: const Icon(Icons.add_rounded, size: 28),
-            )
-          : null,
     );
   }
 }
 
-/// Counts the documents only while the menu is open.
-class _PhotoHubButton extends ConsumerWidget {
-  const _PhotoHubButton();
+extension on Destination {
+  (IconData, IconData, String) get look => switch (this) {
+        Destination.day => (
+            Icons.view_day_outlined,
+            Icons.view_day_rounded,
+            'Day'
+          ),
+        Destination.itinerary => (
+            Icons.view_week_outlined,
+            Icons.view_week_rounded,
+            'Itinerary'
+          ),
+        Destination.plans => (
+            Icons.confirmation_number_outlined,
+            Icons.confirmation_number_rounded,
+            'Plans'
+          ),
+        Destination.trips => (
+            Icons.luggage_outlined,
+            Icons.luggage_rounded,
+            'Trips'
+          ),
+      };
+}
+
+class _BottomBar extends ConsumerWidget {
+  const _BottomBar();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(activeTripPhotoAlbumsProvider).length;
-    return IconButton(
-      key: const ValueKey('photo_hub_button'),
-      icon: Badge(
-        isLabelVisible: count > 0,
-        label: Text('$count'),
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.photo_library_rounded, color: AppColors.primary),
+    final c = context.tide;
+    return Material(
+      key: const ValueKey('bottom_bar'),
+      color: c.surfaceRaised,
+      child: DecoratedBox(
+        decoration:
+            BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+        child: SafeArea(
+          top: false,
+          child: Row(children: [
+            for (final place in Destination.values)
+              Expanded(child: _PlaceButton(place)),
+          ]),
+        ),
       ),
-      tooltip: 'Photo Hub',
-      onPressed: () => PhotoHubScreen.open(context),
     );
   }
+}
+
+class _SideRail extends ConsumerWidget {
+  const _SideRail();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Material(
+        key: const ValueKey('side_rail'),
+        color: context.tide.header,
+        child: SafeArea(
+          right: false,
+          child: SizedBox(
+            width: 92,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(children: [
+                const SizedBox(height: 56, child: AddButton()),
+                const SizedBox(height: TideSpace.s6),
+                for (final place in Destination.values)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _PlaceButton(place, onHeader: true),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+class _PlaceButton extends ConsumerWidget {
+  final Destination place;
+  final bool onHeader;
+  const _PlaceButton(this.place, {this.onHeader = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.tide;
+    final on = ref.watch(navigationProvider) == place;
+    final (icon, chosenIcon, label) = place.look;
+    final (pill, onPill, text) = onHeader
+        ? (
+            c.headerSelected,
+            c.onHeaderSelected,
+            on ? c.onHeader : c.onHeaderMuted
+          )
+        : (c.primaryTint, c.onPrimaryTint, on ? c.ink : c.inkMuted);
+    return Semantics(
+      button: true,
+      selected: on,
+      child: InkWell(
+        key: ValueKey('nav_${place.name}'),
+        onTap: () => ref.read(navigationProvider.notifier).open(place),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: calmMotion(context),
+                width: 58,
+                height: 32,
+                decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: on ? pill : pill.withValues(alpha: 0)),
+                child: Icon(on ? chosenIcon : icon,
+                    size: 24, color: on ? onPill : text),
+              ),
+              const SizedBox(height: 2),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TideText.caption.copyWith(
+                      color: text,
+                      fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Adds to the trip, or a trip on [Destination.trips]. Not there for those who
+/// cannot.
+class AddButton extends ConsumerWidget {
+  const AddButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final place = ref.watch(navigationProvider);
+    if (place == Destination.trips) {
+      final groups = ref.watch(tripsSectionProvider) == TripsSection.groups;
+      return _button(
+        context,
+        key: ValueKey(groups ? 'create_group_fab' : 'create_trip_fab'),
+        tooltip: groups ? 'New group trip' : 'New trip',
+        onPressed: () => groups
+            ? GroupTripDetailScreen.createAndOpen(context)
+            : openTripEditor(context),
+      );
+    }
+    if (ref.watch(activeTripProvider) == null ||
+        !ref.watch(canEditActiveTripProvider) ||
+        ref.watch(participantLensProvider).isPeek) {
+      return const SizedBox.shrink();
+    }
+    return Builder(
+      builder: (context) => _button(
+        context,
+        key: const ValueKey('add_to_trip'),
+        tooltip: 'Add Booking or Activity',
+        onPressed: () => showAddMenu(context, ref),
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context,
+          {required Key key,
+          required String tooltip,
+          required VoidCallback onPressed}) =>
+      FloatingActionButton(
+        key: key,
+        heroTag: null,
+        tooltip: tooltip,
+        onPressed: onPressed,
+        child: const Icon(Icons.add_rounded, size: 28),
+      );
+}
+
+/// What can be added, starting with what fits the screen
+Future<void> showAddMenu(BuildContext context, WidgetRef ref) {
+  final place = ref.read(navigationProvider);
+  final day =
+      place == Destination.day ? ref.read(openDayProvider) : null;
+  final activity = MenuAction(Icons.explore_outlined, 'Activity',
+      () => openActivityEditor(context, date: day),
+      key: const ValueKey('add_activity'));
+  final flight = MenuAction(
+      Icons.flight_rounded, 'Flight', () => openFlightEditor(context),
+      key: const ValueKey('add_flight'));
+  final stay = MenuAction(Icons.bed_outlined, 'Stay',
+      () => openStayEditor(context, checkIn: day),
+      key: const ValueKey('add_stay'));
+  return showActions(
+    context,
+    title: day == null
+        ? 'Add to ${ref.read(activeTripProvider)?.title ?? 'your trip'}'
+        : 'Add to ${DateFormatters.dayHeader.format(day)}',
+    switch ((place, ref.read(plansSectionProvider))) {
+      (Destination.plans, PlansSection.flights) => [flight, activity, stay],
+      (Destination.plans, PlansSection.stays) => [stay, activity, flight],
+      _ => [activity, flight, stay],
+    },
+  );
 }

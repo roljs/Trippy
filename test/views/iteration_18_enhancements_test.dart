@@ -10,6 +10,7 @@ import 'package:trippy/views/common/add_flight_sheet.dart';
 import 'package:trippy/views/common/add_stay_sheet.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/widgets/calendar_itinerary_view.dart';
+import '../helpers/day.dart';
 
 void main() {
   group('Iteration #18 Enhancements Tests', () {
@@ -146,6 +147,7 @@ void main() {
           overrides: [
             activeTripProvider.overrideWithValue(testTrip),
             tripRepositoryProvider.overrideWithValue(FakeTripRepo()),
+            canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -157,15 +159,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify address field with map icon button exists
-      final addressMapIcon = find.widgetWithIcon(IconButton, Icons.location_on_outlined);
+      final addressMapIcon = find.byTooltip('Open in Maps');
       expect(addressMapIcon, findsOneWidget);
 
       // Verify SafeArea wraps content
-      expect(find.byType(SafeArea), findsOneWidget);
+      expect(find.byType(SafeArea), findsWidgets);
 
       // Verify existing notes and links are loaded
       expect(find.text('High floor requested'), findsOneWidget);
-      await tester.tap(find.textContaining('Docs & Links'));
+      await tester.tap(keyed('sheet_tab_docs'));
       await tester.pumpAndSettle();
       expect(find.text('hyatt.com'), findsOneWidget);
       expect(find.text('hotel_voucher.pdf'), findsOneWidget);
@@ -178,6 +180,7 @@ void main() {
           overrides: [
             activeTripProvider.overrideWithValue(testTrip),
             tripRepositoryProvider.overrideWithValue(FakeTripRepo()),
+            canEditActiveTripProvider.overrideWithValue(true),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -189,15 +192,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify departure and arrival airport map icons exist
-      final airportMapIcons = find.widgetWithIcon(IconButton, Icons.location_on_outlined);
+      final airportMapIcons = find.byTooltip('Open in Maps');
       expect(airportMapIcons, findsNWidgets(2));
 
       // Verify SafeArea wraps content
-      expect(find.byType(SafeArea), findsOneWidget);
+      expect(find.byType(SafeArea), findsWidgets);
 
       // Verify notes, links and attachments
       expect(find.text('Window seat 12A'), findsOneWidget);
-      await tester.tap(find.textContaining('Docs & Links'));
+      await tester.tap(keyed('sheet_tab_docs'));
       await tester.pumpAndSettle();
       expect(find.text('ana.co.jp'), findsOneWidget);
       expect(find.text('boarding_pass.pdf'), findsOneWidget);
@@ -210,6 +213,7 @@ void main() {
           overrides: [
             activeTripProvider.overrideWithValue(testTrip),
             tripRepositoryProvider.overrideWithValue(FakeTripRepo()),
+            canEditActiveTripProvider.overrideWithValue(true),
             activeTripStaysProvider.overrideWith((ref) => Stream.value([testStay])),
             activeTripFlightsProvider.overrideWith((ref) => Stream.value([testFlight])),
           ],
@@ -223,16 +227,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify location map icon
-      final locMapIcon = find.widgetWithIcon(IconButton, Icons.location_on_outlined);
+      final locMapIcon = find.byTooltip('Open in Maps');
       expect(locMapIcon, findsOneWidget);
 
       // Verify SafeArea wraps content
-      expect(find.byType(SafeArea), findsOneWidget);
+      expect(find.byType(SafeArea), findsWidgets);
 
       // Verify notes, links and attachments
-      // Once in the field and once in the summary above it.
-      expect(find.text('Entry tickets reserved online'), findsNWidgets(2));
-      await tester.tap(find.textContaining('Docs & Links'));
+      expect(find.text('Entry tickets reserved online'), findsOneWidget);
+      await tester.tap(keyed('sheet_tab_docs'));
       await tester.pumpAndSettle();
       expect(find.text('fng.or.jp'), findsOneWidget);
       expect(find.text('ticket_qr.png'), findsOneWidget);
@@ -265,26 +268,26 @@ void main() {
 
       // Verify bulb and map buttons are present in the top bar with their keys
       final bulbButton = find.byKey(const ValueKey('floating_suggestions_bulb'));
-      final mapButton = find.byKey(const ValueKey('floating_map_button'));
+      final mapButton = find.byKey(const ValueKey('header_map_button'));
       expect(bulbButton, findsOneWidget);
       expect(mapButton, findsOneWidget);
 
       // Verify initially on Day 1
-      expect(find.textContaining('Day 1 of 4'), findsOneWidget);
+      expectOpenDay(testTrip.daysList[0]);
 
       // Test horizontal swipe left to go to Day 2
-      await tester.fling(find.byType(DayPlannerView), const Offset(-400, 0), 1000);
+      await tester.fling(keyed('day_swipe'), const Offset(-400, 0), 1000);
       await tester.pumpAndSettle();
 
       // Verify we navigated to Day 2
-      expect(find.textContaining('Day 2 of 4'), findsOneWidget);
+      expectOpenDay(testTrip.daysList[1]);
 
       // Test horizontal swipe right to go back to Day 1
-      await tester.fling(find.byType(DayPlannerView), const Offset(400, 0), 1000);
+      await tester.fling(keyed('day_swipe'), const Offset(400, 0), 1000);
       await tester.pumpAndSettle();
 
       // Verify we returned to Day 1
-      expect(find.textContaining('Day 1 of 4'), findsOneWidget);
+      expectOpenDay(testTrip.daysList[0]);
     });
   });
 }

@@ -4,8 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/main.dart';
 import 'package:trippy/views/day_planner/day_planner_view.dart';
 import 'package:trippy/views/logistics/widgets/day_column_widget.dart';
-import 'package:trippy/views/logistics/widgets/stay_header_bridge_widget.dart';
-import 'package:trippy/views/logistics/widgets/trip_endcap_stay_bridge_widget.dart';
 
 void main() {
   testWidgets('Trippy app loads and renders navigation scaffold with Day Planner default', (WidgetTester tester) async {
@@ -26,49 +24,43 @@ void main() {
     expect(find.text('Japan Odyssey: Tokyo & Kyoto'), findsOneWidget);
     expect(find.text('Day'), findsOneWidget);
     expect(
-        find.descendant(
-          of: find.byType(BottomNavigationBar),
-          matching: find.text('Itinerary'),
-        ),
+        find.byKey(const ValueKey('nav_itinerary')),
         findsOneWidget);
-    expect(find.text('Flights'), findsOneWidget);
-    expect(find.text('Stays'), findsOneWidget);
-    expect(find.text('Activities'), findsOneWidget);
+    expect(find.text('Plans'), findsOneWidget);
     expect(find.text('Trips'), findsOneWidget);
 
     // Verify DayPlannerView is rendered as the first and default view
     expect(find.byType(DayPlannerView), findsOneWidget);
 
     // Switch to Itinerary tab
-    await tester.tap(find.descendant(
-      of: find.byType(BottomNavigationBar),
-      matching: find.text('Itinerary'),
-    ));
+    await tester.tap(find.byKey(const ValueKey('nav_itinerary')));
     await tester.pumpAndSettle();
 
     // Verify day columns and stay bridges render
     expect(find.byType(DayColumnWidget), findsWidgets);
-    expect(find.byType(StayHeaderBridgeWidget), findsWidgets);
-    expect(find.byType(TripEndcapStayBridgeWidget), findsNWidgets(2));
-    expect(find.text('START'), findsOneWidget);
-    expect(find.text('FINISH'), findsOneWidget);
+    expect(find.byKey(const ValueKey('board_start')), findsOneWidget);
+    expect(find.byKey(const ValueKey('board_finish')), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
+    expect(find.text('Finish'), findsOneWidget);
 
     // Verify hotel stay bridge text and night segmentation
     expect(find.text('Grand Hyatt Tokyo'), findsOneWidget);
-    expect(find.text('2 nights'), findsWidgets);
-    expect(find.text('Night 1 • Tokyo'), findsWidgets);
-    expect(find.text('Night 2 • Tokyo'), findsWidgets);
+    expect(find.textContaining('2 nights'), findsWidgets);
+    expect(find.text('Night 1, Tokyo'), findsWidgets);
+    expect(find.text('Night 2, Tokyo'), findsWidgets);
 
     // Verify day locations render in day headers
-    expect(find.text('Japan'), findsWidgets);
-    expect(find.text('Tokyo'), findsWidgets);
+    expect(find.textContaining('Japan'), findsWidgets);
+    expect(find.textContaining('Tokyo'), findsWidgets);
 
-    // Tap on Flights tab
+    // Plans has flights, stays and activities
+    await tester.tap(find.byKey(const ValueKey('nav_plans')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Flights'));
     await tester.pumpAndSettle();
 
-    expect(find.text('All Nippon Airways'), findsOneWidget);
-    expect(find.text('Japan Airlines'), findsOneWidget);
+    expect(find.textContaining('All Nippon Airways'), findsOneWidget);
+    expect(find.textContaining('Japan Airlines'), findsOneWidget);
 
     // Tap on Stays tab
     await tester.tap(find.text('Stays'));
@@ -76,7 +68,7 @@ void main() {
 
     expect(find.text('Grand Hyatt Tokyo'), findsOneWidget);
     expect(find.text('The Celestine Kyoto Gion'), findsOneWidget);
-    expect(find.text('2 NIGHTS'), findsWidgets);
+    expect(find.textContaining('2 nights'), findsWidgets);
 
     // Tap on Activities tab
     await tester.tap(find.text('Activities'));
@@ -89,8 +81,9 @@ void main() {
     await tester.tap(find.text('Trips'));
     await tester.pumpAndSettle();
 
-    expect(find.text('My Trips'), findsOneWidget);
-    expect(find.text('Code: TYO-8821'), findsOneWidget);
-    expect(find.text('Code: ITA-4029'), findsOneWidget); // Trip 2
+    expect(find.text('Italian Dolce Vita: Rome, Florence & Amalfi'), findsWidgets);
+    expect(
+        find.byKey(const ValueKey('trip_card_actions_trip_japan_2026')),
+        findsOneWidget);
   });
 }

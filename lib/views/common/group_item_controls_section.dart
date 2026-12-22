@@ -1,367 +1,292 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/app_colors.dart';
+
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/plan_actions.dart';
 import '../../state/trip_providers.dart';
+import '../plans/plan_parts.dart';
+import '../ui/ui.dart';
 
-/// Pay-as-you-go Group Trip controls embedded in Activity, Stay, and Flight sheets.
-/// Renders nothing for solo/couple trips not linked to a Group Trip.
+/// How a flight, stay or activity is shared in a group trip, in its editor.
+/// Shows nothing for a trip without a group.
 class GroupItemControlsSection extends ConsumerWidget {
   final GroupItemType itemType;
-  final bool isEditingExisting;
-  final bool isGroupItem;
-  final String? groupId;
-  final String? ownerTripId;
-  final String? ownerPartyName;
-  final List<String>? participantTripIds;
-  final List<String> excludedTripIds;
+
+  /// Null for a new item
+  final Object? item;
   final bool isVisibleToGroup;
   final ValueChanged<bool> onVisibilityChanged;
-  final Future<void> Function(List<String>? participantTripIds)? onUpgradeToGroup;
-  final Future<void> Function()? onDowngradeFromGroup;
-  final Future<void> Function(GroupPartySummary newOwner)? onTransferOwnership;
-  final Future<void> Function(List<String>? participantTripIds)?
-      onUpdateParticipants;
-  final Future<void> Function(bool isParticipating)? onToggleParticipation;
-  final VoidCallback? onQuickAddLinkedPersonalActivity;
-  final String? quickAddLinkedLabel;
 
-  const GroupItemControlsSection({
-    super.key,
-    required this.itemType,
-    required this.isEditingExisting,
-    required this.isGroupItem,
-    this.groupId,
-    this.ownerTripId,
-    this.ownerPartyName,
-    this.participantTripIds,
-    this.excludedTripIds = const [],
-    required this.isVisibleToGroup,
-    required this.onVisibilityChanged,
-    this.onUpgradeToGroup,
-    this.onDowngradeFromGroup,
-    this.onTransferOwnership,
-    this.onUpdateParticipants,
-    this.onToggleParticipation,
-    this.onQuickAddLinkedPersonalActivity,
-    this.quickAddLinkedLabel,
-  });
+  /// Adds something of the user's own that goes with the group's item
+  final VoidCallback? onQuickAdd;
+  final String? quickAddLabel;
 
-  Future<List<String>?> _pickParticipantsDialog(
-    BuildContext context,
-    TripGroup group,
-    String ownTripId,
-    List<String>? currentSelection,
-  ) async {
-    final allParties = group.sortedParties;
-    bool selectAll = currentSelection == null;
-    final selected = currentSelection != null
-        ? Set<String>.from(currentSelection)
-        : allParties.map((p) => p.tripId).toSet();
+  const GroupItemControlsSection(
+      {super.key,
+      required this.itemType,
+      required this.item,
+      required this.isVisibleToGroup,
+      required this.onVisibilityChanged,
+      this.onQuickAdd,
+      this.quickAddLabel});
 
-    final result = await showDialog<({bool all, Set<String> ids})>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Participants for Group ${itemType.displayName}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CheckboxListTile(
-                  value: selectAll,
-                  title: const Text('All Group Participants'),
-                  onChanged: (v) {
-                    setLocal(() {
-                      selectAll = v ?? true;
-                      if (selectAll) {
-                        selected
-                          ..clear()
-                          ..addAll(allParties.map((p) => p.tripId));
-                      }
-                    });
-                  },
-                ),
-                const Divider(),
-                for (final p in allParties)
-                  CheckboxListTile(
-                    value: selectAll || selected.contains(p.tripId),
-                    title: Text(
-                      p.tripId == ownTripId
-                          ? '${p.displayName} (You)'
-                          : p.displayName,
-                    ),
-                    onChanged: p.tripId == ownTripId
-                        ? null
-                        : (v) {
-                            setLocal(() {
-                              selectAll = false;
-                              if (v == true) {
-                                selected.add(p.tripId);
-                              } else {
-                                selected.remove(p.tripId);
-                              }
-                            });
-                          },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, (all: selectAll, ids: selected)),
-              child: const Text('Confirm'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == null) return null;
-    return result.all ? null : result.ids.toList();
-  }
+  String get _kind => itemType.displayName.toLowerCase();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activeTrip = ref.watch(activeTripProvider);
+    final trip = ref.watch(activeTripProvider);
     final group = ref.watch(activeGroupProvider).value;
-    final canEditTrip = ref.watch(canEditActiveTripProvider);
-
-    if (activeTrip == null || !activeTrip.isInGroup || group == null) {
+    if (trip == null || !trip.isInGroup || group == null) {
       return const SizedBox.shrink();
     }
+    final canEdit = ref.watch(canEditActiveTripProvider);
+    final owner = item == null ? null : ownerOf(item!);
+    final Widget section;
+    if (owner == null || !owner.isGroupItem) {
+      section = _personal(context, ref, canEdit);
+    } else if (owner.ownerTripId == trip.id) {
+      section = _own(context, ref, trip, group, owner, canEdit);
+    } else {
+      section = _others(context, ref, trip, owner, canEdit);
+    }
+    return KeyedSubtree(
+        key: const ValueKey('group_item_controls_section'), child: section);
+  }
 
-    final isOwnedByMyParty = !isGroupItem || ownerTripId == activeTrip.id;
-    final totalParties = group.partyTrips.length;
-    final activePartiesCount = participantTripIds == null
-        ? (totalParties - excludedTripIds.length).clamp(0, totalParties)
-        : participantTripIds!
-            .where((id) => !excludedTripIds.contains(id))
-            .length;
-    final amParticipating = !excludedTripIds.contains(activeTrip.id) &&
-        (participantTripIds == null ||
-            participantTripIds!.contains(activeTrip.id));
-    final otherParties =
-        group.sortedParties.where((p) => p.tripId != activeTrip.id).toList();
+  /// Runs [action] and closes the editor, whose item has changed.
+  Future<void> _change(BuildContext context, Future<void> Function() action,
+      {required String failed, required String done}) async {
+    final navigator = Navigator.of(context);
+    if (await attempt(context, action, failed: failed, done: done) &&
+        context.mounted) {
+      navigator.maybePop();
+    }
+  }
 
-    return Container(
-      key: const ValueKey('group_item_controls_section'),
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isGroupItem
-            ? AppColors.primaryContainer.withValues(alpha: 0.35)
-            : Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isGroupItem
-              ? AppColors.primary.withValues(alpha: 0.35)
-              : AppColors.border,
+  Widget _personal(BuildContext context, WidgetRef ref, bool canEdit) =>
+      RowBlock(children: [
+        SwitchEntry(
+          key: const ValueKey('item_group_visibility_toggle'),
+          title: 'Show it to the group',
+          subtitle: isVisibleToGroup
+              ? 'The others can see this $_kind'
+              : 'Only your party sees this $_kind',
+          value: isVisibleToGroup,
+          onChanged: canEdit ? onVisibilityChanged : null,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!isGroupItem) ...[
-            Row(
-              children: [
-                const Icon(Icons.groups_rounded, size: 16, color: AppColors.primary),
-                const SizedBox(width: 6),
-                const Text(
-                  'Group Visibility',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const Spacer(),
-                ChoiceChip(
-                  key: const ValueKey('item_group_visibility_toggle'),
-                  avatar: Icon(
-                    isVisibleToGroup ? Icons.visibility_outlined : Icons.lock_outline,
-                    size: 14,
-                    color: isVisibleToGroup ? AppColors.primary : AppColors.textSecondary,
-                  ),
-                  label: Text(
-                    isVisibleToGroup ? 'Visible to Group' : 'Private',
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                  ),
-                  selected: isVisibleToGroup,
-                  onSelected: canEditTrip ? onVisibilityChanged : null,
-                ),
-              ],
-            ),
-            if (isEditingExisting && canEditTrip && onUpgradeToGroup != null) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const ValueKey('upgrade_to_group_button'),
-                  icon: const Icon(Icons.arrow_upward_rounded, size: 16),
-                  label: Text('Upgrade to Group ${itemType.displayName}'),
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text('Upgrade to Group ${itemType.displayName}?'),
-                        content: Text(
-                          'This ${itemType.displayName.toLowerCase()} will appear in all group participants\' views and sync live updates. Your party remains the sole owner. Linked activities stay personal.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Upgrade'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true) {
-                      await onUpgradeToGroup!(null);
+        if (item != null && canEdit)
+          RowEntry(
+            key: const ValueKey('upgrade_to_group_button'),
+            icon: Icons.groups_outlined,
+            title: 'Share as a group $_kind',
+            subtitle: 'It joins the plans of every party',
+            onTap: () async {
+              final navigator = Navigator.of(context);
+              if (await sharePlan(context, ref, item!) && context.mounted) {
+                navigator.pop();
+              }
+            },
+          ),
+      ]);
+
+  Widget _own(BuildContext context, WidgetRef ref, Trip trip, TripGroup group,
+      PlanOwner owner, bool canEdit) {
+    final repo = ref.read(tripRepositoryProvider);
+    final taking = [
+      for (final p in group.sortedParties)
+        if ((owner.participantTripIds?.contains(p.tripId) ?? true) &&
+            !owner.excludedTripIds.contains(p.tripId))
+          p,
+    ];
+    final others =
+        group.sortedParties.where((p) => p.tripId != trip.id).toList();
+    String name(GroupPartySummary p) =>
+        p.tripId == trip.id ? 'You' : p.displayName;
+
+    return TintPanel(
+      icon: Icons.groups_outlined,
+      title: 'Group $_kind',
+      end: 'You own it',
+      children: [
+        RowEntry(
+          key: const ValueKey('group_item_participants_chip'),
+          icon: Icons.people_outline_rounded,
+          title: 'Taking part',
+          subtitle: taking.length == group.partyTrips.length
+              ? 'Everyone in the group'
+              : '${taking.length} of ${group.partyTrips.length} parties: '
+                  '${taking.map(name).join(', ')}',
+          onTap: !canEdit
+              ? null
+              : () async {
+                  final choice = await _chooseParticipants(
+                      context, group, trip.id, owner.participantTripIds);
+                  if (choice == null || !context.mounted) return;
+                  await _change(
+                    context,
+                    () => ref
+                        .read(planActionsProvider)
+                        .setParticipants(item!, choice.ids),
+                    failed: 'Who takes part could not be changed',
+                    done: 'Who takes part was changed',
+                  );
+                },
+        ),
+        if (canEdit && others.isNotEmpty)
+          RowEntry(
+            key: const ValueKey('transfer_ownership_button'),
+            icon: Icons.swap_horiz_rounded,
+            title: 'Hand over to another party',
+            subtitle: 'They can then change it, and you no longer can',
+            onTap: () => showActions(
+              context,
+              title: 'Hand over to',
+              [
+                for (final p in others)
+                  MenuAction(Icons.person_outline_rounded, p.displayName,
+                      () async {
+                    if (!await confirm(context,
+                            title: 'Hand over to ${p.displayName}?',
+                            text: 'Only they can then change this $_kind, or '
+                                'hand it back.',
+                            action: 'Hand over') ||
+                        !context.mounted) {
+                      return;
                     }
-                  },
-                ),
-              ),
-            ],
-          ] else if (isOwnedByMyParty) ...[
-            Row(
-              children: [
-                const Icon(Icons.groups_rounded, size: 16, color: AppColors.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Group ${itemType.displayName} • Owned by ${ownerPartyName ?? activeTrip.groupPartyName ?? 'Your Party'}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (onUpdateParticipants != null && canEditTrip)
-                  ActionChip(
-                    key: const ValueKey('group_item_participants_chip'),
-                    avatar: const Icon(Icons.people_outline, size: 15),
-                    label: Text(
-                      '$activePartiesCount of $totalParties parties',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    onPressed: () async {
-                      final updated = await _pickParticipantsDialog(
-                        context,
-                        group,
-                        activeTrip.id,
-                        participantTripIds,
-                      );
-                      // Only invoke when user didn't dismiss cancel
-                      if (context.mounted) {
-                        await onUpdateParticipants!(updated);
-                      }
-                    },
-                  ),
-                if (onTransferOwnership != null &&
-                    canEditTrip &&
-                    otherParties.isNotEmpty)
-                  PopupMenuButton<GroupPartySummary>(
-                    key: const ValueKey('transfer_ownership_button'),
-                    onSelected: (party) async {
-                      await onTransferOwnership!(party);
-                    },
-                    itemBuilder: (_) => otherParties
-                        .map((p) => PopupMenuItem(
-                              value: p,
-                              child: Text('Transfer to ${p.displayName}'),
-                            ))
-                        .toList(),
-                    child: Chip(
-                      avatar: const Icon(Icons.swap_horiz_rounded, size: 15),
-                      label: const Text(
-                        'Transfer Ownership',
-                        style: TextStyle(fontSize: 11.5),
+                    await _change(
+                      context,
+                      () => repo.transferGroupItemOwnership(
+                        groupId: owner.groupId!,
+                        itemType: itemType,
+                        itemId: owner.id,
+                        newOwnerTripId: p.tripId,
+                        newOwnerPartyName: p.displayName,
                       ),
-                    ),
-                  ),
-                if (onDowngradeFromGroup != null && canEditTrip)
-                  ActionChip(
-                    key: const ValueKey('downgrade_from_group_button'),
-                    avatar: const Icon(Icons.arrow_downward_rounded, size: 15),
-                    label: const Text(
-                      'Downgrade to My Trip',
-                      style: TextStyle(fontSize: 11.5),
-                    ),
-                    onPressed: () async {
-                      await onDowngradeFromGroup!();
-                    },
-                  ),
+                      failed: 'It could not be handed over',
+                      done: '${p.displayName} can change it now',
+                    );
+                  }),
               ],
             ),
-          ] else ...[
-            Row(
-              children: [
-                const Icon(Icons.groups_rounded, size: 16, color: AppColors.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Group ${itemType.displayName} • Owner: ${ownerPartyName ?? 'Peer'} (Read-only)',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
+          ),
+        if (canEdit)
+          RowEntry(
+            key: const ValueKey('downgrade_from_group_button'),
+            icon: Icons.undo_rounded,
+            title: 'Make it only yours again',
+            subtitle: 'The others stop seeing it in their plans',
+            onTap: () async {
+              if (!await confirm(context,
+                      title: 'Make it only yours again?',
+                      text: 'It disappears from the plans of the other '
+                          'parties.',
+                      action: 'Only mine') ||
+                  !context.mounted) {
+                return;
+              }
+              await _change(
+                context,
+                () => ref.read(planActionsProvider).takeBack(trip, item!),
+                failed: 'It could not be changed',
+                done: 'It is only yours again',
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _others(BuildContext context, WidgetRef ref, Trip trip,
+      PlanOwner owner, bool canEdit) {
+    final taking = !owner.excludedTripIds.contains(trip.id) &&
+        (owner.participantTripIds?.contains(trip.id) ?? true);
+    return RowBlock(children: [
+      SwitchEntry(
+        key: const ValueKey('group_item_participation_toggle'),
+        title: switch (itemType) {
+          GroupItemType.stay => 'We\'re staying here',
+          GroupItemType.flight => 'We\'re on this flight',
+          GroupItemType.activity => 'We\'re taking part',
+        },
+        subtitle: switch (itemType) {
+          GroupItemType.activity => 'Turn off if you do something else',
+          _ => 'Turn off if you booked something else',
+        },
+        value: taking,
+        onChanged: !canEdit
+            ? null
+            : (joins) => _change(
+                  context,
+                  () => ref
+                      .read(tripRepositoryProvider)
+                      .setGroupItemParticipation(
+                        groupId: owner.groupId!,
+                        itemType: itemType,
+                        itemId: owner.id,
+                        partyTripId: trip.id,
+                        isParticipating: joins,
+                      ),
+                  failed: 'It could not be changed',
+                  done: joins
+                      ? 'It is in your plans'
+                      : 'It is no longer in your plans',
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (onToggleParticipation != null && canEditTrip)
-                  ChoiceChip(
-                    key: const ValueKey('group_item_participation_toggle'),
-                    avatar: Icon(
-                      amParticipating
-                          ? Icons.check_circle_outline
-                          : Icons.remove_circle_outline,
-                      size: 15,
-                    ),
-                    label: Text(
-                      amParticipating ? 'Joining (Tap to Opt Out)' : 'Opted Out (Tap to Join)',
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                    ),
-                    selected: amParticipating,
-                    onSelected: (val) => onToggleParticipation!(val),
-                  ),
-                if (onQuickAddLinkedPersonalActivity != null &&
-                    quickAddLinkedLabel != null &&
-                    canEditTrip)
-                  ActionChip(
-                    key: ValueKey('group_quick_add_linked_${itemType.name}'),
-                    avatar: const Icon(Icons.add_circle_outline, size: 15),
-                    label: Text(
-                      quickAddLinkedLabel!,
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    onPressed: onQuickAddLinkedPersonalActivity,
-                  ),
-              ],
-            ),
-          ],
-        ],
       ),
+      if (onQuickAdd != null && quickAddLabel != null && canEdit)
+        RowEntry(
+          key: ValueKey('group_quick_add_linked_${itemType.name}'),
+          icon: Icons.add_rounded,
+          title: quickAddLabel!,
+          onTap: onQuickAdd,
+        ),
+    ]);
+  }
+
+  /// Null if the user does not change anything. Ids are null for everyone.
+  Future<({List<String>? ids})?> _chooseParticipants(BuildContext context,
+      TripGroup group, String ownId, List<String>? current) {
+    final parties = group.sortedParties;
+    final chosen = {...current ?? parties.map((p) => p.tripId), ownId};
+    return showEditor<({List<String>? ids})>(
+      context,
+      (context) => StatefulBuilder(builder: (context, setState) {
+        final everyone = parties.every((p) => chosen.contains(p.tripId));
+        return SheetFrame(
+          title: 'Who takes part?',
+          footer: FilledButton(
+            key: const ValueKey('save_participants'),
+            onPressed: () => Navigator.pop(
+                context, (ids: everyone ? null : chosen.toList())),
+            child: const Text('Done'),
+          ),
+          children: [
+            RowBlock(children: [
+              SwitchEntry(
+                title: 'Everyone',
+                subtitle: 'Also parties that join later',
+                value: everyone,
+                onChanged: (on) => setState(() {
+                  chosen
+                    ..clear()
+                    ..add(ownId);
+                  if (on) chosen.addAll(parties.map((p) => p.tripId));
+                }),
+              ),
+              for (final p in parties)
+                SwitchEntry(
+                  title: p.tripId == ownId ? '${p.displayName} (you)' : p.displayName,
+                  value: chosen.contains(p.tripId),
+                  onChanged: p.tripId == ownId
+                      ? null
+                      : (on) => setState(() => on
+                          ? chosen.add(p.tripId)
+                          : chosen.remove(p.tripId)),
+                ),
+            ]),
+          ],
+        );
+      }),
     );
   }
 }

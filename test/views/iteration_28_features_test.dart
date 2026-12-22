@@ -18,6 +18,8 @@ import 'package:trippy/views/settings/settings_screen.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:trippy/services/auth/auth_service.dart';
+import '../helpers/day.dart';
+import '../helpers/group_trip_fixtures.dart';
 
 class _FakeActiveTripIdNotifier extends ActiveTripIdNotifier {
   final String? _initialId;
@@ -151,7 +153,7 @@ void main() {
       // Action chips underneath From/To are removed in Iteration #30
       expect(find.byKey(const ValueKey('activity_chip_to_act_wat_pho')), findsNothing);
 
-      // Tap "Show Directions" button closes dialog
+      // Opening the directions closes dialog
       final showDirectionsBtn = find.byKey(const ValueKey('show_directions_button'));
       expect(showDirectionsBtn, findsOneWidget);
       await tester.tap(showDirectionsBtn);
@@ -291,6 +293,7 @@ void main() {
       expect(firstCheckbox, findsOneWidget);
 
       // Edit an activity's location field to show save icon
+      await tapKey(tester, 'route_stop_stop_act_act_museum');
       final museumLocField = find.byKey(const ValueKey('route_stop_location_field_stop_act_act_museum'));
       expect(museumLocField, findsOneWidget);
 
@@ -310,7 +313,7 @@ void main() {
       expect(updatedMuseum.location, equals('Bangkok National Museum Updated'));
 
       // Close dialog
-      await tester.tap(find.byKey(const ValueKey('day_route_close_button')));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(DayRouteDirectionsDialog), findsNothing);
     });
@@ -340,18 +343,17 @@ void main() {
       final homeCard = find.byKey(const ValueKey('settings_home_location_card'));
       expect(homeCard, findsOneWidget);
 
-      final homeField = find.byKey(const Key('home_location_text_field'));
-      expect(homeField, findsOneWidget);
-
-      await tester.enterText(homeField, '742 Evergreen Terrace, Springfield');
+      await tapKey(tester, 'settings_home_location_card');
+      await tester.enterText(keyed('home_location_text_field'),
+          '742 Evergreen Terrace, Springfield');
       await tester.pumpAndSettle();
+      await tapKey(tester, 'save_home_location_button');
 
-      final saveHomeBtn = find.byKey(const Key('save_home_location_button'));
-      expect(saveHomeBtn, findsOneWidget);
-      await tester.tap(saveHomeBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Home location saved successfully'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: homeCard,
+              matching: find.text('742 Evergreen Terrace, Springfield')),
+          findsOneWidget);
     });
 
     testWidgets('Req 3.2: Create new trip prepopulates start & finish with Home',
@@ -375,21 +377,17 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: const MaterialApp(
-            home: TripDashboardScreen(),
+            home: Scaffold(body: TripDashboardScreen()),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Click Add Trip FAB
-      final addTripBtn = find.byKey(const ValueKey('create_trip_fab'));
-      expect(addTripBtn, findsOneWidget);
-      await tester.tap(addTripBtn);
-      await tester.pumpAndSettle();
+      // The button of the app opens the same editor
+      await tapKey(tester, 'empty_new_trip');
 
-      // In the create trip dialog, Starting Location and Finishing Location should be 'Home'
-      final startingLocationField = find.widgetWithText(TextField, 'Home');
-      expect(startingLocationField, findsWidgets);
+      // The start and finish are 'Home'
+      expect(find.widgetWithText(TextField, 'Home'), findsWidgets);
     });
 
     testWidgets('Req 3.3 & 3.4: Home moniker formatting and expansion helpers',
@@ -442,10 +440,10 @@ void main() {
       final scrollViewFinder = find.byKey(const ValueKey('day_planner_timeline_scroll_view'));
       expect(scrollViewFinder, findsOneWidget);
 
-      final scrollable = tester.state<ScrollableState>(find.descendant(
-        of: scrollViewFinder,
-        matching: find.byType(Scrollable),
-      ));
+      final scrollable = tester.state<ScrollableState>(find
+          .descendant(
+              of: scrollViewFinder, matching: find.byType(Scrollable))
+          .first);
 
       // Scroll to 300.0
       scrollable.position.jumpTo(300.0);
@@ -453,16 +451,13 @@ void main() {
       expect(scrollable.position.pixels, equals(300.0));
 
       // Toggle header to expanded mode via double-tap
-      final headerGesture = find.byKey(const ValueKey('day_planner_header_double_tap_gesture'));
-      await tester.tap(headerGesture);
-      await tester.pumpAndSettle();
+      await toggleHeader(tester);
 
       // Scroll offset should still be 300.0
       expect(scrollable.position.pixels, equals(300.0));
 
       // Toggle back to compact mode
-      await tester.tap(headerGesture);
-      await tester.pumpAndSettle();
+      await toggleHeader(tester);
 
       // Scroll offset should still be 300.0
       expect(scrollable.position.pixels, equals(300.0));

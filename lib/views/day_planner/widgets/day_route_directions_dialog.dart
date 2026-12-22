@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/home_location_helper.dart';
 import '../../../core/utils/map_launcher_helper.dart';
 import '../../../data/repositories/trip_repository.dart';
 import '../../../models/models.dart';
+import '../../ui/ui.dart';
 
 enum RouteStopType { wakeUp, activity, sleepAt }
 
@@ -72,9 +73,9 @@ class DayRouteDirectionsDialog extends StatefulWidget {
     String? configuredHomeAddress,
     TripRepository? repo,
   }) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => DayRouteDirectionsDialog(
+    return showEditor<void>(
+      context,
+      (_) => DayRouteDirectionsDialog(
         trip: trip,
         date: date,
         dayNumber: dayNumber,
@@ -98,6 +99,9 @@ class _DayRouteDirectionsDialogState extends State<DayRouteDirectionsDialog> {
   late final List<RouteStopItem> _stops;
   final Map<String, TextEditingController> _controllers = {};
   bool _showTransportStops = false;
+
+  /// The stop whose address is being changed
+  RouteStopItem? _open;
 
   @override
   void initState() {
@@ -252,7 +256,7 @@ class _DayRouteDirectionsDialogState extends State<DayRouteDirectionsDialog> {
   }
 
   List<RouteStopItem> get _visibleStops => _showTransportStops
-      ? _stops
+      ? _stops.toList()
       : _stops
           .where((s) => s.activity?.category != ActivityCategory.transport)
           .toList();
@@ -299,20 +303,14 @@ class _DayRouteDirectionsDialogState extends State<DayRouteDirectionsDialog> {
           item.initialLocation = newLoc;
           item.isLocationDirty = false;
           item.isSaving = false;
+          _open = null;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Location saved for "${item.name}"'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        showMessage(context, 'Address of ${item.name} saved');
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => item.isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save location: $e')),
-        );
+        showMessage(context, 'The address couldn\'t be saved. Try again.');
       }
     }
   }
@@ -323,13 +321,7 @@ class _DayRouteDirectionsDialogState extends State<DayRouteDirectionsDialog> {
         .toList();
 
     if (selectedStops.length < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Please select at least 2 stops with valid addresses for directions.'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      showMessage(context, 'Choose at least 2 stops with an address.');
       return;
     }
 
@@ -362,441 +354,200 @@ class _DayRouteDirectionsDialogState extends State<DayRouteDirectionsDialog> {
     );
   }
 
+  void _toggle(RouteStopItem item) {
+    if (!item.isSelected && _selectedCount >= 10) {
+      showMessage(context, 'Google Maps takes up to 10 stops.');
+      return;
+    }
+    setState(() => item.isSelected = !item.isSelected);
+  }
+
+  /// [to] is the place in the list without the stop that moves.
+  void _move(int from, int to) => setState(() {
+        final visible = _visibleStops;
+        final item = visible.removeAt(from);
+        _stops.remove(item);
+        _stops.insert(
+            to < visible.length
+                ? _stops.indexOf(visible[to])
+                : _stops.indexOf(visible.last) + 1,
+            item);
+      });
+
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
-    final visibleStops = _visibleStops;
-
-    return Dialog(
+    final c = context.tide;
+    // A list of its own, since moving changes it
+    final stops = _visibleStops.toList();
+    final transport = _stops
+        .where((s) => s.activity?.category == ActivityCategory.transport)
+        .length;
+    return SheetFrame(
       key: const ValueKey('day_route_directions_dialog'),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 40,
-        vertical: 24,
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: isMobile ? double.infinity : 580,
-          maxHeight: 680,
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(isMobile ? 12 : 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.map_rounded,
-                        color: AppColors.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Day ${widget.dayNumber} Route Directions',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'Select & reorder up to 10 stops for Google Maps route ($_selectedCount/10 selected)',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('day_route_close_button'),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              // Iteration #33 Requirement 1:
-              // Toggle at top allowing to show or hide locations from Transport Activities (hidden by default)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.transportContainer.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: AppColors.transport.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.directions_car_rounded,
-                        size: 16, color: AppColors.transport),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Show Transport activities',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    Switch.adaptive(
-                      key: const ValueKey('day_route_show_transport_toggle'),
-                      value: _showTransportStops,
-                      activeTrackColor: AppColors.primary,
-                      onChanged: (val) {
-                        setState(() => _showTransportStops = val);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // Info Banner
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.grey.shade300, width: 0.8),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline_rounded,
-                        size: 16, color: AppColors.textSecondary),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Drag handles to change order. Edit locations and tap 💾 to save changes to activities.',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.textSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // Stops Reorderable List
-              Expanded(
-                child: ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  itemCount: visibleStops.length,
-                  onReorderItem: (oldIndex, newIndex) {
-                    setState(() {
-                      final item = visibleStops[oldIndex];
-                      final realOldIndex = _stops.indexOf(item);
-                      _stops.removeAt(realOldIndex);
-                      if (newIndex >= visibleStops.length) {
-                        _stops.add(item);
-                      } else {
-                        final target = visibleStops[
-                            newIndex > oldIndex ? newIndex - 1 : newIndex];
-                        final realTargetIndex = _stops.indexOf(target);
-                        _stops.insert(
-                            newIndex > oldIndex
-                                ? realTargetIndex + 1
-                                : realTargetIndex,
-                            item);
-                      }
-                    });
-                  },
-                  itemBuilder: (context, index) {
-                    final item = visibleStops[index];
-                    final controller = _controllers[item.id]!;
-
-                    return _buildStopTile(
-                      key: ValueKey(item.id),
-                      item: item,
-                      controller: controller,
-                      index: index,
-                      isMobile: isMobile,
-                    );
-                  },
-                ),
-              ),
-
-              const SizedBox(height: 12),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-
-              // Action buttons (Iteration #33 Req 2: "Directions" instead of "Show Directions")
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    key: const ValueKey('show_day_route_directions_button'),
-                    onPressed: _showRouteDirections,
-                    icon: const Icon(Icons.directions_rounded, size: 18),
-                    label: const Text('Directions'),
-                  ),
-                ],
-              ),
-            ],
+      title: 'Directions for ${DateFormatters.dayOfWeek.format(widget.date)}',
+      body: ReorderableListView.builder(
+        buildDefaultDragHandles: false,
+        padding: const EdgeInsets.all(TideSpace.s4),
+        header: Padding(
+          padding: const EdgeInsets.only(bottom: TideSpace.s3),
+          child: Text(
+            'Up to 10 stops open in Google Maps. $_selectedCount chosen.',
+            style: TideText.body.copyWith(color: c.inkMuted),
           ),
+        ),
+        footer: transport == 0
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: TideSpace.s3),
+                child: RowBlock(children: [
+                  SwitchEntry(
+                    switchKey:
+                        const ValueKey('day_route_show_transport_toggle'),
+                    title: 'Show trains, trams and transfers',
+                    subtitle: '$transport stops you can add',
+                    value: _showTransportStops,
+                    onChanged: (show) =>
+                        setState(() => _showTransportStops = show),
+                  ),
+                ]),
+              ),
+        itemCount: stops.length,
+        onReorderItem: _move,
+        itemBuilder: (context, index) => _stop(context, stops, index),
+      ),
+      footer: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          key: const ValueKey('show_day_route_directions_button'),
+          onPressed: _showRouteDirections,
+          icon: const Icon(Icons.map_outlined, size: 20),
+          label: const Text('Open in Google Maps'),
         ),
       ),
     );
   }
 
-  Widget _buildStopTile({
-    required Key key,
-    required RouteStopItem item,
-    required TextEditingController controller,
-    required int index,
-    required bool isMobile,
-  }) {
-    IconData icon;
-    Color iconColor;
-    switch (item.type) {
-      case RouteStopType.wakeUp:
-        icon = Icons.wb_sunny_rounded;
-        iconColor = const Color(0xFFD97706);
-        break;
-      case RouteStopType.sleepAt:
-        icon = Icons.bedtime_rounded;
-        iconColor = const Color(0xFF4F46E5);
-        break;
-      case RouteStopType.activity:
-        if (item.activity?.category == ActivityCategory.transport) {
-          icon = Icons.directions_car_rounded;
-          iconColor = AppColors.transport;
-        } else {
-          icon = Icons.place_rounded;
-          iconColor = AppColors.primary;
-        }
-        break;
-    }
-
-    final saveButton = (item.isLocationDirty && item.activity != null)
-        ? IconButton(
-            key: ValueKey('save_route_location_${item.id}'),
-            icon: item.isSaving
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_rounded,
-                    size: 18, color: AppColors.primary),
-            tooltip: 'Save location to activity',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            onPressed: item.isSaving ? null : () => _saveActivityLocation(item),
-          )
-        : null;
-
-    final checkbox = Checkbox(
-      key: ValueKey('route_stop_checkbox_${item.id}'),
-      value: item.isSelected,
-      activeColor: AppColors.primary,
-      visualDensity: VisualDensity.compact,
-      onChanged: (bool? val) {
-        if (val == true && _selectedCount >= 10) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content:
-                  Text('Google Maps supports a maximum of 10 route stops.'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-          return;
-        }
-        setState(() => item.isSelected = val ?? false);
-      },
-    );
-
-    final dragHandle = ReorderableDragStartListener(
-      index: index,
-      child: const MouseRegion(
-        cursor: SystemMouseCursors.grab,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 4),
-          child: Icon(Icons.drag_indicator_rounded,
-              size: 20, color: AppColors.textMuted),
+  Widget _stop(BuildContext context, List<RouteStopItem> stops, int index) {
+    final c = context.tide;
+    final item = stops[index];
+    final on = item.isSelected;
+    final number = stops.take(index + 1).where((s) => s.isSelected).length;
+    final text = on ? c.ink : c.inkMuted;
+    final corner = Radius.circular(
+        index == 0 || index == stops.length - 1 ? TideRadius.card : 0);
+    final address = item.currentLocation.trim();
+    return Material(
+      key: ValueKey(item.id),
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        // Two of them meet between the stops
+        side: BorderSide(color: c.line, width: .5),
+        borderRadius: BorderRadius.vertical(
+          top: index == 0 ? corner : Radius.zero,
+          bottom: index == stops.length - 1 ? corner : Radius.zero,
         ),
       ),
-    );
-
-    // Iteration #33 Requirement 2:
-    // Optimize for mobile UI: Maximize horizontal space given to the Activity and location text,
-    // placing other controls on a separate line vertically.
-    if (isMobile) {
-      return Card(
-        key: key,
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: item.isSelected
-                ? AppColors.primary.withValues(alpha: 0.4)
-                : Colors.grey.shade200,
-          ),
-        ),
-        color: item.isSelected ? Colors.white : Colors.grey.shade50,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 4, 8, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Line 1: Controls (Drag handle, Checkbox, Icon, Stop badge, Save button)
-              Row(
-                children: [
-                  dragHandle,
-                  checkbox,
-                  Icon(icon, size: 16, color: iconColor),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Stop ${index + 1}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: iconColor,
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        Row(children: [
+          Expanded(
+            child: InkWell(
+              key: ValueKey('route_stop_${item.id}'),
+              onTap: () =>
+                  setState(() => _open = _open == item ? null : item),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 0, 10),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: on ? c.primary : c.other,
+                    child: Text(on ? '$number' : '–',
+                        textScaler: TextScaler.noScaling,
+                        style: TideText.label.copyWith(
+                            color: on ? c.onPrimary : c.onOther)),
+                  ),
+                  const SizedBox(width: TideSpace.s3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name,
+                            style: TideText.bodyStrong.copyWith(color: text)),
+                        Text(
+                          !on
+                              ? 'Left out'
+                              : address.isEmpty
+                                  ? 'Add an address to include it'
+                                  : address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TideText.detail.copyWith(
+                              color: on && address.isEmpty
+                                  ? c.danger
+                                  : c.inkMuted),
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  ?saveButton,
-                ],
+                ]),
               ),
-              // Line 2: Activity Title & Location field (Full width!)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: item.isSelected
-                            ? AppColors.textPrimary
-                            : AppColors.textMuted,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    TextFormField(
-                      key: ValueKey('route_stop_location_field_${item.id}'),
-                      controller: controller,
-                      style: const TextStyle(fontSize: 12),
-                      decoration: const InputDecoration(
-                        hintText: 'Enter address / location',
-                        isDense: true,
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      ),
-                      onChanged: (val) {
-                        setState(() {
-                          item.currentLocation = val;
-                          item.isLocationDirty = item.activity != null &&
-                              val.trim() != item.initialLocation.trim();
-                        });
-                      },
-                    ),
-                  ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey('route_stop_checkbox_${item.id}'),
+            isSelected: on,
+            tooltip: on ? 'Leave out ${item.name}' : 'Include ${item.name}',
+            icon: Icon(Icons.add_circle_outline_rounded, color: c.primary),
+            selectedIcon:
+                Icon(Icons.remove_circle_outline_rounded, color: c.inkMuted),
+            onPressed: () => _toggle(item),
+          ),
+          ReorderableDragStartListener(
+            index: index,
+            child: Tooltip(
+              message: 'Move ${item.name}',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: SizedBox.square(
+                  dimension: TideSpace.touch,
+                  child: Icon(Icons.drag_handle_rounded, color: c.inkMuted),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-      );
-    }
-
-    // Desktop/Tablet inline row
-    return Card(
-      key: key,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: item.isSelected
-              ? AppColors.primary.withValues(alpha: 0.4)
-              : Colors.grey.shade200,
-        ),
-      ),
-      color: item.isSelected ? Colors.white : Colors.grey.shade50,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            dragHandle,
-            checkbox,
-            Icon(icon, size: 16, color: iconColor),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.name,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: item.isSelected
-                          ? AppColors.textPrimary
-                          : AppColors.textMuted,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  TextFormField(
-                    key: ValueKey('route_stop_location_field_${item.id}'),
-                    controller: controller,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: const InputDecoration(
-                      hintText: 'Enter address / location',
-                      isDense: true,
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    ),
-                    onChanged: (val) {
-                      setState(() {
-                        item.currentLocation = val;
-                        item.isLocationDirty = item.activity != null &&
-                            val.trim() != item.initialLocation.trim();
-                      });
-                    },
+        ]),
+        if (_open == item)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                TextFormField(
+                  key: ValueKey('route_stop_location_field_${item.id}'),
+                  controller: _controllers[item.id],
+                  decoration: const InputDecoration(labelText: 'Address'),
+                  onChanged: (value) => setState(() {
+                    item.currentLocation = value;
+                    item.isLocationDirty = item.activity != null &&
+                        value.trim() != item.initialLocation.trim();
+                  }),
+                ),
+                if (item.isLocationDirty && widget.repo != null) ...[
+                  const SizedBox(height: TideSpace.s2),
+                  TextButton(
+                    key: ValueKey('save_route_location_${item.id}'),
+                    onPressed: item.isSaving
+                        ? null
+                        : () => _saveActivityLocation(item),
+                    child: Text(item.isSaving
+                        ? 'Saving…'
+                        : 'Save to ${item.activity!.title}'),
                   ),
                 ],
-              ),
+              ],
             ),
-            if (saveButton != null) ...[
-              const SizedBox(width: 4),
-              saveButton,
-            ],
-          ],
-        ),
-      ),
+          ),
+      ]),
     );
   }
 }

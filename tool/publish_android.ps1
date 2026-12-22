@@ -65,6 +65,8 @@ try {
 
     $gradleArgs = @(
         'publishReleaseBundle',
+        # Otherwise Gradle skips the upload after an interrupted run
+        '--rerun',
         '--artifact-dir', (Join-Path $root 'build\app\outputs\bundle\release'),
         '--track', $Track
     )

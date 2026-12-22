@@ -28,15 +28,16 @@ void main() {
       await pumpGroupApp(
         tester,
         repo: repo,
-        home: const TripDashboardScreen(),
+        home: const Scaffold(body: TripDashboardScreen()),
         size: size,
       );
-      await tapKey(tester, 'group_trips_tab');
+      await tester.tap(find.text('Group Trips'));
+      await tester.pumpAndSettle();
 
       expect(inCard('empty', find.text('No trip linked')), findsOneWidget);
       expect(inCard('empty', find.text('Owner')), findsOneWidget);
       expect(inCard('empty', find.textContaining('0 parties')), findsOneWidget);
-      expect(inCard('g', find.text('Our Lisbon')), findsOneWidget);
+      expect(inCard('g', find.text('Your trip: Our Lisbon')), findsOneWidget);
       expect(inCard('g', find.text('Owner')), findsNothing);
       expect(inCard('g', find.textContaining('2 parties')), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -61,12 +62,13 @@ void main() {
     );
     final repo = UserScopedTripRepository();
     await repo.createTripGroup(group: buildGroup('g'));
-    await pumpGroupApp(tester, repo: repo, home: const TripDashboardScreen());
-    await tapKey(tester, 'group_trips_tab');
+    await pumpGroupApp(tester, repo: repo, home: const Scaffold(body: TripDashboardScreen()));
+    await tester.tap(find.text('Group Trips'));
+    await tester.pumpAndSettle();
 
     await tapKey(tester, 'copy_group_code_g');
     expect(copied, ['GRP-G']);
-    expect(find.text('Copied GRP-G'), findsOneWidget);
+    expect(find.text('GRP-G copied'), findsOneWidget);
 
     await tapKey(tester, 'share_group_code_g');
     await tapKey(tester, 'share_group_copy_message');
@@ -78,14 +80,15 @@ void main() {
     await pumpGroupApp(
       tester,
       repo: UserScopedTripRepository(),
-      home: const TripDashboardScreen(),
+      home: const Scaffold(body: TripDashboardScreen()),
     );
-    await tapKey(tester, 'group_trips_tab');
+    await tester.tap(find.text('Group Trips'));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('group_trips_empty_state')),
       findsOneWidget,
     );
-    expect(find.text('Join Group Trip'), findsOneWidget);
+    expect(find.text('Join with a code'), findsOneWidget);
     await tapKey(tester, 'group_tab_create_button');
     expect(
       find.byKey(const ValueKey('create_group_title_field')),
@@ -98,13 +101,14 @@ void main() {
     final repo = UserScopedTripRepository();
     await repo.createTripGroup(group: buildGroup('g', ownerId: maya));
     await repo.link('g', buildTrip('a', me), 'Us');
-    await pumpGroupApp(tester, repo: repo, home: const TripDashboardScreen());
+    await pumpGroupApp(tester, repo: repo, home: const Scaffold(body: TripDashboardScreen()));
     expect(find.byKey(const ValueKey('trip_group_badge_a')), findsOneWidget);
 
     await repo.deleteOrDissolveTripGroup('g');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('trip_group_badge_a')), findsNothing);
-    await tapKey(tester, 'group_trips_tab');
+    await tester.tap(find.text('Group Trips'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('group_card_g')), findsNothing);
   });
 }
