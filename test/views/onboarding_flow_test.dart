@@ -880,7 +880,7 @@ void main() {
         await step(tester, 'assistant_$id');
         expect(find.text('Copy link and open ChatGPT in browser'), findsOneWidget);
         expect(
-          find.textContaining('ChatGPT Plus', findRichText: true),
+          find.textContaining('Add Trippy in your browser', findRichText: true),
           findsOneWidget,
         );
         await step(tester, 'assistant_open_settings');

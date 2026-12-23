@@ -10,7 +10,7 @@
       "way": "paste",
       "open": "https://chatgpt.com/plugins?no_universal_links=1",
       "inBrowser": true,
-      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too. For now, this needs **ChatGPT Plus** or a higher plan. The Free and Go plans can't add Trippy.",
+      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too. The **Free** and **Go** plans can do it too.",
       "steps": [
         "Tap the button. It copies the Trippy link and opens **Plugins** of ChatGPT in your browser. You may need to sign in there, even if you use the ChatGPT app. If it offers to open the app, stay in the browser.",
         "Choose **+**, then **Add custom MCP server**. Not on the Plugins page? Open **Plugins** in the sidebar, or under **Customize**.",
@@ -20,7 +20,7 @@
       ],
       "otherwise": [
         "Don't see Add custom MCP server?",
-        "Check that you are in the browser and that your plan is Plus or higher. If it's hard on a phone, continue on a computer. Or start with another assistant today."
+        "Check that you are in the browser, not in the ChatGPT app. If it's hard on a phone, continue on a computer. Or start with another assistant today."
       ],
       "tip": [
         "ChatGPT Dots",
@@ -165,7 +165,7 @@
       "opens": "ChatGPT",
       "open": "https://chatgpt.com/plugins?no_universal_links=1",
       "inBrowser": true,
-      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too. For now, this needs **ChatGPT Plus** or a higher plan. The Free and Go plans can't add Trippy.",
+      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too.",
       "steps": [
         "Tap the button. Dots use the plugins of your ChatGPT account, so it copies the Trippy link and opens **Plugins** in your browser. You may need to sign in there, even if you use the ChatGPT app. If it offers to open the app, stay in the browser.",
         "Choose **+**, then **Add custom MCP server**. Not on the Plugins page? Open **Plugins** in the sidebar, or under **Customize**.",
@@ -175,7 +175,7 @@
       ],
       "otherwise": [
         "Don't see Add custom MCP server?",
-        "Check that you are in the browser and that your plan is Plus or higher. If it's hard on a phone, continue on a computer. Or start with another assistant today."
+        "Check that you are in the browser, not in the ChatGPT app. If it's hard on a phone, continue on a computer. Or start with another assistant today."
       ],
       "tip": [
         "Ask your dot",
