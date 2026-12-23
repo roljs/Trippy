@@ -10,6 +10,7 @@
       "way": "paste",
       "open": "https://chatgpt.com/plugins?no_universal_links=1",
       "inBrowser": true,
+      "intro": "For now, this needs **ChatGPT Plus** or a higher plan. The Free and Go plans can't add Trippy.",
       "steps": [
         "Tap the button. It copies the Trippy link and opens **Plugins** of ChatGPT in your browser. Sign in there if asked.",
         "Choose **+**, then **Add custom MCP server**.",
@@ -165,6 +166,7 @@
       "opens": "ChatGPT",
       "open": "https://chatgpt.com/plugins?no_universal_links=1",
       "inBrowser": true,
+      "intro": "For now, this needs **ChatGPT Plus** or a higher plan. The Free and Go plans can't add Trippy.",
       "steps": [
         "Tap the button. Dots use the plugins of your ChatGPT account, so it copies the Trippy link and opens **Plugins** in your browser. Sign in there if asked.",
         "Choose **+**, then **Add custom MCP server**.",

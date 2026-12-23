@@ -129,6 +129,7 @@ class TrippySignIn {
       ('POST', '/authorize/answer') => () => _allow(request, from),
       ('POST', '/token') => () => _token(request, from),
       ('POST', '/revoke') => () => _revoke(request),
+      ('POST', '/apple/return') => () => _appleReturn(request),
       _ => null,
     };
     if (handler == null) return false;
@@ -145,6 +146,38 @@ class TrippySignIn {
           status: HttpStatus.serviceUnavailable);
     }
     return true;
+  }
+
+  // ---------- Sign in with Apple
+
+  /// Hands Apple's answer on to the app in the browser, which cannot receive
+  /// it itself. Nothing is checked or kept here: the app compares `state` with
+  /// what it asked, and Firebase checks Apple's signature. The answer goes
+  /// behind the `#`, so it is in no log, and only ever to Trippy's own site.
+  Future<void> _appleReturn(HttpRequest request) async {
+    final said = _form(await _body(request));
+    String? name;
+    try {
+      final who = (jsonDecode(said['user'] ?? '{}') as Map)['name'];
+      if (who is Map) {
+        name = _cleanName([
+          for (final part in ['firstName', 'lastName'])
+            if (who[part] case final String text) text,
+        ].join(' '));
+      }
+    } catch (_) {
+      // It works without a name
+    }
+    final answer = Uri(queryParameters: {
+      for (final key in ['state', 'id_token', 'error'])
+        key: ?said[key],
+      if (name != null && name.isNotEmpty) 'name': name,
+    }).query;
+    request.response
+      // The browser has to ask for the page with GET
+      ..statusCode = HttpStatus.seeOther
+      ..headers.set(HttpHeaders.locationHeader, '$webUrl/apple#$answer');
+    await request.response.close();
   }
 
   // ---------- Who asks

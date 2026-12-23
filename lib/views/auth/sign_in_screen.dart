@@ -42,6 +42,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ? null
       : 'Trippy couldn\'t check who you are. Sign in again.';
 
+  @override
+  void initState() {
+    super.initState();
+    if (AuthService.appleFailed) {
+      AuthService.appleFailed = false;
+      _failed = _retry;
+    }
+  }
+
   Future<void> _signIn(Future<Object?> Function() signIn) async {
     setState(() {
       _busy = true;

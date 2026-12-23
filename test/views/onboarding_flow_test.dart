@@ -879,6 +879,10 @@ void main() {
         await open(tester);
         await step(tester, 'assistant_$id');
         expect(find.text('Copy link and open ChatGPT'), findsOneWidget);
+        expect(
+          find.textContaining('ChatGPT Plus', findRichText: true),
+          findsOneWidget,
+        );
         await step(tester, 'assistant_open_settings');
         const page = 'https://chatgpt.com/plugins?no_universal_links=1';
         expect(apps.opened.last, page);

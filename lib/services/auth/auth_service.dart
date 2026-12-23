@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
+import 'apple_page.dart';
+
 /// A guest's trips could not be taken to the Google account. The guest stays
 /// signed in, with everything.
 class GuestNotKept implements Exception {
@@ -30,11 +32,20 @@ class AuthService {
   /// Where the server takes a guest's trips to an account that exists
   final Uri keepGuestAt;
 
+  final ApplePage _applePage;
+
+  /// Whether signing in with Apple on another page did not work, until the
+  /// sign-in screen has said so
+  static bool appleFailed = false;
+
   /// What became of the guest on the last sign-in
   GuestOutcome lastGuest = GuestOutcome.none;
 
-  AuthService({FirebaseAuth? firebaseAuth, Uri? keepGuestAt})
-    : _customAuth = firebaseAuth,
+  AuthService({
+    FirebaseAuth? firebaseAuth,
+    Uri? keepGuestAt,
+    this._applePage = const ApplePage(),
+  }) : _customAuth = firebaseAuth,
       keepGuestAt =
           keepGuestAt ??
           Uri.parse(
@@ -170,6 +181,7 @@ class AuthService {
         ? auth.currentUser
         : null;
     try {
+      if (_leavesForApple) return await _leaveForApple();
       if (guest != null) {
         try {
           final became = kIsWeb
@@ -192,6 +204,64 @@ class AuthService {
     } catch (e) {
       debugPrint('Error during Apple Sign-In: $e');
       rethrow;
+    }
+  }
+
+  /// Whether the page itself has to go to Apple; see [ApplePage]
+  static bool get _leavesForApple =>
+      kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// The answer arrives in [finishApple], after the page was loaded again.
+  Future<UserCredential> _leaveForApple({bool moved = false}) async {
+    await _applePage.leave(moved: moved);
+    throw FirebaseAuthException(code: 'canceled');
+  }
+
+  /// Signs in with what Apple said to the page. Never throws: the user gets
+  /// the page they left from, and [appleFailed] says if it did not work.
+  Future<void> finishApple(AppleAnswer answer) async {
+    final auth = _auth;
+    if (auth == null) return;
+    lastGuest = GuestOutcome.none;
+    try {
+      final before = await auth.authStateChanges().first;
+      final guest = (before?.isAnonymous ?? false) ? before : null;
+      final idToken = answer.idToken;
+      if (idToken == null) {
+        // This guest has no trips left; see [signInAfterMove]
+        if (answer.moved && guest != null) await auth.signOut();
+        appleFailed = !answer.canceled;
+        return;
+      }
+      final credential = OAuthProvider(
+        'apple.com',
+      ).credential(idToken: idToken, rawNonce: answer.nonce);
+      UserCredential signedIn;
+      if (guest != null && !answer.moved) {
+        try {
+          signedIn = await guest.linkWithCredential(credential);
+          lastGuest = GuestOutcome.became;
+        } on FirebaseAuthException catch (e) {
+          if (!_isTaken(e)) rethrow;
+          signedIn = await _moveGuest(
+            auth,
+            guest,
+            e.credential ?? credential,
+            again: () => _leaveForApple(moved: true),
+          );
+        }
+      } else {
+        signedIn = await auth.signInWithCredential(credential);
+      }
+      // Apple tells the name only the first time
+      final name = answer.name;
+      final user = signedIn.user;
+      if (name != null && user != null && (user.displayName ?? '').isEmpty) {
+        await user.updateDisplayName(name);
+      }
+    } catch (e) {
+      debugPrint('Could not finish the Apple sign-in: $e');
+      appleFailed = auth.currentUser?.isAnonymous ?? true;
     }
   }
 
