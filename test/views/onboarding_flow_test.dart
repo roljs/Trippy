@@ -878,7 +878,7 @@ void main() {
       ) async {
         await open(tester);
         await step(tester, 'assistant_$id');
-        expect(find.text('Copy link and open ChatGPT'), findsOneWidget);
+        expect(find.text('Copy link and open ChatGPT in browser'), findsOneWidget);
         expect(
           find.textContaining('ChatGPT Plus', findRichText: true),
           findsOneWidget,

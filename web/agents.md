@@ -34,7 +34,7 @@ If that Client ID is refused, register yourself instead: `POST /register` with `
 | App | Tell the user |
 | --- | --- |
 | Claude | Open `https://trippy-prod-4524f.web.app/connect` and choose Claude. Trippy is filled in, then Add, Connect, Allow |
-| ChatGPT and its Dots | In a browser: chatgpt.com/plugins, `+`, Add custom MCP server. Needs Plus or a higher plan |
+| ChatGPT and its Dots | In a browser: chatgpt.com/plugins, `+`, Add custom MCP server. Then it works in the ChatGPT app too. Needs Plus or a higher plan |
 | Gemini | In a browser: Settings, Connected Apps, Add a custom app |
 | Grok | `grok.com/connectors`, New Connector, Custom |
 | Others | Open `https://trippy-prod-4524f.web.app/connect` |

@@ -364,6 +364,7 @@ extension on _AssistantFlowState {
                   size: 20),
               label: Text(who.way == ConnectWay.paste
                   ? 'Copy link and open ${who.opens}'
+                      '${who.inBrowser && isPhone ? ' in browser' : ''}'
                   : 'Open ${who.opens}'),
             ),
             ...computer,
