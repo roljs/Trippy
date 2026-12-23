@@ -37,8 +37,7 @@ env:
 jobs:
   build:
     # Its Xcode has the iOS 26 SDK, which App Store Connect requires.
-    # Intel: on 2026-12-22 GitHub had no Apple-chip Mac (macos-26) free in three tries.
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: read
