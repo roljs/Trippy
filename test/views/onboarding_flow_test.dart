@@ -77,6 +77,7 @@ class _FakeTokens implements McpTokenService {
 /// Opens nothing, and remembers what it would have opened
 class _FakeApps extends AssistantApps {
   final opened = <String>[];
+  final inBrowserOnly = <String>[];
 
   /// Whether it can tell which apps are on the phone
   bool look = false;
@@ -96,8 +97,9 @@ class _FakeApps extends AssistantApps {
   }
 
   @override
-  Future<bool> openPage(Uri page) async {
+  Future<bool> openPage(Uri page, {bool inBrowser = false}) async {
     opened.add('$page');
+    if (inBrowser) inBrowserOnly.add('$page');
     return true;
   }
 }
@@ -767,6 +769,9 @@ void main() {
     ) async {
       apps.look = true;
       await open(tester);
+      // Tall enough for the whole list
+      tester.view.physicalSize = const Size(400, 1600);
+      await step(tester);
       // On this phone stands out next to the name, apart from other notes
       final claude = key('assistant_claude');
       expect(
@@ -812,6 +817,7 @@ void main() {
         ('Gemini', 'Chat apps'),
         ('Grok Bot', 'Personal agents'),
         ('Claude Duet', 'Personal agents'),
+        ('ChatGPT Dots', 'Personal agents'),
         ('Muse', 'Personal agents'),
       ]) {
         expect(top(name), greaterThan(top(group)), reason: name);
@@ -864,6 +870,35 @@ void main() {
       expect(apps.opened.last, contains('id=com.openai.chatgpt'));
       await step(tester, 'assistant_without_app');
       expect(find.text('Connect ChatGPT'), findsOneWidget);
+    });
+
+    for (final id in ['chatgpt', 'dots']) {
+      testWidgets('$id opens the page to add Trippy, in the browser', (
+        tester,
+      ) async {
+        await open(tester);
+        await step(tester, 'assistant_$id');
+        expect(find.text('Copy link and open ChatGPT'), findsOneWidget);
+        await step(tester, 'assistant_open_settings');
+        const page = 'https://chatgpt.com/plugins?no_universal_links=1';
+        expect(apps.opened.last, page);
+        expect(apps.inBrowserOnly, [page]);
+      });
+    }
+
+    testWidgets('connecting ChatGPT connects its Dots', (tester) async {
+      await open(tester);
+      tokens.assistants.add(const [
+        ConnectedAssistant(id: 'c1', name: 'ChatGPT'),
+      ]);
+      await step(tester);
+      expect(
+        find.descendant(
+          of: key('assistant_dots'),
+          matching: key('badge_connected'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a new connection starts with the choice', (tester) async {

@@ -172,8 +172,12 @@ class _AssistantFlowState extends ConsumerState<AssistantFlow> {
   Future<void> _copy(String text) =>
       Clipboard.setData(ClipboardData(text: text));
 
-  Future<void> _openPage(Uri page, String name) async {
-    if (!await ref.read(assistantAppsProvider).openPage(page) && mounted) {
+  Future<void> _openPage(Uri page, String name,
+      {bool inBrowser = false}) async {
+    if (!await ref
+            .read(assistantAppsProvider)
+            .openPage(page, inBrowser: inBrowser) &&
+        mounted) {
       showMessage(context, '$name couldn\'t be opened. Open it yourself.');
     }
   }

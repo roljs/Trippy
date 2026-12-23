@@ -78,6 +78,10 @@ class AssistantInfo {
   /// The app that [open] leads to, if it has another name
   String get opens => _text('opens') ?? name;
   Uri? get open => _uri(_text('open'));
+
+  /// Whether [open] has to stay in the browser, because the assistant's own
+  /// app takes over its links but cannot do this
+  bool get inBrowser => _map['inBrowser'] == true;
   Uri? get app => _uri(_text('app'));
 
   /// For an assistant that asks the user for a Client ID instead of
@@ -233,7 +237,18 @@ class AssistantApps {
     return app != null && await openPage(app);
   }
 
-  Future<bool> openPage(Uri page) async {
+  /// With [inBrowser], no app gets to open [page] instead. On iPhones only
+  /// the address itself can ask for that.
+  Future<bool> openPage(Uri page, {bool inBrowser = false}) async {
+    if (inBrowser && _canLook) {
+      try {
+        if (await _channel.invokeMethod<bool>('browse', '$page') ?? false) {
+          return true;
+        }
+      } catch (_) {
+        // The usual way remains
+      }
+    }
     try {
       return await launchUrl(page, mode: LaunchMode.externalApplication);
     } catch (_) {

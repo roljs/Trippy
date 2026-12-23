@@ -354,7 +354,7 @@ extension on _AssistantFlowState {
                 }
                 await _flow.sent();
                 if (who.open case final page?) {
-                  await _openPage(page, who.opens);
+                  await _openPage(page, who.opens, inBrowser: who.inBrowser);
                 }
               },
               icon: Icon(

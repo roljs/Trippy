@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
                     if (app != null) startActivity(app)
                     result.success(app != null)
                 }
+                "browse" -> result.success(browse(Uri.parse(call.arguments<String>())))
                 else -> result.notImplemented()
             }
         }
@@ -71,6 +72,21 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             if (call.method == "invite") inviteFromInstall(result) else result.notImplemented()
         }
+    }
+
+    /** Opens a page in the browser, even if another app takes such links. */
+    private fun browse(page: Uri): Boolean = try {
+        startActivity(
+            Intent(Intent.ACTION_VIEW, page).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                // Only a browser opens web addresses of any website
+                selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+            },
+        )
+        true
+    } catch (_: Exception) {
+        false
     }
 
     /**
