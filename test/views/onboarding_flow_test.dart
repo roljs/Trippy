@@ -888,6 +888,11 @@ void main() {
 
     testWidgets('connecting ChatGPT connects its Dots', (tester) async {
       await open(tester);
+      expect(find.text('Shares its connection with ChatGPT'), findsOneWidget);
+      expect(
+        find.text('Shares its connection with ChatGPT Dots'),
+        findsOneWidget,
+      );
       tokens.assistants.add(const [
         ConnectedAssistant(id: 'c1', name: 'ChatGPT'),
       ]);
@@ -899,6 +904,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Through ChatGPT'), findsOneWidget);
+      expect(find.text('Also ChatGPT Dots'), findsOneWidget);
     });
 
     testWidgets('a new connection starts with the choice', (tester) async {

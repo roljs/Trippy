@@ -22,6 +22,10 @@
         "Don't see Add custom MCP server?",
         "Your ChatGPT plan may not offer it yet. You can start with another assistant today."
       ],
+      "tip": [
+        "ChatGPT Dots",
+        "Dots use the plugins of your ChatGPT account, so they can plan too once ChatGPT is connected."
+      ],
       "kind": "chat",
       "also": [
         "ChatGPT Dots"
