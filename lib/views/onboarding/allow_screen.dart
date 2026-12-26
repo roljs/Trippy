@@ -180,7 +180,7 @@ class _AllowScreenState extends ConsumerState<AllowScreen> {
             subtitle: 'Your Trippy account',
             end: TextButton(
               key: const ValueKey('allow_change_account'),
-              onPressed: sending ? null : () => signInWithGoogle(context, ref),
+              onPressed: sending ? null : () => chooseSignIn(context, ref),
               child: const Text('Change'),
             ),
           ),

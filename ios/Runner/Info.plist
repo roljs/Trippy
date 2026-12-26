@@ -22,8 +22,29 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<!-- Google Sign-In returns here: GIDClientID, reversed -->
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.392329008088-p4bmvvg30n8s1o4o0vsgrcns661iqctq</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- iOS OAuth client of com.roljs.trippy (iosClientId in lib/firebase_options.dart) -->
+	<key>GIDClientID</key>
+	<string>392329008088-p4bmvvg30n8s1o4o0vsgrcns661iqctq.apps.googleusercontent.com</string>
+	<!-- Only standard HTTPS: exempt from export compliance documentation -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- file_picker can open these; the App Store asks why for each -->
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Trippy opens a file you choose from your music library to add it to your trip.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Trippy adds photos and documents you choose, such as tickets and booking confirmations, to your trips.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

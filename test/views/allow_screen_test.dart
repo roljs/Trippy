@@ -116,6 +116,22 @@ void main() {
     },
   );
 
+  testWidgets(
+    'where Apple is offered, another account can be from either',
+    (tester) async {
+      final auth = await open(tester);
+      await tester.tap(key('allow_change_account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue with Google'), findsOneWidget);
+      await tester.tap(find.text('Continue with Apple'));
+      await tester.pumpAndSettle();
+      expect(auth.appleSignIns, 1);
+      expect(auth.googleSignIns, 0);
+    },
+    variant: const TargetPlatformVariant(
+        {TargetPlatform.iOS, TargetPlatform.android}),
+  );
+
   testWidgets('saying no sends no sign-in', (tester) async {
     await open(tester);
     await tester.tap(key('allow_no'));

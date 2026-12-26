@@ -8,12 +8,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../data/repositories/firestore_trip_repository.dart';
 import '../../models/models.dart';
+import '../../services/auth/auth_service.dart';
 import '../../services/export_import/file_upload_helper.dart';
 import '../../services/export_import/trip_export_service.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../../state/waiting_invite.dart';
+import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
 import '../ui/ui.dart';
 import 'group_trip_dialogs.dart';
@@ -59,7 +61,7 @@ Future<void> _export(BuildContext context,
 }
 
 /// Joins a trip or group with its code, or the link that carries it. Joining
-/// needs a Google account; a guest signs in on the way and keeps the code.
+/// needs an account; a guest signs in on the way and keeps the code.
 /// Without a connection the code waits, and is looked up once back online.
 class JoinTripSheet extends ConsumerStatefulWidget {
   final String? code;
@@ -181,10 +183,13 @@ class _JoinTripSheetState extends ConsumerState<JoinTripSheet> {
     setState(() => _found = _error = _offline = null);
   }
 
-  Future<void> _continue() async {
+  Future<void> _continue({bool withApple = false}) async {
     final found = _found;
     if (found == null) return;
-    if (_guest && !await signInWithGoogle(context, ref)) return;
+    if (_guest &&
+        !await (withApple ? signInWithApple : signInWithGoogle)(context, ref)) {
+      return;
+    }
     if (!mounted) return;
     if (found.group != null) {
       Navigator.pop(context, found.code);
@@ -251,12 +256,24 @@ class _JoinTripSheetState extends ConsumerState<JoinTripSheet> {
                   busy: _busy,
                   onPressed: _find,
                 )
-              : BusyButton(
-                  key: const ValueKey('join_trip_button'),
-                  label: guest ? 'Sign in with Google to join' : 'Continue',
-                  busyLabel: 'Joining',
-                  busy: _busy,
-                  onPressed: _continue,
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: TideSpace.s2,
+                  children: [
+                    BusyButton(
+                      key: const ValueKey('join_trip_button'),
+                      label: guest ? 'Sign in with Google to join' : 'Continue',
+                      busyLabel: 'Joining',
+                      busy: _busy,
+                      onPressed: _continue,
+                    ),
+                    if (guest && AuthService.offersApple)
+                      AppleSignInButton(
+                        label: 'Sign in with Apple to join',
+                        onPressed:
+                            _busy ? null : () => _continue(withApple: true),
+                      ),
+                  ],
                 ),
       children: [
         TextField(

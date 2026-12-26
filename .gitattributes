@@ -1,0 +1,4 @@
+# Flutter writes these with LF on every system. Without this, Git on Windows
+# lists them as changed after each build.
+**/flutter/generated_plugin* text eol=lf
+**/Flutter/GeneratedPluginRegistrant.swift text eol=lf

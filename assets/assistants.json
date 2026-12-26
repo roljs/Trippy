@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-21",
+  "checked": "2026-12-22",
   "assistants": [
     {
       "id": "chatgpt",
@@ -8,18 +8,29 @@
       "package": "com.openai.chatgpt",
       "app": "https://chatgpt.com/",
       "way": "paste",
-      "open": "https://chatgpt.com/",
+      "open": "https://chatgpt.com/plugins?no_universal_links=1",
+      "inBrowser": true,
+      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too.",
       "steps": [
-        "Tap the button. It copies the Trippy link and opens ChatGPT.",
-        "In ChatGPT, open **Plugins**, choose **+**, then **Add custom MCP server**.",
-        "Paste the link, choose **Create**, then **Allow** when Trippy asks.",
+        "Tap the button. It copies the Trippy link and opens **Plugins** of ChatGPT in your browser. You may need to sign in there, even if you use the ChatGPT app. If it offers to open the app, stay in the browser.",
+        "Choose **+**, then **Add custom MCP server**. Not on the Plugins page? Open **Plugins** in the sidebar, or under **Customize**.",
+        "Name it **Trippy**, paste the link, tick **I understand and want to continue**, then choose **Create as a plugin**.",
+        "Connect it. When Trippy asks, sign in with the account you use here and choose **Allow**.",
         "Switch back here."
       ],
       "otherwise": [
         "Don't see Add custom MCP server?",
-        "Your ChatGPT account may not offer it yet. You can start with another assistant today."
+        "Check that you are in the browser, not in the ChatGPT app. If it's hard on a phone, continue on a computer. Or start with another assistant today."
       ],
-      "kind": "chat"
+      "tip": [
+        "ChatGPT Dots",
+        "Dots use the plugins of your ChatGPT account, so they can plan too once ChatGPT is connected."
+      ],
+      "kind": "chat",
+      "also": [
+        "ChatGPT Dots"
+      ],
+      "detail": "Shares its connection with ChatGPT Dots"
     },
     {
       "id": "grok",
@@ -143,6 +154,37 @@
       "kind": "agent",
       "listedAs": "claude",
       "detail": "Shares its connection with Claude"
+    },
+    {
+      "id": "dots",
+      "name": "ChatGPT Dots",
+      "by": "OpenAI",
+      "package": "com.openai.chatgpt",
+      "app": "https://chatgpt.com/",
+      "way": "paste",
+      "opens": "ChatGPT",
+      "open": "https://chatgpt.com/plugins?no_universal_links=1",
+      "inBrowser": true,
+      "intro": "**Add Trippy in your browser**, because the ChatGPT app can't do it. You do this once, and then Trippy works in the app too.",
+      "steps": [
+        "Tap the button. Dots use the plugins of your ChatGPT account, so it copies the Trippy link and opens **Plugins** in your browser. You may need to sign in there, even if you use the ChatGPT app. If it offers to open the app, stay in the browser.",
+        "Choose **+**, then **Add custom MCP server**. Not on the Plugins page? Open **Plugins** in the sidebar, or under **Customize**.",
+        "Name it **Trippy**, paste the link, tick **I understand and want to continue**, then choose **Create as a plugin**.",
+        "Connect it. When Trippy asks, sign in with the account you use here and choose **Allow**.",
+        "Switch back here."
+      ],
+      "otherwise": [
+        "Don't see Add custom MCP server?",
+        "Check that you are in the browser, not in the ChatGPT app. If it's hard on a phone, continue on a computer. Or start with another assistant today."
+      ],
+      "tip": [
+        "Ask your dot",
+        "Once Trippy is connected, type **@Trippy** in a message to your dot."
+      ],
+      "installed": "Next, connect Trippy to your ChatGPT account. Your dots use the same one.",
+      "kind": "agent",
+      "listedAs": "chatgpt",
+      "detail": "Shares its connection with ChatGPT"
     },
     {
       "id": "grokbot",

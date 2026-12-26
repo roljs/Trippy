@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../services/auth/auth_service.dart';
 import '../../state/trip_providers.dart';
 import '../onboarding/enter_invite_sheet.dart';
 import '../onboarding/hero_page.dart';
@@ -42,6 +42,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       ? null
       : 'Trippy couldn\'t check who you are. Sign in again.';
 
+  @override
+  void initState() {
+    super.initState();
+    if (AuthService.appleFailed) {
+      AuthService.appleFailed = false;
+      _failed = _retry;
+    }
+  }
+
   Future<void> _signIn(Future<Object?> Function() signIn) async {
     setState(() {
       _busy = true;
@@ -50,13 +59,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     String? failed;
     try {
       await signIn();
-    } on GoogleSignInException catch (e) {
-      debugPrint('Could not sign in: ${e.code}');
-      // Closing Google's window is not a problem to report
-      if (e.code != GoogleSignInExceptionCode.canceled) failed = _retry;
     } catch (e) {
       debugPrint('Could not sign in: $e');
-      failed = _retry;
+      // Closing the sign-in window is not a problem to report
+      if (!AuthService.isCanceled(e)) failed = _retry;
     }
     if (mounted) {
       setState(() {
@@ -83,6 +89,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           busy: _busy,
           onPressed: () => _signIn(auth.signInWithGoogle),
         ),
+        if (AuthService.offersApple)
+          AppleSignInButton(
+            onPressed: _busy ? null : () => _signIn(auth.signInWithApple),
+          ),
         if (widget.allowsGuests)
           OutlinedButton(
             key: const ValueKey('sign_in_have_invite'),
@@ -116,6 +126,33 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Apple's button: black on light, white on dark, with Apple's logo, as
+/// Apple's guidelines ask.
+class AppleSignInButton extends StatelessWidget {
+  final VoidCallback? onPressed;
+  final String label;
+  const AppleSignInButton(
+      {super.key,
+      required this.onPressed,
+      this.label = 'Continue with Apple'});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appleButtonColors(Theme.of(context).brightness);
+    return FilledButton.icon(
+      key: const ValueKey('sign_in_apple'),
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.background,
+        foregroundColor: colors.foreground,
+        minimumSize: const Size.fromHeight(48),
+      ),
+      onPressed: onPressed,
+      icon: const Icon(Icons.apple, size: 22),
+      label: Text(label),
     );
   }
 }

@@ -751,6 +751,27 @@ class MockTripRepository implements TripRepository {
     );
   }
 
+  @override
+  Future<void> leaveTrip(String tripId, String userId) async {
+    final idx = _trips.indexWhere((t) => t.id == tripId);
+    if (idx == -1) return;
+    final trip = _trips[idx];
+    final members = Map.of(trip.members)..remove(userId);
+    var ownerId = trip.ownerId;
+    if (ownerId == userId) {
+      final next = nextTripOwner(members);
+      if (next == null) throw StateError('Nobody to hand the trip to');
+      members[next] = MemberRole.owner;
+      ownerId = next;
+    }
+    _trips[idx] = trip.copyWith(
+      ownerId: ownerId,
+      members: members,
+      updatedAt: DateTime.now(),
+    );
+    _tripsController.add(List.unmodifiable(_trips));
+  }
+
   Stream<List<PhotoAlbum>> _watchPhotoAlbums(
     bool Function(PhotoAlbum) test,
   ) {

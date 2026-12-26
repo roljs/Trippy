@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../services/auth/auth_service.dart';
 import '../../state/assistant_flow_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
+import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
 import '../dashboard/trip_editor.dart';
 import '../plans/plan_parts.dart';
@@ -170,8 +172,12 @@ class _AssistantFlowState extends ConsumerState<AssistantFlow> {
   Future<void> _copy(String text) =>
       Clipboard.setData(ClipboardData(text: text));
 
-  Future<void> _openPage(Uri page, String name) async {
-    if (!await ref.read(assistantAppsProvider).openPage(page) && mounted) {
+  Future<void> _openPage(Uri page, String name,
+      {bool inBrowser = false}) async {
+    if (!await ref
+            .read(assistantAppsProvider)
+            .openPage(page, inBrowser: inBrowser) &&
+        mounted) {
       showMessage(context, '$name couldn\'t be opened. Open it yourself.');
     }
   }
@@ -289,6 +295,8 @@ class _AssistantFlowState extends ConsumerState<AssistantFlow> {
             onPressed: () => signInWithGoogle(context, ref),
             child: const Text('Continue with Google'),
           ),
+          if (AuthService.offersApple)
+            AppleSignInButton(onPressed: () => signInWithApple(context, ref)),
         ],
       );
 

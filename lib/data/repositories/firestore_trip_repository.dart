@@ -526,6 +526,32 @@ class FirestoreTripRepository implements TripRepository {
   }
 
   @override
+  Future<void> leaveTrip(String tripId, String userId) =>
+      _firestore.runTransaction((tx) async {
+        final data = (await tx.get(_tripDoc(tripId))).data();
+        if (data == null) return;
+        final members =
+            Map<String, dynamic>.from(data['members'] as Map? ?? const {});
+        final isOwner = data['ownerId'] == userId;
+        if (members.remove(userId) == null && !isOwner) return;
+        final change = <String, Object?>{
+          'members': members,
+          'memberIds': [
+            for (final id in data['memberIds'] as List? ?? const [])
+              if (id != userId) id,
+          ],
+          'updatedAt': DateTime.now().toIso8601String(),
+        };
+        if (isOwner) {
+          final next = nextTripOwner(members);
+          if (next == null) throw StateError('Nobody to hand the trip to');
+          members[next] = MemberRole.owner.name;
+          change['ownerId'] = next;
+        }
+        tx.update(_tripDoc(tripId), change);
+      });
+
+  @override
   Stream<List<PhotoAlbum>> watchTripPhotoAlbums(String tripId) =>
       _tripPhotoAlbums(tripId).snapshots().map(_photoAlbumsFrom);
 

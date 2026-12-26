@@ -25,6 +25,7 @@ class FakeUser extends Fake implements User {
 class SignedInForTests extends AuthService {
   User? user;
   int googleSignIns = 0;
+  int appleSignIns = 0;
   SignedInForTests({User? user}) : user = user ?? FakeUser();
   SignedInForTests.nobody();
 
@@ -35,6 +36,13 @@ class SignedInForTests extends AuthService {
   @override
   Future<UserCredential?> signInWithGoogle() async {
     googleSignIns++;
+    user = FakeUser();
+    return null;
+  }
+
+  @override
+  Future<UserCredential?> signInWithApple() async {
+    appleSignIns++;
     user = FakeUser();
     return null;
   }

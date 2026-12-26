@@ -409,3 +409,10 @@ abstract final class TideMotion {
   static const calm = Duration(milliseconds: 220);
   static const ease = Cubic(.2, 0, 0, 1);
 }
+
+/// Sign in with Apple must be black on light screens and white on dark ones,
+/// whatever the theme, as Apple's guidelines ask.
+({Color background, Color foreground}) appleButtonColors(Brightness b) =>
+    b == Brightness.dark
+        ? (background: const Color(0xFFFFFFFF), foreground: const Color(0xFF000000))
+        : (background: const Color(0xFF000000), foreground: const Color(0xFFFFFFFF));

@@ -148,6 +148,51 @@ void main() {
     await server.stop();
   });
 
+  group('Apple\'s answer', () {
+    Future<Uri> handedOn(Map<String, String> said) async {
+      final request = await client.post('localhost', http.port, '/apple/return')
+        ..followRedirects = false
+        ..headers.contentType = ContentType(
+          'application',
+          'x-www-form-urlencoded',
+        )
+        ..write(Uri(queryParameters: said).query);
+      final response = await request.close();
+      await response.drain<void>();
+      expect(response.statusCode, HttpStatus.seeOther);
+      expect(response.headers.value('cache-control'), 'no-store');
+      return Uri.parse(response.headers.value('location')!);
+    }
+
+    test('goes to the app only, behind the #, without the code', () async {
+      final to = await handedOn({
+        'state': 's&x=1',
+        'code': 'secret',
+        'id_token': 'a.b.c',
+        'redirect_uri': 'https://evil.example',
+        'user': '{"name":{"firstName":"Ann","lastName":"Berg"}}',
+      });
+      expect('${to.removeFragment()}', 'https://trippy.example/apple');
+      expect(Uri.splitQueryString(to.fragment), {
+        'state': 's&x=1',
+        'id_token': 'a.b.c',
+        'name': 'Ann Berg',
+      });
+    });
+
+    test('can be that the user canceled, or make no sense', () async {
+      final to = await handedOn({
+        'state': 's',
+        'error': 'user_cancelled_authorize',
+        'user': 'not json',
+      });
+      expect(Uri.splitQueryString(to.fragment), {
+        'state': 's',
+        'error': 'user_cancelled_authorize',
+      });
+    });
+  });
+
   Future<({int status, String body, HttpHeaders headers})> send(
     String method,
     String path, {

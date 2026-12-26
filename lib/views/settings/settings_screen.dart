@@ -3,11 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../services/auth/auth_service.dart';
 import '../../services/offline/attachment_cache_service.dart';
+import '../../state/account_deletion.dart';
 import '../../state/display_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
+import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
 import '../onboarding/assistant_flow.dart';
 import '../onboarding/assistants.dart';
@@ -56,6 +59,36 @@ class SettingsScreen extends ConsumerWidget {
     }, failed: 'The files could not be cleared', done: 'Offline files cleared');
   }
 
+  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
+    final agreed = await confirm(
+      context,
+      title: 'Delete your account?',
+      text: 'Trips only you are in are deleted, with their documents. Trips '
+          'you share stay with the others, and someone else owns the ones '
+          'you own. Groups you started are deleted, and your assistants are '
+          'disconnected. This can\'t be undone.\n\n'
+          'You\'ll sign in once more to confirm it\'s you.',
+      action: 'Delete account',
+      destructive: true,
+      prefersCancel: true,
+    );
+    if (!agreed || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final auth = ref.read(authServiceProvider);
+    final deletion = ref.read(accountDeletionProvider);
+    try {
+      await auth.deleteAccount(deletion.removeData);
+      messenger.showSnackBar(
+          const SnackBar(content: Text('Your account was deleted')));
+    } catch (e) {
+      debugPrint('Could not delete the account: $e');
+      if (AuthService.isCanceled(e)) return;
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Your account couldn\'t be deleted. Check your '
+              'connection and try again.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(authStateChangesProvider);
@@ -99,6 +132,9 @@ class SettingsScreen extends ConsumerWidget {
                 onPressed: () => signInWithGoogle(context, ref),
                 child: const Text('Continue with Google'),
               ),
+              if (AuthService.offersApple)
+                AppleSignInButton(
+                    onPressed: () => signInWithApple(context, ref)),
             ],
           ),
         const GroupTitle('Appearance'),
@@ -142,8 +178,8 @@ class SettingsScreen extends ConsumerWidget {
             RowEntry(
               icon: Icons.smart_toy_outlined,
               title: 'Plan with your AI',
-              subtitle: 'Sign in with Google to connect an assistant',
-              onTap: () => signInWithGoogle(context, ref),
+              subtitle: 'Sign in to connect an assistant',
+              onTap: () => chooseSignIn(context, ref),
             )
           else ...[
             for (final one in assistants)
@@ -196,6 +232,13 @@ class SettingsScreen extends ConsumerWidget {
             key: const ValueKey('settings_sign_out'),
             onPressed: () => signOut(context, ref),
             child: Text(signedIn ? 'Sign out' : 'Leave as a guest'),
+          ),
+        if (signedIn)
+          TextButton(
+            key: const ValueKey('settings_delete_account'),
+            style: dangerTextButton(context),
+            onPressed: () => _deleteAccount(context, ref),
+            child: const Text('Delete account'),
           ),
       ]),
     );

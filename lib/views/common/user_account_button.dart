@@ -16,13 +16,45 @@ Future<bool> signInWithGoogle(BuildContext context, WidgetRef ref) {
   final auth = ref.read(authServiceProvider);
   return _signIn(context, () async {
     await auth.signInWithGoogle();
-    return switch (auth.lastGuest) {
-      GuestOutcome.none => null,
-      GuestOutcome.became => 'Your trips are saved to your Google account',
-      GuestOutcome.moved => 'Your trips are now in your Google account',
-    };
+    return _keptGuest(auth.lastGuest, 'Google');
   });
 }
+
+/// Signs in with Apple, where it is offered, as [signInWithGoogle] does with Google.
+Future<bool> signInWithApple(BuildContext context, WidgetRef ref) {
+  final auth = ref.read(authServiceProvider);
+  return _signIn(context, () async {
+    await auth.signInWithApple();
+    return _keptGuest(auth.lastGuest, 'Apple');
+  });
+}
+
+/// Signs in with Google, or asks which account where Apple is offered too.
+/// For places with room for one button only.
+Future<void> chooseSignIn(BuildContext context, WidgetRef ref) async {
+  if (!AuthService.offersApple) {
+    await signInWithGoogle(context, ref);
+    return;
+  }
+  await showActions(context, title: 'Sign in', [
+    MenuAction(
+      Icons.login_rounded,
+      'Continue with Google',
+      () => signInWithGoogle(context, ref),
+    ),
+    MenuAction(
+      Icons.apple,
+      'Continue with Apple',
+      () => signInWithApple(context, ref),
+    ),
+  ]);
+}
+
+String? _keptGuest(GuestOutcome outcome, String account) => switch (outcome) {
+  GuestOutcome.none => null,
+  GuestOutcome.became => 'Your trips are saved to your $account account',
+  GuestOutcome.moved => 'Your trips are now in your $account account',
+};
 
 Future<bool> _signIn(
   BuildContext context,
@@ -37,7 +69,7 @@ Future<bool> _signIn(
     messenger?.showSnackBar(
       const SnackBar(
         content: Text(
-          'Your trips couldn\'t be moved to that Google account, so you are '
+          'Your trips couldn\'t be moved to that account, so you are '
           'still a guest. Check your connection and try again.',
         ),
       ),
@@ -45,6 +77,7 @@ Future<bool> _signIn(
     return false;
   } catch (e) {
     debugPrint('Could not sign in: $e');
+    if (AuthService.isCanceled(e)) return false;
     messenger?.showSnackBar(
       const SnackBar(
         content: Text(
@@ -66,7 +99,7 @@ Future<void> signOut(BuildContext context, WidgetRef ref) async {
         title: 'Leave as a guest?',
         text:
             'Your trips aren\'t tied to an account. You can\'t get them '
-            'back after leaving. Sign in with Google to keep them.',
+            'back after leaving. Sign in to keep them.',
         action: 'Leave without them',
         destructive: true,
         prefersCancel: true,
@@ -150,6 +183,12 @@ Future<void> showUserAccountMenu(BuildContext context, WidgetRef ref) {
           Icons.login_rounded,
           'Sign in with Google',
           () => signInWithGoogle(context, ref),
+        ),
+      if (!signedIn && AuthService.offersApple)
+        MenuAction(
+          Icons.apple,
+          'Sign in with Apple',
+          () => signInWithApple(context, ref),
         ),
       if (user == null)
         MenuAction(

@@ -1,5 +1,16 @@
 import '../../models/models.dart';
 
+/// Who takes over a trip from an owner who leaves: the first editor, else the
+/// first other member. Null if nobody is left.
+String? nextTripOwner(Map<String, Object?> others) {
+  for (final MapEntry(:key, :value) in others.entries) {
+    if (value == MemberRole.editor || value == MemberRole.editor.name) {
+      return key;
+    }
+  }
+  return others.keys.firstOrNull;
+}
+
 abstract class TripRepository {
   Stream<List<Trip>> watchTripsForUser(String userId);
   Future<List<Trip>> getTripsForUser(String userId);
@@ -8,6 +19,10 @@ abstract class TripRepository {
   Future<Trip> createTrip(Trip trip);
   Future<void> updateTrip(Trip trip);
   Future<void> deleteTrip(String tripId);
+
+  /// Takes [userId] out of a trip that others are in. If they own it, an
+  /// editor (or else another member) becomes the owner.
+  Future<void> leaveTrip(String tripId, String userId);
   /// False if the code leads nowhere. Throws when offline.
   Future<bool> joinTripWithCode(String inviteCode, String userId);
 
