@@ -450,6 +450,10 @@ class NoteBanner extends StatelessWidget {
       NoteTone.warn => (c.warningTint, c.onWarningTint),
       NoteTone.bad => (c.dangerTint, c.onDangerTint),
     };
+    // With large text on a small phone, the action would leave no room
+    final roomy = MediaQuery.sizeOf(context).width /
+            MediaQuery.textScalerOf(context).scale(1) >=
+        300;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -469,10 +473,11 @@ class NoteBanner extends StatelessWidget {
               Text(title, style: TideText.bodyStrong.copyWith(color: color)),
               if (text != null)
                 Text(text!, style: TideText.body.copyWith(color: color)),
+              if (!roomy) ?action,
             ],
           ),
         ),
-        ?action,
+        if (roomy) ?action,
       ]),
     );
   }
