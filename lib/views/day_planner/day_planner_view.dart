@@ -460,7 +460,7 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
           ),
           CountedIconButton(
             key: const ValueKey('header_map_button'),
-            icon: Icons.map_outlined,
+            icon: Icons.directions_outlined,
             tooltip: 'Directions for the day, ${day.stops} stops',
             count: day.stops,
             onPressed: () => _openDirections(day),

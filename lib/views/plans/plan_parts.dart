@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/documents_badge.dart';
 import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
@@ -111,6 +112,7 @@ class LinkedPlan extends ConsumerWidget {
         leading: KindIcon(PlanKind.of(activity.category),
             icon: _icon(activity.title), size: 32),
         title: activity.title,
+        titleTag: DocumentsBadge(activity.documentCount),
         subtitle: [
           '${DateFormatters.shortDate.format(activity.date)}, '
               '${activityTime(activity)}',

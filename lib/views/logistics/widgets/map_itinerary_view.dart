@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../common/documents_badge.dart';
 import '../../../core/utils/city_color_helper.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/trip_map_helper.dart';
@@ -512,6 +513,7 @@ class _MapItineraryViewState extends State<MapItineraryView> {
             RowEntry(
               leading: const KindIcon(PlanKind.transport, size: 36),
               title: activity.title,
+              titleTag: DocumentsBadge(activity.documentCount),
               subtitle: '${DateFormatters.shortDate.format(activity.date)}, '
                   '${activityTime(activity)}',
               onTap: () => openActivityEditor(context, activity: activity),

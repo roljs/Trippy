@@ -1,5 +1,6 @@
-import 'dart:typed_data';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/core/utils/attachment_upload_helper.dart';
@@ -22,6 +23,15 @@ const visaUrl = 'https://example.com/visa.pdf';
 const passUrl = 'https://example.com/pass.pdf';
 
 void main() {
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => Directory.systemTemp.path,
+    );
+  });
+
   late MockTripRepository repo;
 
   // The trip runs from 2 to 8 May 2027.
@@ -65,6 +75,19 @@ void main() {
     await repo.addActivity(activity);
   });
 
+  /// Like pumpAndSettle, but also lets the PDF library work, which it does
+  /// outside of the test's clock
+  Future<void> settle(WidgetTester tester) async {
+    final loading = find.byType(CircularProgressIndicator);
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (i >= 5 && loading.evaluate().isEmpty) break;
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    }
+    await tester.pumpAndSettle();
+  }
+
   Future<void> pump(
     WidgetTester tester,
     Widget home,
@@ -85,7 +108,7 @@ void main() {
       container: container,
       child: MaterialApp(home: home),
     ));
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
 
   Finder inSpotlight(String text) => find.descendant(
@@ -127,9 +150,9 @@ void main() {
         await tapKey(tester, 'wallet_filter_tripDocs');
         expect(find.byTooltip('More for Boarding pass'), findsNothing);
         await tester.tap(find.byTooltip('More for Visa'));
-        await tester.pumpAndSettle();
+        await settle(tester);
         await tester.tap(find.text('Change type'));
-        await tester.pumpAndSettle();
+        await settle(tester);
         await tapKey(tester, 'attachment_category_visa');
         expect(find.text('No documents here.'), findsOneWidget);
 
@@ -160,7 +183,7 @@ void main() {
         // On a wide window they are open beside the list
         if (size == mobile) {
           await tester.tap(inSpotlight('Boarding pass'));
-          await tester.pumpAndSettle();
+          await settle(tester);
         }
         final count = size == mobile ? 2 : 4;
         Finder position(int n) => find.bySemanticsLabel('$n of $count');
@@ -172,14 +195,14 @@ void main() {
           const Offset(-300, 0),
           1000,
         );
-        await tester.pumpAndSettle();
+        await settle(tester);
         expect(position(2), findsOneWidget);
         await tester.tap(find.byTooltip('Previous document'));
-        await tester.pumpAndSettle();
+        await settle(tester);
         expect(position(1), findsOneWidget);
         if (size == mobile) {
           await tester.tap(find.byTooltip('Close'));
-          await tester.pumpAndSettle();
+          await settle(tester);
         }
         expect(
             find.byKey(const ValueKey('travel_wallet_screen')), findsOneWidget);

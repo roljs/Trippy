@@ -181,6 +181,9 @@ class Activity {
     return null;
   }
 
+  /// Files and links together, as in the tab Docs & Links
+  int get documentCount => attachments.length + links.length;
+
   bool get isModifiedByMcp => lastModifiedSource?.toLowerCase() == 'mcp';
   bool get isModifiedByUi => lastModifiedSource == null || lastModifiedSource?.toLowerCase() == 'ui';
 

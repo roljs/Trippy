@@ -145,7 +145,7 @@ class StayCard extends ConsumerWidget {
       chips: [
         if (address.isNotEmpty)
           TideChip('Directions',
-              icon: Icons.map_outlined,
+              icon: Icons.directions_outlined,
               tooltip: 'Open $address in Maps',
               onTap: () => MapLauncherHelper.openAddress(address)),
         if (stay.confirmationCode case final code? when code.isNotEmpty)

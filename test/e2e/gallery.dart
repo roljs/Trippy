@@ -74,7 +74,8 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
       );
   Activity plan(String id, String title, ActivityCategory category, int day,
           String start, String? end,
-          {String? at, String? from, String? to, String? meal, String? code}) =>
+          {String? at, String? from, String? to, String? meal, String? code,
+          List<String> files = const []}) =>
       Activity(
         id: id,
         tripId: 'lis',
@@ -88,6 +89,7 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
         toLocation: to,
         mealType: meal,
         confirmationRef: code,
+        attachments: files,
         bookingStatus:
             code == null ? BookingStatus.planned : BookingStatus.booked,
       );
@@ -159,7 +161,8 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
         '09:00',
         from: 'Lisbon Airport (LIS)', to: 'Alfama House'),
     plan('castle', 'São Jorge Castle', attraction, 21, '10:30', '12:30',
-        at: 'Castelo de São Jorge, Lisbon'),
+        at: 'Castelo de São Jorge, Lisbon',
+        files: const ['Tickets|https://example.com/tickets.pdf']),
     plan('lunch', 'Lunch in Alfama', dining, 21, '13:00', '14:00',
         at: 'Rua de São João, Lisbon', meal: 'lunch'),
     plan('tram', 'Tram 15E to Belém', transport, 21, '15:00', null,
@@ -167,7 +170,8 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
     plan('tower', 'Belém Tower', attraction, 21, '16:00', '17:30',
         at: 'Av. Brasília, Belém, Lisbon', code: 'BT-4417'),
     plan('pastel', 'Pastéis de Belém', dining, 21, '17:00', '17:45',
-        at: 'Rua de Belém 84'),
+        at: 'Rua de Belém 84',
+        files: const ['Tickets|https://example.com/tickets.pdf']),
     plan('fado', 'Dinner with fado', dining, 21, '19:30', '21:30',
         at: 'Mesa de Frades, Lisbon', meal: 'dinner'),
     plan('pena', 'Pena Palace', attraction, 22, '10:00', '12:30',
@@ -175,7 +179,8 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
     plan('regaleira', 'Quinta da Regaleira', attraction, 22, '14:00', '16:00',
         at: 'Sintra, Portugal'),
     plan('train', 'Train to Porto', transport, 24, '12:09', '15:00',
-        from: 'Lisboa Oriente', to: 'Porto Campanhã', code: 'CP-88210'),
+        from: 'Lisboa Oriente', to: 'Porto Campanhã', code: 'CP-88210',
+        files: const ['Tickets|https://example.com/tickets.pdf']),
     plan('cellar', 'Port wine cellar tour', ActivityCategory.entertainment, 24,
         '17:00', '18:30',
         at: 'Vila Nova de Gaia, Porto'),

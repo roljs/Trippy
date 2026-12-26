@@ -213,6 +213,18 @@ class _Thumbnail extends ConsumerWidget {
         ),
       ),
     );
+    if (isPdf) {
+      final page = ref.watch(pdfPreviewProvider(attachment)).value;
+      if (page == null) return placeholder;
+      return Image.memory(
+        page,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => placeholder,
+      );
+    }
     if (!AttachmentCacheService.isImage(attachment)) return placeholder;
 
     // Decoded at card size, so large photos do not fill up memory.
@@ -278,7 +290,7 @@ class AttachmentCardLayout extends StatelessWidget {
       );
 }
 
-/// Opens [documents] in the full-screen viewer, then refreshes the offline
+/// Opens one of [documents], with the others a swipe away, then refreshes the offline
 /// badges, because viewing a document also saves it for offline use.
 Future<void> openAttachmentCarousel(
   BuildContext context,
@@ -291,6 +303,13 @@ Future<void> openAttachmentCarousel(
   if (!context.mounted) return;
   ref.invalidate(attachmentCachedProvider);
   ref.invalidate(attachmentThumbnailProvider);
+  for (final document in documents) {
+    // Only those without one, as nothing else can have changed
+    if (ref.exists(pdfPreviewProvider(document.attachment)) &&
+        ref.read(pdfPreviewProvider(document.attachment)).value == null) {
+      ref.invalidate(pdfPreviewProvider(document.attachment));
+    }
+  }
 }
 
 /// The documents of one item, pinned ones first.

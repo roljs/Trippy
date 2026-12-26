@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/documents_badge.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
 import '../../state/assistant_flow_providers.dart';
@@ -461,6 +462,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline> {
           (ref.watch(assistantChangesProvider)?.ids.contains(activity.id) ??
               false),
       onTap: () => widget.onActivityTap(activity),
+      documents: activity.documentCount,
       actions: [
         if (activity.lastModifiedSource != null)
           ModificationSourceBadge(
@@ -652,6 +654,7 @@ class _PlanOnTimeline extends StatelessWidget {
   final double height;
   final bool selected;
   final VoidCallback onTap;
+  final int documents;
   final List<Widget> actions;
 
   const _PlanOnTimeline(
@@ -666,6 +669,7 @@ class _PlanOnTimeline extends StatelessWidget {
       required this.height,
       this.selected = false,
       required this.onTap,
+      this.documents = 0,
       this.actions = const []});
 
   @override
@@ -676,7 +680,15 @@ class _PlanOnTimeline extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final short = height < scaler.scale(40) + 6;
     final narrow = width < 120;
-    final titleLine = Text(title,
+    final titleLine = Text.rich(
+        TextSpan(children: [
+          // Little room: with the title, which gets shorter
+          if (narrow && documents > 0)
+            WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: DocumentsBadge(documents, inText: ink)),
+          TextSpan(text: title),
+        ]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TideText.bodyStrong.copyWith(color: ink, height: 1.3));
@@ -759,6 +771,11 @@ class _PlanOnTimeline extends StatelessWidget {
                               isGroupItem: owner.isGroupItem,
                             ),
                     ),
+                  ),
+                if (!narrow && documents > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: DocumentsBadge(documents),
                   ),
                 for (final action in actions)
                   IconTheme(

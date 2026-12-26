@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/models.dart';
 import '../../../state/trip_providers.dart';
 import '../../common/activity_directions_dialog.dart';
+import '../../common/documents_badge.dart';
 import '../../plans/plan_parts.dart';
 import '../../ui/ui.dart';
 
@@ -12,6 +13,7 @@ class BoardCard extends StatelessWidget {
   final PlanKind kind;
   final String title;
   final String detail;
+  final int documents;
   final Widget? end;
   final VoidCallback? onTap;
 
@@ -20,6 +22,7 @@ class BoardCard extends StatelessWidget {
       required this.kind,
       required this.title,
       required this.detail,
+      this.documents = 0,
       this.end,
       this.onTap});
 
@@ -55,8 +58,17 @@ class BoardCard extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TideText.bodyStrong
                                       .copyWith(color: color, height: 1.3)),
-                              if (detail.isNotEmpty)
-                                Text(detail,
+                              if (detail.isNotEmpty || documents > 0)
+                                Text.rich(
+                                    TextSpan(children: [
+                                      if (documents > 0)
+                                        WidgetSpan(
+                                            alignment:
+                                                PlaceholderAlignment.middle,
+                                            child: DocumentsBadge(documents,
+                                                inText: color)),
+                                      TextSpan(text: detail),
+                                    ]),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TideText.label.copyWith(
@@ -100,6 +112,7 @@ class ActivityCardWidget extends ConsumerWidget {
         activityTime(activity),
         if (places.length > 1) '${places.length} places',
       ].where((text) => text.isNotEmpty).join(', '),
+      documents: activity.documentCount,
       onTap: onTap,
       end: hasPlace
           ? IconButton(

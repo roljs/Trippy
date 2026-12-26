@@ -342,7 +342,7 @@ class ActivityRow extends ConsumerWidget {
         : places.length > 1
             ? '${places.length} places'
             : places.firstOrNull ?? '';
-    final documents = activity.attachments.length + activity.links.length;
+    final documents = activity.documentCount;
     final canEdit = scoped.isEditable;
     final chips = [
       if (activity.bookingStatus != BookingStatus.planned)

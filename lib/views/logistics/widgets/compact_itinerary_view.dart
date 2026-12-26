@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../common/documents_badge.dart';
 import '../../../core/utils/city_color_helper.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/home_location_helper.dart';
@@ -112,7 +113,7 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
   }
 
   /// "Sintra: Pena Palace, Moorish Castle"
-  String _plans(DateTime date, String? city) {
+  InlineSpan _plans(DateTime date, String? city) {
     final day = dayOf(date);
     final flights = [
       for (final flight in widget.flights)
@@ -120,19 +121,36 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
     ]..sort((a, b) => a.departureTime.compareTo(b.departureTime));
     final activities = [...?widget.activitiesByDay[day]]
       ..sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
-    final plans = [
-      for (final flight in flights)
-        '${flightName(flight)}, ${DateFormatters.time12.format(flight.departureTime)}',
-      for (final activity in activities) activity.title,
-    ].join(', ');
     final places = [
       for (final place in widget.trip.getCustomLocationsForDate(day) ?? const <String>[])
         if (place.trim().isNotEmpty &&
             place.trim().toLowerCase() != city?.toLowerCase())
           place.trim(),
     ].join(', ');
-    if (plans.isEmpty) return places.isEmpty ? 'Nothing planned yet' : places;
-    return places.isEmpty ? plans : '$places: $plans';
+    final plans = <InlineSpan>[
+      for (final flight in flights)
+        TextSpan(
+            text: '${flightName(flight)}, '
+                '${DateFormatters.time12.format(flight.departureTime)}'),
+      for (final activity in activities)
+        TextSpan(text: activity.title, children: [
+          if (activity.documentCount > 0)
+            WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: DocumentsBadge(activity.documentCount,
+                    inText: context.tide.inkMuted)),
+        ]),
+    ];
+    if (plans.isEmpty) {
+      return TextSpan(text: places.isEmpty ? 'Nothing planned yet' : places);
+    }
+    return TextSpan(children: [
+      if (places.isNotEmpty) TextSpan(text: '$places: '),
+      for (final (index, plan) in plans.indexed) ...[
+        if (index > 0) const TextSpan(text: ', '),
+        plan,
+      ],
+    ]);
   }
 
   Widget _row(BuildContext context, DateTime date, int index, String? home,
@@ -228,7 +246,7 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
                           overflow: TextOverflow.ellipsis,
                           style: TideText.bodyStrong
                               .copyWith(color: missing ? c.inkMuted : c.ink)),
-                      Text(_plans(date, city),
+                      Text.rich(_plans(date, city),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TideText.detail.copyWith(color: c.inkMuted)),

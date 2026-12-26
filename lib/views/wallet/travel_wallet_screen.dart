@@ -135,6 +135,7 @@ class _TravelWalletScreenState extends ConsumerState<TravelWalletScreen> {
     final at = order.indexWhere((doc) => doc.attachment == _open);
     return DocumentViewer(
       key: ValueKey(order.length),
+      canOpenElsewhere: true,
       documents: [for (final doc in order) _viewed(doc)],
       index: at < 0 ? 0 : at,
       onChanged: (index) =>

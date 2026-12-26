@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pdfrx/pdfrx.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/utils/attachment_upload_helper.dart';
@@ -27,6 +28,55 @@ class ViewedDocument {
 
   String get name =>
       title ?? AttachmentUploadHelper.formatAttachmentLabel(attachment);
+
+  String get url => AttachmentUploadHelper.extractUrlOrPath(attachment);
+  bool get isImage => AttachmentCacheService.isImage(url);
+  bool get isPdf => AttachmentCacheService.isPdf(url);
+
+  /// Gets it from the device, or else from its address, which also saves it.
+  Future<Uint8List?> load() async {
+    final cache = AttachmentCacheService();
+    try {
+      return await cache.isCached(url)
+          ? await cache.getCachedBytes(url)
+          : await cache.downloadAndCache(url);
+    } catch (e) {
+      debugPrint('Could not load a document: $e');
+      return null;
+    }
+  }
+
+  /// Opens it in another app, or in a new tab of the browser.
+  Future<bool> openElsewhere() async {
+    final bytes = await load();
+    if (bytes != null) {
+      final opened = await AttachmentOpener.openAttachment(
+        localFilePath: await AttachmentCacheService().getCachedFilePath(url),
+        fileBytes: bytes,
+        fileName: name,
+        mimeType: AttachmentCacheService.resolveMimeType(url),
+      );
+      if (opened) return true;
+    }
+    if (!AttachmentUploadHelper.isUrl(url)) return false;
+    return _launch(Uri.tryParse(url));
+  }
+}
+
+Future<bool> _launch(Uri? uri) async {
+  try {
+    return uri != null &&
+        await canLaunchUrl(uri) &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _openElsewhere(
+    BuildContext context, ViewedDocument document) async {
+  if (await document.openElsewhere() || !context.mounted) return;
+  showMessage(context, 'This document could not be opened in another app');
 }
 
 /// Documents on the full screen. Swiping goes to the next one. Looking at one
@@ -38,13 +88,22 @@ class DocumentViewerScreen extends StatefulWidget {
   const DocumentViewerScreen(
       {super.key, required this.documents, this.initialIndex = 0});
 
+  /// Shows pictures and PDFs here. Other files open in their own app right
+  /// away, and are only shown here if there is none.
   static Future<void> open(BuildContext context, List<ViewedDocument> documents,
-          {int initialIndex = 0}) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => DocumentViewerScreen(
-            documents: documents, initialIndex: initialIndex),
-      ));
+      {int initialIndex = 0}) async {
+    final document = documents[initialIndex];
+    if (!document.isImage &&
+        !document.isPdf &&
+        AttachmentUploadHelper.isUrl(document.url)) {
+      if (await document.openElsewhere() || !context.mounted) return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => DocumentViewerScreen(
+          documents: documents, initialIndex: initialIndex),
+    ));
+  }
 
   @override
   State<DocumentViewerScreen> createState() => _DocumentViewerScreenState();
@@ -60,6 +119,14 @@ class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
       key: const ValueKey('document_viewer'),
       title: document.name,
       subtitle: document.source,
+      actions: [
+        if (AttachmentUploadHelper.isUrl(document.url))
+          IconButton(
+            tooltip: 'Open in another app',
+            icon: const Icon(Icons.open_in_new_rounded),
+            onPressed: () => _openElsewhere(context, document),
+          ),
+      ],
       body: DocumentViewer(
         documents: widget.documents,
         index: _index,
@@ -76,8 +143,12 @@ class DocumentViewer extends ConsumerStatefulWidget {
   final int index;
   final ValueChanged<int> onChanged;
 
+  /// Without a bar above it that offers this
+  final bool canOpenElsewhere;
+
   const DocumentViewer(
       {super.key,
+      this.canOpenElsewhere = false,
       required this.documents,
       required this.index,
       required this.onChanged});
@@ -128,6 +199,8 @@ class _DocumentViewerState extends ConsumerState<DocumentViewer> {
     final count = widget.documents.length;
     final document = widget.documents[widget.index];
     final (code, address) = (document.code, document.address);
+    final canOpenElsewhere = widget.canOpenElsewhere &&
+        AttachmentUploadHelper.isUrl(document.url);
     return Column(children: [
       Expanded(
         child: PageView.builder(
@@ -194,7 +267,7 @@ class _DocumentViewerState extends ConsumerState<DocumentViewer> {
                       : null,
                 ),
               ]),
-            if (code != null || address != null)
+            if (code != null || address != null || canOpenElsewhere)
               ButtonRow(children: [
                 if (code != null)
                   OutlinedButton.icon(
@@ -205,8 +278,14 @@ class _DocumentViewerState extends ConsumerState<DocumentViewer> {
                 if (address != null)
                   OutlinedButton.icon(
                     onPressed: () => MapLauncherHelper.openAddress(address),
-                    icon: const Icon(Icons.map_outlined, size: 20),
+                    icon: const Icon(Icons.directions_outlined, size: 20),
                     label: const Text('Directions'),
+                  ),
+                if (canOpenElsewhere)
+                  OutlinedButton.icon(
+                    onPressed: () => _openElsewhere(context, document),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 20),
+                    label: const Text('Other app'),
                   ),
               ]),
           ]),
@@ -229,15 +308,10 @@ class _DocumentPage extends StatefulWidget {
 
 class _DocumentPageState extends State<_DocumentPage> {
   final _zoom = TransformationController();
-  final _cache = AttachmentCacheService();
   bool _loading = true;
   Uint8List? _bytes;
-  String? _path;
 
-  String get _url =>
-      AttachmentUploadHelper.extractUrlOrPath(widget.document.attachment);
-  bool get _isImage => AttachmentCacheService.isImage(_url);
-  bool get _isPdf => AttachmentCacheService.isPdf(_url);
+  String get _url => widget.document.url;
   bool get _isSaved => _bytes != null;
 
   @override
@@ -256,52 +330,12 @@ class _DocumentPageState extends State<_DocumentPage> {
 
   Future<void> _load() async {
     if (!_loading) setState(() => _loading = true);
-    Uint8List? bytes;
-    String? path;
-    try {
-      bytes = await _cache.isCached(_url)
-          ? await _cache.getCachedBytes(_url)
-          : _url.startsWith('http')
-              ? await _cache.downloadAndCache(_url)
-              : null;
-      if (bytes != null) path = await _cache.getCachedFilePath(_url);
-    } catch (e) {
-      debugPrint('Could not load a document: $e');
-    }
+    final bytes = await widget.document.load();
     if (!mounted) return;
     setState(() {
       _bytes = bytes;
-      _path = path;
       _loading = false;
     });
-  }
-
-  Future<void> _openElsewhere() async {
-    if (_bytes != null || (_path != null && !kIsWeb)) {
-      final opened = await AttachmentOpener.openAttachment(
-        localFilePath: _path,
-        fileBytes: _bytes,
-        fileName: widget.document.name,
-        mimeType: AttachmentCacheService.resolveMimeType(_url),
-      );
-      if (opened) return;
-    }
-    if (AttachmentUploadHelper.isUrl(_url)) {
-      try {
-        final uri = Uri.parse(_url);
-        if (await canLaunchUrl(uri) &&
-            await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-          return;
-        }
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    showMessage(
-        context,
-        _isSaved
-            ? 'No app on this device can open this document'
-            : 'This document isn\'t saved here. Connect to the internet to '
-                'open it.');
   }
 
   @override
@@ -312,7 +346,15 @@ class _DocumentPageState extends State<_DocumentPage> {
               label: 'Loading', child: const CircularProgressIndicator()));
     }
     final bytes = _bytes;
-    if (_isImage && (bytes != null || AttachmentUploadHelper.isUrl(_url))) {
+    if (widget.document.isPdf && bytes != null) {
+      return _PdfPages(
+        bytes: bytes,
+        url: _url,
+        onZoomChanged: widget.onZoomChanged,
+        failed: _card(),
+      );
+    }
+    if (widget.document.isImage && (bytes != null || AttachmentUploadHelper.isUrl(_url))) {
       Widget failed(BuildContext _, Object _, StackTrace? _) => _card();
       return InteractiveViewer(
         transformationController: _zoom,
@@ -352,7 +394,7 @@ class _DocumentPageState extends State<_DocumentPage> {
             padding: const EdgeInsets.all(TideSpace.s6),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(
-                  _isPdf
+                  widget.document.isPdf
                       ? Icons.picture_as_pdf_rounded
                       : Icons.insert_drive_file_rounded,
                   size: 48,
@@ -378,7 +420,7 @@ class _DocumentPageState extends State<_DocumentPage> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: _openElsewhere,
+                    onPressed: () => _openElsewhere(context, widget.document),
                     icon: const Icon(Icons.open_in_new_rounded, size: 20),
                     label: const Text('Open document'),
                   ),
@@ -395,4 +437,67 @@ class _DocumentPageState extends State<_DocumentPage> {
       ),
     );
   }
+}
+
+/// The pages of a PDF below each other
+class _PdfPages extends StatefulWidget {
+  final Uint8List bytes;
+  final String url;
+  final ValueChanged<bool> onZoomChanged;
+
+  /// Instead, for example if it needs a password
+  final Widget failed;
+
+  const _PdfPages(
+      {required this.bytes,
+      required this.url,
+      required this.onZoomChanged,
+      required this.failed});
+
+  @override
+  State<_PdfPages> createState() => _PdfPagesState();
+}
+
+class _PdfPagesState extends State<_PdfPages> {
+  final _pages = PdfViewerController();
+
+  /// How large the pages are at first, when they fit
+  double? _fit;
+
+  void _onReady() {
+    _fit = _pages.currentZoom;
+    _pages.addListener(_onMoved);
+  }
+
+  void _onMoved() {
+    if (_fit case final fit? when _pages.isReady) {
+      widget.onZoomChanged(_pages.currentZoom > fit * 1.01);
+    }
+  }
+
+  void _openLink(PdfLink link) {
+    if (link.dest != null) {
+      _pages.goToDest(link.dest);
+    } else if (link.url case final url?
+        when const {'https', 'http', 'mailto', 'tel'}.contains(url.scheme)) {
+      _launch(url);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PdfViewer.data(
+        widget.bytes,
+        sourceName: widget.url,
+        controller: _pages,
+        params: PdfViewerParams(
+          backgroundColor: context.tide.background,
+          onViewerReady: (_, _) => _onReady(),
+          linkHandlerParams: PdfLinkHandlerParams(
+              onLinkTap: _openLink, linkColor: Colors.transparent),
+          loadingBannerBuilder: (_, _, _) => Center(
+              child: Semantics(
+                  label: 'Loading', child: const CircularProgressIndicator())),
+          errorBannerBuilder: (_, _, _, _) => widget.failed,
+        ),
+      );
 }

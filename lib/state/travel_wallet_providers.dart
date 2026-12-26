@@ -4,6 +4,7 @@ import '../core/utils/attachment_upload_helper.dart';
 import '../data/repositories/trip_repository.dart';
 import '../models/models.dart';
 import '../services/offline/attachment_cache_service.dart';
+import '../services/offline/pdf_preview.dart';
 import 'group_trip_providers.dart';
 import 'trip_providers.dart';
 
@@ -347,6 +348,33 @@ final attachmentCachedProvider = FutureProvider.autoDispose
 final attachmentThumbnailProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>(
         (ref, url) => AttachmentCacheService().getCachedBytes(url));
+
+/// Draws previews. Tests replace it, as they have no PDF library.
+final pdfPreviewDrawerProvider =
+    Provider<Future<Uint8List?> Function(Uint8List pdf)>((_) => drawPdfPreview);
+
+/// The top of a PDF as a picture, or null when there is none. Gets the file
+/// first if needed, which also saves it for offline use, like opening it.
+final pdfPreviewProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, attachment) {
+  final draw = ref.watch(pdfPreviewDrawerProvider);
+  var isShown = true;
+  ref.onDispose(() => isShown = false);
+  // One after the other: a wallet can hold many large files
+  final preview = _lastPreview.then((_) async {
+    if (!isShown) return null;
+    final cache = AttachmentCacheService();
+    final wasSaved = await cache.isCached(attachment);
+    final pdf = await cache.downloadAndCache(attachment) ??
+        await cache.getCachedBytes(attachment);
+    if (pdf == null || !isShown) return null;
+    if (!wasSaved) ref.invalidate(attachmentCachedProvider(attachment));
+    return draw(pdf);
+  });
+  _lastPreview = preview.then<void>((_) {}, onError: (_) {});
+  return preview;
+});
+Future<void> _lastPreview = Future.value();
 
 /// Saves a document's category or pin on the item it belongs to.
 Future<void> saveWalletDocumentMeta(
