@@ -55,6 +55,12 @@ if (Test-Path -LiteralPath $keyStore) {
     throw 'No Google Play key. Store one first: .\tool\publish_android.ps1 -SaveKey C:\path\to\key.json'
 }
 
+# Flutter would otherwise create symlinks for the desktop apps, which Windows
+# allows only to administrators or in Developer Mode. Only for this run.
+$desktop = $env:FLUTTER_WINDOWS, $env:FLUTTER_LINUX
+$env:FLUTTER_WINDOWS = 'false'
+$env:FLUTTER_LINUX = 'false'
+
 try {
     # Build tools write warnings to stderr; their exit codes decide.
     $ErrorActionPreference = 'Continue'
@@ -81,4 +87,5 @@ try {
     }
 } finally {
     Remove-Item Env:ANDROID_PUBLISHER_CREDENTIALS -ErrorAction SilentlyContinue
+    $env:FLUTTER_WINDOWS, $env:FLUTTER_LINUX = $desktop
 }

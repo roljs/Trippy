@@ -1,3 +1,9 @@
+# On Windows, first in each new PowerShell window
+
+Skips the desktop apps, whose symlinks Windows allows only in Developer Mode. Without it: "Building with plugins requires symlink support". tool/publish_android.ps1 does this itself.
+
+$env:FLUTTER_WINDOWS = 'false'; $env:FLUTTER_LINUX = 'false'
+
 # Produce Android App Bundle
 flutter build appbundle --release
 
