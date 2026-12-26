@@ -1,8 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
+import 'attachment_files.dart';
 import 'firestore_rest_client.dart';
 import 'trippy_mcp_models.dart';
 
@@ -85,6 +90,11 @@ class TrippyMcpService {
 
   final FirestoreRestClient _firestore;
 
+  /// Where files can be sent to this server, without a slash at the end. Null
+  /// if it has no public address.
+  final String? publicUrl;
+  final Future<Uint8List> Function(Uri address) _download;
+
   // In-memory / local storage backing for trips and group items
   final Map<String, Trip> _trips = {};
   final Map<String, List<Stay>> _stays = {};
@@ -112,7 +122,10 @@ class TrippyMcpService {
     Map<String, Map<String, String>>? preconfiguredPats,
     FirestoreRestClient? firestore,
     this._isHttpMode = false,
+    this.publicUrl,
+    Future<Uint8List> Function(Uri address)? download,
   })  : _staticPats = {},
+        _download = download ?? downloadPublicFile,
         _configuredUserId =
             initialUserId ?? Platform.environment['TRIPPY_USER_ID'],
         _configuredUserEmail =
@@ -172,6 +185,8 @@ class TrippyMcpService {
         _configuredUserId = server._configuredUserId,
         _configuredUserEmail = server._configuredUserEmail,
         _firestore = server._firestore,
+        publicUrl = server.publicUrl,
+        _download = server._download,
         _pristineSampleBundle = server._pristineSampleBundle,
         _sampleTripId = server._sampleTripId {
     resetSampleData();
@@ -479,6 +494,10 @@ class TrippyMcpService {
           return await _handleApplySuggestedItinerary(args);
         case 'trippy_add_link':
           return await _handleAddLink(args);
+        case 'trippy_upload_attachment':
+          return await _handleUploadAttachment(args);
+        case 'trippy_create_upload_link':
+          return await _handleCreateUploadLink(args);
         default:
           return _error('Unknown tool: $name');
       }
@@ -2408,18 +2427,15 @@ class TrippyMcpService {
 
   Future<Map<String, dynamic>> _handleAddLink(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
-    final tripId = _resolveTripId(args['tripId'] as String?);
-    final trip = _trips[tripId];
-    final targetType = (args['targetType'] as String? ?? 'stay').toLowerCase().trim();
-    final targetId = (args['targetId'] as String?)?.trim();
-    final targetName = (args['targetName'] as String?)?.trim();
     final rawUrl = (args['url'] as String?)?.trim();
     final label = (args['label'] as String?)?.trim();
     final isAttachment = args['isAttachment'] as bool? ?? false;
-
     if (rawUrl == null || rawUrl.isEmpty) {
       return _error('A valid "url" is required.');
     }
+
+    final (found, problem) = await _findTarget(args);
+    if (found == null) return problem!;
 
     final formattedLink = (label != null && label.isNotEmpty) ? '$label|$rawUrl' : rawUrl;
     final linkMeta = [
@@ -2431,349 +2447,500 @@ class TrippyMcpService {
         },
       ],
     ];
+    final links = isAttachment ? found.links : [...found.links, formattedLink];
+    final attachments =
+        isAttachment ? [...found.attachments, formattedLink] : found.attachments;
+    final ok = await found.save(
+      links,
+      attachments,
+      isAttachment ? _withAttachmentMeta(found.meta, linkMeta) : found.meta,
+    );
+    if (!ok) {
+      return _error('Failed to save ${found.kind} link to Firestore. Please check permissions.');
+    }
+    return _json({
+      'message': 'Link added successfully to ${found.kind} "${found.name}"!',
+      'targetType': found.type,
+      'targetId': found.id,
+      'targetName': found.name,
+      'linkAdded': formattedLink,
+      'links': links,
+      'attachments': attachments,
+    });
+  }
 
-    if (trip != null && trip.isInGroup) {
-      await _syncGroupItemsIfNeeded(trip);
+  // ---------------------------------------------------------------------------
+  // Finding what a link or file is added to
+  // ---------------------------------------------------------------------------
+
+  /// Finds the flight, stay, activity or trip that [args] name, or says why
+  /// not.
+  ///
+  /// With [forFile], the target must be named clearly, is read again from the
+  /// database, and for a group item of another party it is the own party's
+  /// details of that item.
+  Future<(_Target?, Map<String, dynamic>?)> _findTarget(
+    Map<String, dynamic> args, {
+    bool forFile = false,
+  }) async {
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
+    if (trip == null) return (null, _error('Trip "$tripId" not found.'));
+    final type = (args['targetType'] as String? ?? 'stay').toLowerCase().trim();
+    if (type != 'trip') await _syncGroupItemsIfNeeded(trip, force: forFile);
+
+    return switch (type) {
+      'trip' => (
+          (
+            type: type,
+            kind: type,
+            id: trip.id,
+            name: trip.title,
+            links: trip.links,
+            attachments: trip.attachments,
+            meta: trip.attachmentMeta,
+            save: (links, attachments, meta) async {
+              final updated = _trips[tripId] = trip.copyWith(
+                links: links,
+                attachments: attachments,
+                attachmentMeta: meta,
+                updatedAt: DateTime.now(),
+                lastModifiedAt: DateTime.now(),
+                lastModifiedSource: 'mcp',
+              );
+              return !_isAuthenticated || await _firestore.saveTrip(updated);
+            },
+          ),
+          null,
+        ),
+      'stay' => await _findItem<Stay>(
+          args, trip, 'stay', 'stays', _stays, _groupStays,
+          forFile: forFile,
+          load: _firestore.getStays,
+          about: (s) => (
+            id: s.id,
+            name: s.name,
+            search: s.name,
+            ownerTripId: s.ownerTripId,
+            ownerPartyName: s.ownerPartyName,
+            links: s.links,
+            attachments: s.attachments,
+            meta: s.attachmentMeta,
+            appliesHere: s.appliesToParty(trip.id),
+          ),
+          change: (s, links, attachments, meta) => s.copyWith(
+            links: links,
+            attachments: attachments,
+            attachmentMeta: meta,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          ),
+          store: _firestore.saveStay,
+          storeInGroup: _firestore.saveGroupStay,
+        ),
+      'activity' => await _findItem<Activity>(
+          args, trip, 'activity', 'activities', _activities, _groupActivities,
+          forFile: forFile,
+          load: _firestore.getActivities,
+          about: (a) => (
+            id: a.id,
+            name: a.title,
+            search: a.title,
+            ownerTripId: a.ownerTripId,
+            ownerPartyName: a.ownerPartyName,
+            links: a.links,
+            attachments: a.attachments,
+            meta: a.attachmentMeta,
+            appliesHere: a.appliesToParty(trip.id),
+          ),
+          change: (a, links, attachments, meta) => a.copyWith(
+            links: links,
+            attachments: attachments,
+            attachmentMeta: meta,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          ),
+          store: _firestore.saveActivity,
+          storeInGroup: _firestore.saveGroupActivity,
+        ),
+      'flight' => await _findItem<Flight>(
+          args, trip, 'flight', 'flights', _flights, _groupFlights,
+          forFile: forFile,
+          load: _firestore.getFlights,
+          about: (f) => (
+            id: f.id,
+            name: '${f.airline} ${f.flightNumber}',
+            search: '${f.airline} ${f.flightNumber}',
+            ownerTripId: f.ownerTripId,
+            ownerPartyName: f.ownerPartyName,
+            links: f.links,
+            attachments: f.attachments,
+            meta: f.attachmentMeta,
+            appliesHere: f.appliesToParty(trip.id),
+          ),
+          change: (f, links, attachments, meta) => f.copyWith(
+            links: links,
+            attachments: attachments,
+            attachmentMeta: meta,
+            lastModifiedAt: DateTime.now(),
+            lastModifiedSource: 'mcp',
+          ),
+          store: _firestore.saveFlight,
+          storeInGroup: _firestore.saveGroupFlight,
+        ),
+      _ => (
+          null,
+          _error('Unsupported targetType "$type". Supported values: "stay", "activity", "flight", or "trip".'),
+        ),
+    };
+  }
+
+  Future<(_Target?, Map<String, dynamic>?)> _findItem<T>(
+    Map<String, dynamic> args,
+    Trip trip,
+    String type,
+    String plural,
+    Map<String, List<T>> own,
+    Map<String, List<T>> ofGroups, {
+    required bool forFile,
+    required Future<List<T>?> Function(String tripId) load,
+    required _About Function(T) about,
+    required T Function(T, List<String>, List<String>, Map<String, AttachmentMeta>) change,
+    required Future<bool> Function(T) store,
+    required Future<bool> Function(String groupId, T) storeInGroup,
+  }) async {
+    if (_isAuthenticated && (forFile || (own[trip.id] ?? const []).isEmpty)) {
+      final remote = await load(trip.id);
+      if (remote != null) {
+        own[trip.id] = remote;
+      } else if (forFile) {
+        return (null, _tripsUnavailableError());
+      }
+    }
+    final list = own[trip.id] ?? <T>[];
+    final groupId = _isInLiveGroup(trip) ? trip.groupId : null;
+    final groupList = [
+      for (final item in ofGroups[groupId] ?? <T>[])
+        // A file must not end up on something the user does not see
+        if (!forFile || about(item).appliesHere) item,
+    ];
+
+    final id = (args['targetId'] as String?)?.trim() ?? '';
+    final name = (args['targetName'] as String?)?.trim().toLowerCase() ?? '';
+    List<T> matching(List<T> items) => id.isNotEmpty
+        ? items.where((x) => about(x).id == id).toList()
+        : name.isNotEmpty
+            ? items.where((x) => about(x).search.toLowerCase().contains(name)).toList()
+            : const [];
+
+    var inOwn = matching(list);
+    if (id.isEmpty && name.isEmpty && !forFile && list.length == 1) inOwn = list;
+    final inGroup = matching(groupList);
+    if (forFile && inOwn.length + inGroup.length > 1) {
+      return (
+        null,
+        _error('Several $plural fit. Use the "targetId" of one: '
+            '${[...inOwn, ...inGroup].map((x) => '${about(x).name} (${about(x).id})').join(', ')}'),
+      );
     }
 
-    if (targetType == 'stay') {
-      if (_isAuthenticated && (_stays[tripId] == null || _stays[tripId]!.isEmpty)) {
-        try {
-          final remote = await _firestore.getStays(tripId);
-          if (remote != null) _stays[tripId] = remote;
-        } catch (_) {}
+    final item = inOwn.firstOrNull ?? inGroup.firstOrNull;
+    if (item == null) {
+      if (list.isEmpty && groupList.isEmpty) {
+        return (null, _error('No $plural found for trip "${trip.id}".'));
       }
-
-      final list = _stays[tripId] ?? const <Stay>[];
-      int idx = -1;
-      if (targetId != null && targetId.isNotEmpty) {
-        idx = list.indexWhere((s) => s.id == targetId);
-      } else if (targetName != null && targetName.isNotEmpty) {
-        final query = targetName.toLowerCase();
-        idx = list.indexWhere((s) => s.name.toLowerCase().contains(query));
-      } else if (list.length == 1) {
-        idx = 0;
-      }
-
-      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
-        final groupList = _groupStays[trip.groupId!] ?? <Stay>[];
-        int gIdx = -1;
-        if (targetId != null && targetId.isNotEmpty) {
-          gIdx = groupList.indexWhere((s) => s.id == targetId);
-        } else if (targetName != null && targetName.isNotEmpty) {
-          final query = targetName.toLowerCase();
-          gIdx = groupList.indexWhere((s) => s.name.toLowerCase().contains(query));
-        }
-        if (gIdx != -1) {
-          final existing = groupList[gIdx];
-          if (existing.ownerTripId != tripId) {
-            return _ownershipDeniedError(
-              'stay',
-              existing.name,
-              existing.id,
-              existing.ownerPartyName,
-              existing.ownerTripId,
-            );
-          }
-          final currentList = isAttachment ? existing.attachments : existing.links;
-          final updatedList = List<String>.from(currentList)..add(formattedLink);
-          final updated = existing.copyWith(
-            links: isAttachment ? null : updatedList,
-            attachments: isAttachment ? updatedList : null,
-            attachmentMeta: isAttachment
-                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-                : null,
-            lastModifiedAt: DateTime.now(),
-            lastModifiedSource: 'mcp',
-          );
-          groupList[gIdx] = updated;
-          if (_isAuthenticated) {
-            final ok = await _firestore.saveGroupStay(trip.groupId!, updated);
-            if (!ok) {
-              return _error('Failed to save group stay link to Firestore. Please check permissions.');
-            }
-          }
-          return _json({
-            'message': 'Link added successfully to group stay "${updated.name}"!',
-            'targetType': 'stay',
-            'targetId': updated.id,
-            'targetName': updated.name,
-            'linkAdded': formattedLink,
-            'links': updated.links,
-            'attachments': updated.attachments,
-          });
-        }
-      }
-
-      if (list.isEmpty) {
-        return _error('No stays found for trip "$tripId".');
-      }
-
-      if (idx == -1) {
-        return _error(
-          'Stay not found. Please provide a valid "targetId" or "targetName". '
-          'Available stays: ${list.map((s) => "${s.name} (${s.id})").join(", ")}',
-        );
-      }
-
-      final existing = list[idx];
-      final currentList = isAttachment ? existing.attachments : existing.links;
-      final updatedList = List<String>.from(currentList)..add(formattedLink);
-
-      final updated = existing.copyWith(
-        links: isAttachment ? null : updatedList,
-        attachments: isAttachment ? updatedList : null,
-        attachmentMeta: isAttachment
-            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-            : null,
-        lastModifiedAt: DateTime.now(),
-        lastModifiedSource: 'mcp',
+      return (
+        null,
+        _error('${type[0].toUpperCase()}${type.substring(1)} not found. '
+            'Please provide a valid "targetId" or "targetName". Available '
+            '$plural: ${[...list, ...groupList].map((x) => '${about(x).name} (${about(x).id})').join(', ')}'),
       );
-      _stays[tripId]![idx] = updated;
-
-      if (_isAuthenticated) {
-        final ok = await _firestore.saveStay(updated);
-        if (!ok) {
-          return _error('Failed to save stay link to Firestore. Please check permissions.');
-        }
-      }
-
-      return _json({
-        'message': 'Link added successfully to stay "${updated.name}"!',
-        'targetType': 'stay',
-        'targetId': updated.id,
-        'targetName': updated.name,
-        'linkAdded': formattedLink,
-        'links': updated.links,
-        'attachments': updated.attachments,
-      });
-    } else if (targetType == 'activity') {
-      if (_isAuthenticated && (_activities[tripId] == null || _activities[tripId]!.isEmpty)) {
-        try {
-          final remote = await _firestore.getActivities(tripId);
-          if (remote != null) _activities[tripId] = remote;
-        } catch (_) {}
-      }
-
-      final list = _activities[tripId] ?? const <Activity>[];
-      int idx = -1;
-      if (targetId != null && targetId.isNotEmpty) {
-        idx = list.indexWhere((a) => a.id == targetId);
-      } else if (targetName != null && targetName.isNotEmpty) {
-        final query = targetName.toLowerCase();
-        idx = list.indexWhere((a) => a.title.toLowerCase().contains(query));
-      } else if (list.length == 1) {
-        idx = 0;
-      }
-
-      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
-        final groupList = _groupActivities[trip.groupId!] ?? <Activity>[];
-        int gIdx = -1;
-        if (targetId != null && targetId.isNotEmpty) {
-          gIdx = groupList.indexWhere((a) => a.id == targetId);
-        } else if (targetName != null && targetName.isNotEmpty) {
-          final query = targetName.toLowerCase();
-          gIdx = groupList.indexWhere((a) => a.title.toLowerCase().contains(query));
-        }
-        if (gIdx != -1) {
-          final existing = groupList[gIdx];
-          if (existing.ownerTripId != tripId) {
-            return _ownershipDeniedError(
-              'activity',
-              existing.title,
-              existing.id,
-              existing.ownerPartyName,
-              existing.ownerTripId,
-            );
-          }
-          final currentList = isAttachment ? existing.attachments : existing.links;
-          final updatedList = List<String>.from(currentList)..add(formattedLink);
-          final updated = existing.copyWith(
-            links: isAttachment ? null : updatedList,
-            attachments: isAttachment ? updatedList : null,
-            attachmentMeta: isAttachment
-                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-                : null,
-            lastModifiedAt: DateTime.now(),
-            lastModifiedSource: 'mcp',
-          );
-          groupList[gIdx] = updated;
-          if (_isAuthenticated) {
-            final ok = await _firestore.saveGroupActivity(trip.groupId!, updated);
-            if (!ok) {
-              return _error('Failed to save group activity link to Firestore. Please check permissions.');
-            }
-          }
-          return _json({
-            'message': 'Link added successfully to group activity "${updated.title}"!',
-            'targetType': 'activity',
-            'targetId': updated.id,
-            'targetName': updated.title,
-            'linkAdded': formattedLink,
-            'links': updated.links,
-            'attachments': updated.attachments,
-          });
-        }
-      }
-
-      if (list.isEmpty) {
-        return _error('No activities found for trip "$tripId".');
-      }
-
-      if (idx == -1) {
-        return _error(
-          'Activity not found. Please provide a valid "targetId" or "targetName".',
-        );
-      }
-
-      final existing = list[idx];
-      final currentList = isAttachment ? existing.attachments : existing.links;
-      final updatedList = List<String>.from(currentList)..add(formattedLink);
-
-      final updated = existing.copyWith(
-        links: isAttachment ? null : updatedList,
-        attachments: isAttachment ? updatedList : null,
-        attachmentMeta: isAttachment
-            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-            : null,
-        lastModifiedAt: DateTime.now(),
-        lastModifiedSource: 'mcp',
-      );
-      _activities[tripId]![idx] = updated;
-
-      if (_isAuthenticated) {
-        final ok = await _firestore.saveActivity(updated);
-        if (!ok) {
-          return _error('Failed to save activity link to Firestore. Please check permissions.');
-        }
-      }
-
-      return _json({
-        'message': 'Link added successfully to activity "${updated.title}"!',
-        'targetType': 'activity',
-        'targetId': updated.id,
-        'targetName': updated.title,
-        'linkAdded': formattedLink,
-        'links': updated.links,
-        'attachments': updated.attachments,
-      });
-    } else if (targetType == 'flight') {
-      if (_isAuthenticated && (_flights[tripId] == null || _flights[tripId]!.isEmpty)) {
-        try {
-          final remote = await _firestore.getFlights(tripId);
-          if (remote != null) _flights[tripId] = remote;
-        } catch (_) {}
-      }
-
-      final list = _flights[tripId] ?? const <Flight>[];
-      int idx = -1;
-      if (targetId != null && targetId.isNotEmpty) {
-        idx = list.indexWhere((f) => f.id == targetId);
-      } else if (targetName != null && targetName.isNotEmpty) {
-        final query = targetName.toLowerCase();
-        idx = list.indexWhere((f) =>
-            f.airline.toLowerCase().contains(query) ||
-            f.flightNumber.toLowerCase().contains(query));
-      } else if (list.length == 1) {
-        idx = 0;
-      }
-
-      if (idx == -1 && trip != null && _isInLiveGroup(trip)) {
-        final groupList = _groupFlights[trip.groupId!] ?? <Flight>[];
-        int gIdx = -1;
-        if (targetId != null && targetId.isNotEmpty) {
-          gIdx = groupList.indexWhere((f) => f.id == targetId);
-        } else if (targetName != null && targetName.isNotEmpty) {
-          final query = targetName.toLowerCase();
-          gIdx = groupList.indexWhere((f) =>
-              f.airline.toLowerCase().contains(query) ||
-              f.flightNumber.toLowerCase().contains(query));
-        }
-        if (gIdx != -1) {
-          final existing = groupList[gIdx];
-          if (existing.ownerTripId != tripId) {
-            return _ownershipDeniedError(
-              'flight',
-              '${existing.airline} ${existing.flightNumber}',
-              existing.id,
-              existing.ownerPartyName,
-              existing.ownerTripId,
-            );
-          }
-          final currentList = isAttachment ? existing.attachments : existing.links;
-          final updatedList = List<String>.from(currentList)..add(formattedLink);
-          final updated = existing.copyWith(
-            links: isAttachment ? null : updatedList,
-            attachments: isAttachment ? updatedList : null,
-            attachmentMeta: isAttachment
-                ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-                : null,
-            lastModifiedAt: DateTime.now(),
-            lastModifiedSource: 'mcp',
-          );
-          groupList[gIdx] = updated;
-          if (_isAuthenticated) {
-            final ok = await _firestore.saveGroupFlight(trip.groupId!, updated);
-            if (!ok) {
-              return _error('Failed to save group flight link to Firestore. Please check permissions.');
-            }
-          }
-          return _json({
-            'message': 'Link added successfully to group flight "${updated.airline} ${updated.flightNumber}"!',
-            'targetType': 'flight',
-            'targetId': updated.id,
-            'targetName': '${updated.airline} ${updated.flightNumber}',
-            'linkAdded': formattedLink,
-            'links': updated.links,
-            'attachments': updated.attachments,
-          });
-        }
-      }
-
-      if (list.isEmpty) {
-        return _error('No flights found for trip "$tripId".');
-      }
-
-      if (idx == -1) {
-        return _error(
-          'Flight not found. Please provide a valid "targetId" or "targetName".',
-        );
-      }
-
-      final existing = list[idx];
-      final currentList = isAttachment ? existing.attachments : existing.links;
-      final updatedList = List<String>.from(currentList)..add(formattedLink);
-
-      final updated = existing.copyWith(
-        links: isAttachment ? null : updatedList,
-        attachments: isAttachment ? updatedList : null,
-        attachmentMeta: isAttachment
-            ? _withAttachmentMeta(existing.attachmentMeta, linkMeta)
-            : null,
-        lastModifiedAt: DateTime.now(),
-        lastModifiedSource: 'mcp',
-      );
-      _flights[tripId]![idx] = updated;
-
-      if (_isAuthenticated) {
-        final ok = await _firestore.saveFlight(updated);
-        if (!ok) {
-          return _error('Failed to save flight link to Firestore. Please check permissions.');
-        }
-      }
-
-      return _json({
-        'message': 'Link added successfully to flight "${updated.airline} ${updated.flightNumber}"!',
-        'targetType': 'flight',
-        'targetId': updated.id,
-        'targetName': '${updated.airline} ${updated.flightNumber}',
-        'linkAdded': formattedLink,
-        'links': updated.links,
-        'attachments': updated.attachments,
-      });
     }
 
-    return _error('Unsupported targetType "$targetType". Supported values: "stay", "activity", or "flight".');
+    final info = about(item);
+    final isOfGroup = inOwn.isEmpty;
+    if (isOfGroup && info.ownerTripId != trip.id) {
+      if (forFile) {
+        return (await _partyDetails(trip, groupId!, type, plural, info), null);
+      }
+      return (
+        null,
+        _ownershipDeniedError(type, info.name, info.id, info.ownerPartyName, info.ownerTripId),
+      );
+    }
+    return (
+      (
+        type: type,
+        kind: isOfGroup ? 'group $type' : type,
+        id: info.id,
+        name: info.name,
+        links: info.links,
+        attachments: info.attachments,
+        meta: info.meta,
+        save: (links, attachments, meta) async {
+          final updated = change(item, links, attachments, meta);
+          final home = isOfGroup ? ofGroups[groupId]! : list;
+          home[home.indexWhere((x) => about(x).id == info.id)] = updated;
+          return !_isAuthenticated ||
+              await (isOfGroup ? storeInGroup(groupId!, updated) : store(updated));
+        },
+      ),
+      null,
+    );
+  }
+
+  /// What the own party keeps with a group item of another party, such as its
+  /// own boarding pass. Others in the group see it only if the user chose so
+  /// in the app.
+  Future<_Target> _partyDetails(
+    Trip trip,
+    String groupId,
+    String type,
+    String plural,
+    _About item,
+  ) async {
+    final path = 'trip_groups/$groupId/$plural/${item.id}/party_details/${trip.id}';
+    final stored = await _firestore.readDocument(path);
+    final details = stored == null
+        ? GroupPartyDetails(
+            partyTripId: trip.id,
+            partyDisplayName: trip.groupPartyName ?? 'Traveler',
+            groupId: groupId,
+            itemType: GroupItemType.fromString(type),
+            itemId: item.id,
+            updatedAt: DateTime.now(),
+          )
+        : GroupPartyDetails.fromMap(stored.data);
+    return (
+      type: type,
+      kind: details.isSharedWithGroup
+          ? "your party's details, shared with the group, of the group $type"
+          : "your party's private details of the group $type",
+      id: item.id,
+      name: item.name,
+      links: details.links,
+      attachments: details.attachments,
+      meta: details.attachmentMeta,
+      save: (links, attachments, meta) async {
+        final updated = details
+            .copyWith(
+              links: links,
+              attachments: attachments,
+              attachmentMeta: meta,
+              updatedAt: DateTime.now(),
+            )
+            .toMap();
+        try {
+          if (stored == null) {
+            await _firestore.createDocument(path, updated);
+            return true;
+          }
+          return await _firestore.updateDocument(path, updated,
+              ifUnchangedSince: stored.version);
+        } on StoreUnavailable {
+          return false;
+        }
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Files
+  // ---------------------------------------------------------------------------
+
+  static const uploadLinkLasts = Duration(minutes: 15);
+
+  /// Next to the codes of the sign-in, which the database deletes by itself.
+  static String _uploadPath(String token) =>
+      'mcp_codes/upload_${FirestoreRestClient.hashPat(token)}';
+
+  Map<String, dynamic>? _noFiles() => _isAuthenticated
+      ? null
+      : _error('Files can only be added to trips of a signed-in user, not to the sample trip.');
+
+  Future<Map<String, dynamic>> _handleUploadAttachment(Map<String, dynamic> args) async {
+    if (_noFiles() case final problem?) return problem;
+    final data = args['data'] as String?;
+    final passed = args['file'] is Map ? args['file'] as Map : null;
+    final address = args['fileUrl'] as String?;
+    if ([data, passed, address].nonNulls.length != 1) {
+      return _error('Give the file in exactly one way: "fileUrl", "file" or "data".');
+    }
+    // Before a large download, which would be for nothing
+    final (found, problem) = await _findTarget(args, forFile: true);
+    if (found == null) return problem!;
+
+    final url = Uri.tryParse((address ?? passed?['download_url'] ?? '').toString().trim());
+    if (data == null && url == null) return _error('The address of the file is not valid.');
+    try {
+      final bytes = data != null ? decodeFile(data) : await _download(url!);
+      // The trip may have changed during the download
+      if (data == null) await _syncRemoteTripsForCurrentUser();
+      final name = args['fileName'] ??
+          passed?['file_name'] ??
+          (address != null ? url!.pathSegments.lastOrNull : null);
+      return await attachFile(args, bytes, name: name?.toString(), wasWritten: data != null);
+    } on FileProblem catch (e) {
+      return _error(e.text);
+    }
+  }
+
+  /// Stores [bytes] and adds them to what [args] name. The caller must have
+  /// checked that the user may change the trip.
+  Future<Map<String, dynamic>> attachFile(
+    Map<String, dynamic> args,
+    Uint8List bytes, {
+    String? name,
+    bool wasWritten = false,
+  }) async {
+    final label = (args['label'] as String? ?? '')
+        .replaceAll(RegExp(r'[|\s]+'), ' ')
+        .trim();
+    final CheckedFile file;
+    try {
+      file = checkFile(
+        bytes,
+        name: name != null && name.trim().isNotEmpty ? name : label,
+        wasWritten: wasWritten,
+      );
+    } on FileProblem catch (e) {
+      return _error(e.text);
+    }
+
+    // Read again, as receiving the file can take long
+    final (found, problem) = await _findTarget(args, forFile: true);
+    if (found == null) return problem!;
+    if (found.attachments.length >= 100) {
+      return _error('"${found.name}" already has 100 attachments, which is the limit.');
+    }
+
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final path = 'trips/$tripId/attachments/'
+        '${DateTime.now().microsecondsSinceEpoch}_${file.name}';
+    final url = await _firestore.storeFile(path, file.bytes,
+        mimeType: file.mimeType, owner: _currentUserId);
+    if (url == null) {
+      return _error('The file could not be stored, and nothing was added. Try again in a moment.');
+    }
+
+    final entry = label.isEmpty
+        ? url
+        : '${label.length > 200 ? label.substring(0, 200) : label}|$url';
+    final saved = await found.save(
+      found.links,
+      [...found.attachments, entry],
+      found.meta.withMeta(
+        entry,
+        AttachmentMeta(
+          category: AttachmentCategory.tryParse(args['category']),
+          isPinned: args['isPinned'] == true,
+          mimeType: file.mimeType,
+        ),
+      ),
+    );
+    if (!saved) {
+      await _firestore.removeFile(path);
+      return _error('The file could not be added to ${found.kind} "${found.name}". Try again in a moment.');
+    }
+    return _json({
+      'message': 'File added to ${found.kind} "${found.name}". The user can open it in Trippy.',
+      'targetType': found.type,
+      'targetId': found.id,
+      'targetName': found.name,
+      'fileName': file.name,
+      'mimeType': file.mimeType,
+      'sizeBytes': file.bytes.length,
+      'sha256': sha256.convert(file.bytes).toString(),
+      'attachment': entry,
+    });
+  }
+
+  Future<Map<String, dynamic>> _handleCreateUploadLink(Map<String, dynamic> args) async {
+    if (_noFiles() case final problem?) return problem;
+    final server = publicUrl;
+    if (server == null) {
+      return _error('This server has no public address for uploads. Use trippy_upload_attachment.');
+    }
+    final (found, problem) = await _findTarget(args, forFile: true);
+    if (found == null) return problem!;
+
+    final random = Random.secure();
+    final token = base64Url
+        .encode([for (var i = 0; i < 32; i++) random.nextInt(256)])
+        .replaceAll('=', '');
+    final ends = DateTime.now().add(uploadLinkLasts);
+    await _firestore.createDocument(_uploadPath(token), {
+      'userId': _currentUserId,
+      'target': {
+        'tripId': _resolveTripId(args['tripId'] as String?),
+        'targetType': found.type,
+        'targetId': found.id,
+        for (final key in ['fileName', 'label', 'category', 'isPinned'])
+          key: ?args[key],
+      },
+      'expiresAt': ends.toUtc().toIso8601String(),
+      'deleteAt': FirestoreTime(ends.add(const Duration(days: 1))),
+    });
+    final url = '$server/upload/$token/';
+    return _json({
+      'message': 'Send the file with a PUT request, its bytes as the body and its '
+          'name at the end of the address. The link works once.',
+      'uploadUrl': url,
+      'command': "curl -T 'FILE' '$url'",
+      'maxBytes': maxFileBytes - 1,
+      'expiresAt': ends.toUtc().toIso8601String(),
+      'targetName': found.name,
+    });
+  }
+
+  /// Whether [token] is of a link that still works. Asked before the file is
+  /// received.
+  Future<bool> isUploadOpen(String token) async =>
+      await _openUpload(token) != null;
+
+  Future<({Map<String, dynamic> data, String version})?> _openUpload(String token) async {
+    final link = await _firestore.readDocument(_uploadPath(token));
+    if (link == null || link.data['usedAt'] != null) return null;
+    final ends = DateTime.tryParse('${link.data['expiresAt']}');
+    return ends != null && DateTime.now().isBefore(ends) ? link : null;
+  }
+
+  /// Adds a file that was sent to an upload link. Null if the link does not
+  /// work any more. Only for a new service, which becomes that of the user.
+  Future<Map<String, dynamic>?> receiveUpload(
+    String token,
+    Uint8List bytes, {
+    String? name,
+  }) async {
+    final link = await _openUpload(token);
+    if (link == null) return null;
+    final path = _uploadPath(token);
+    // Only one of several uploads at the same time gets it
+    if (!await _firestore.updateDocument(
+      path,
+      {'usedAt': DateTime.now().toUtc().toIso8601String()},
+      ifUnchangedSince: link.version,
+    )) {
+      return null;
+    }
+
+    Map<String, dynamic> result;
+    try {
+      signInAssistant(link.data['userId'] as String, canChange: true);
+      final args = Map<String, dynamic>.from(link.data['target'] as Map);
+      // The user may have lost access to the trip since
+      result = await _checkTripAccess('trippy_upload_attachment', args) ??
+          await attachFile(args, bytes,
+              name: name != null && name.isNotEmpty ? name : args['fileName'] as String?);
+    } catch (e) {
+      stderr.writeln('An upload failed: ${e.runtimeType}');
+      result = _error('The file could not be added. Try again in a moment.');
+    }
+    // So that the link can be used again with a better file
+    if (result['isError'] == true) {
+      await _firestore.updateDocument(path, {'usedAt': null});
+    }
+    return result;
   }
 
   Map<String, dynamic> _error(String errorMsg) => {
@@ -2783,3 +2950,36 @@ class TrippyMcpService {
         ],
       };
 }
+
+/// Something that links and attachments can be added to
+typedef _Target = ({
+  String type,
+
+  /// The type in words, such as "group stay"
+  String kind,
+  String id,
+  String name,
+  List<String> links,
+  List<String> attachments,
+  Map<String, AttachmentMeta> meta,
+
+  /// Returns false if it could not be saved
+  Future<bool> Function(
+    List<String> links,
+    List<String> attachments,
+    Map<String, AttachmentMeta> meta,
+  ) save,
+});
+
+/// What flights, stays and activities have in common here
+typedef _About = ({
+  String id,
+  String name,
+  String search,
+  String? ownerTripId,
+  String? ownerPartyName,
+  List<String> links,
+  List<String> attachments,
+  Map<String, AttachmentMeta> meta,
+  bool appliesHere,
+});

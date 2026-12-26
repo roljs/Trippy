@@ -94,6 +94,7 @@ Environment Variables:
     initialUserEmail: email,
     serverApiKey: apiKey,
     isHttpMode: isHttp,
+    publicUrl: isHttp ? publicUrl : null,
   );
   final server = TrippyMcpServer(
     service: service,

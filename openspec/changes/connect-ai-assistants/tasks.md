@@ -12,7 +12,7 @@ Every task that changes code also requires `flutter analyze` without issues and 
 - [x] 1.4b Exclude web addresses with keys from Cloud Run's request logs, and end every key that existed before 2026-12-20
 - [x] 1.4c Show ended keys as ended in Settings, not as active; verify with a widget test
 - [x] 1.4d Replace real trip data in samples and tests with invented data, and remove account IDs and email addresses from the server code. Result: the product owner's trip in samples and tests is removed after the release (`ux-overhaul`, group 12)
-- [ ] 1.4e Give the MCP server its own service account that can only use the database, instead of the default one with the Editor role
+- [ ] 1.4e Give the MCP server its own service account that can only use the database and the files (`roles/storage.objectUser` on the bucket), instead of the default one with the Editor role
 - [x] 1.5 Release, check the hosted server with an invalid key, no key and an existing connection, and look through past logs for signs of mixed-up users. Result: released 2026-12-20; the 30 days of request logs that are kept show no sign of a mix-up, but cannot show older requests or keys sent in a header
 - [ ] 1.6 Check the hosted server with two test accounts
 

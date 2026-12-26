@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
@@ -271,6 +272,101 @@ class FirestoreRestClient {
 
   Future<void> deleteDocument(String path) async {
     if (!await _commit({'delete': _name(path)})) throw StoreUnavailable();
+  }
+
+  // ---------- Files
+
+  static final _storage =
+      switch (Platform.environment['FIREBASE_STORAGE_EMULATOR_HOST']) {
+        final host? when host.isNotEmpty => 'http://$host',
+        _ => 'https://storage.googleapis.com',
+      };
+
+  String get _bucket =>
+      Platform.environment['TRIPPY_STORAGE_BUCKET'] ??
+      '$projectId.firebasestorage.app';
+
+  /// Stores a new file for [owner] and returns the address that opens it, like
+  /// the one the app gets for its uploads. Null if it could not be stored.
+  Future<String?> storeFile(
+    String path,
+    List<int> bytes, {
+    required String mimeType,
+    required String owner,
+  }) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    final random = Random.secure();
+    String randomText() => [
+      for (var i = 0; i < 16; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+    // Firebase opens a file for whoever has the token kept with it
+    final fileToken = randomText();
+    final boundary = 'trippy-${randomText()}';
+    final about = jsonEncode({
+      'name': path,
+      'contentType': mimeType,
+      'metadata': {'firebaseStorageDownloadTokens': fileToken, 'owner': owner},
+    });
+    try {
+      final req = await _client.postUrl(
+        Uri.parse('$_storage/upload/storage/v1/b/$_bucket/o').replace(
+          queryParameters: {
+            'uploadType': 'multipart',
+            // Never replaces a file
+            'ifGenerationMatch': '0',
+          },
+        ),
+      );
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set(
+          HttpHeaders.contentTypeHeader,
+          'multipart/related; boundary=$boundary',
+        );
+      req
+        ..add(
+          utf8.encode(
+            '--$boundary\r\nContent-Type: application/json; charset=UTF-8'
+            '\r\n\r\n$about\r\n--$boundary\r\nContent-Type: $mimeType'
+            '\r\n\r\n',
+          ),
+        )
+        ..add(bytes)
+        ..add(utf8.encode('\r\n--$boundary--\r\n'));
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      await resp.drain<void>();
+      if (resp.statusCode != HttpStatus.ok) {
+        stderr.writeln('A file was not stored (${resp.statusCode})');
+        return null;
+      }
+      final host = _storage.startsWith('http://')
+          ? _storage
+          : 'https://firebasestorage.googleapis.com';
+      return '$host/v0/b/$_bucket/o/${Uri.encodeComponent(path)}'
+          '?alt=media&token=$fileToken';
+    } catch (e) {
+      stderr.writeln('A file was not stored: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// Removes a file that was stored but is not used.
+  Future<void> removeFile(String path) async {
+    final token = await _resolveToken();
+    if (token == null) return;
+    try {
+      final req = await _client.deleteUrl(
+        Uri.parse(
+          '$_storage/storage/v1/b/$_bucket/o/${Uri.encodeComponent(path)}',
+        ),
+      );
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      await (await req.close()).drain<void>();
+    } catch (e) {
+      stderr.writeln('An unused file was not removed: ${e.runtimeType}');
+    }
   }
 
   /// The documents of [collection] whose list [field] holds [value], with

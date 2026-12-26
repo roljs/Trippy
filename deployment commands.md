@@ -20,6 +20,10 @@ gcloud firestore fields ttls update deleteAt --collection-group=mcp_codes --enab
 
 gcloud run deploy trippy-mcp-server --source . --region us-central1 --port 8080 --project trippy-prod-4524f --allow-unauthenticated --set-env-vars TRIPPY_PROJECT_ID=trippy-prod-4524f,TRIPPY_PUBLIC_URL=https://trippy-mcp-server-392329008088.us-central1.run.app
 
+# Files added by assistants
+
+The MCP server stores them in trippy-prod-4524f.firebasestorage.app (another one: TRIPPY_STORAGE_BUCKET). Its service account must be able to create and delete objects there. The default one with the Editor role can; one of its own needs roles/storage.objectUser on the bucket.
+
 # Order of a release that changes the sign-in
 
 Database rules, then the MCP server, then the web app, then the Android app.

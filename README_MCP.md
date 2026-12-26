@@ -105,7 +105,9 @@ Keys in the address (`?key=`) end up in histories and logs. They stop working on
 | `trippy_create_flight` | Adds a flight booking with links and attachments. |
 | `trippy_update_flight` | Updates a flight booking (supports seats, gates, terminals, notes, links/addLinks, attachments/addAttachments). |
 | `trippy_delete_flight` | Deletes a flight booking. |
-| `trippy_add_link` | Adds a reference link or attachment URL to any stay, activity, or flight. Supports all web URLs (including Expedia, Booking, Airbnb, or session-protected links) without external validation. |
+| `trippy_add_link` | Adds a reference link or attachment URL to any stay, activity, flight, or the trip itself. Supports all web URLs (including Expedia, Booking, Airbnb, or session-protected links) without external validation. |
+| `trippy_upload_attachment` | Adds a file (QR code, PDF, picture) to a flight, stay, activity or trip: from a public `fileUrl`, as base64 `data` for small files, or as a `file` passed by ChatGPT. Under 25 MB. |
+| `trippy_create_upload_link` | Returns a one-time link and a `curl` command to upload a file from disk. Works for 15 minutes. The best way for assistants that can run commands. |
 
 ---
 

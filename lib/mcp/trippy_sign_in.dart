@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -713,39 +714,61 @@ class TrippySignIn {
 }
 
 /// Reads text that comes from outside, up to [limit] bytes.
-Future<String> readLimited(Stream<List<int>> from, int limit) async {
-  final bytes = <int>[];
-  await for (final part in from.timeout(const Duration(seconds: 10))) {
-    bytes.addAll(part);
-    if (bytes.length > limit) throw const FormatException('Too long');
-  }
-  return utf8.decode(bytes);
+Future<String> readLimited(Stream<List<int>> from, int limit,
+        {bool toTheEnd = false}) async =>
+    utf8.decode(await readBytes(from, limit, toTheEnd: toTheEnd));
+
+/// More was sent than is accepted
+class TooLong extends FormatException {
+  const TooLong() : super('Too long');
 }
 
-/// Loads what an app says about itself. The address comes from outside, so
-/// this must not reach anything that only this server can.
+/// Throws [TooLong] if there are more than [limit] bytes. With [toTheEnd], the
+/// rest is received first, without keeping it: a caller that is still sending
+/// does not see an answer. Cloud Run accepts no request over 32 MB.
+Future<Uint8List> readBytes(Stream<List<int>> from, int limit,
+    {bool toTheEnd = false}) async {
+  final bytes = BytesBuilder(copy: false);
+  var length = 0;
+  await for (final part in from.timeout(const Duration(seconds: 10))) {
+    length += part.length;
+    if (length <= limit) {
+      bytes.add(part);
+    } else {
+      bytes.clear();
+      if (!toTheEnd || length > 32 * 1024 * 1024) throw const TooLong();
+    }
+  }
+  if (length > limit) throw const TooLong();
+  return bytes.takeBytes();
+}
+
+/// For addresses that come from outside: reaches only what everybody on the
+/// internet can reach, and nothing that only this server can.
+HttpClient publicOnlyClient(Duration patience) => HttpClient()
+  ..connectionTimeout = patience
+  ..userAgent = 'Trippy'
+  ..findProxy = ((_) => 'DIRECT')
+  // Connects to the address that was checked, not to whatever the name
+  // means a moment later
+  ..connectionFactory = (uri, _, _) async {
+    final found = await InternetAddress.lookup(uri.host).timeout(patience);
+    if (found.isEmpty || !found.every(isPublicAddress)) {
+      throw const SocketException('Not a public address');
+    }
+    final port = uri.hasPort ? uri.port : 443;
+    Future<Socket> connect() async {
+      final plain = await Socket.connect(found.first, port, timeout: patience);
+      return SecureSocket.secure(plain, host: uri.host);
+    }
+
+    return ConnectionTask.fromSocket(connect(), () {});
+  };
+
+/// Loads what an app says about itself.
 Future<Map<String, dynamic>> fetchClientDescription(Uri address) async {
   const patience = Duration(seconds: 5);
-  final client = HttpClient()
-    ..connectionTimeout = patience
-    ..userAgent = 'Trippy'
-    ..findProxy = ((_) => 'DIRECT')
-    // Connects to the address that was checked, not to whatever the name
-    // means a moment later
-    ..connectionFactory = (uri, _, _) async {
-      final found = await InternetAddress.lookup(uri.host).timeout(patience);
-      if (found.isEmpty || !found.every(isPublicAddress)) {
-        throw const SocketException('Not a public address');
-      }
-      final port = uri.hasPort ? uri.port : 443;
-      Future<Socket> connect() async {
-        final plain =
-            await Socket.connect(found.first, port, timeout: patience);
-        return SecureSocket.secure(plain, host: uri.host);
-      }
-
-      return ConnectionTask.fromSocket(connect(), () {});
-    };
+  final client = publicOnlyClient(patience);
   try {
     return await () async {
       final request = await client.getUrl(address);

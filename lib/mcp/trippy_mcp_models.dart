@@ -12,10 +12,14 @@ class McpTool {
   final String description;
   final Map<String, dynamic> inputSchema;
 
+  /// Extras that only some apps know
+  final Map<String, dynamic>? meta;
+
   const McpTool({
     required this.name,
     required this.description,
     required this.inputSchema,
+    this.meta,
   });
 
   Map<String, dynamic> toMap() => {
@@ -31,8 +35,10 @@ class McpTool {
               RegExp('^trippy_(delete|update|set|apply)_').hasMatch(name),
           'idempotentHint':
               RegExp('^trippy_(delete|update|set)_').hasMatch(name),
-          'openWorldHint': false,
+          // Downloads files from addresses
+          'openWorldHint': name == 'trippy_upload_attachment',
         },
+        '_meta': ?meta,
       };
 
   /// 'trippy_create_trip' as 'Create trip'
@@ -725,6 +731,7 @@ class TrippyMcpToolDefinitions {
       name: 'trippy_add_link',
       description:
           'Add a reference link or attachment URL to any existing Stay, Activity, Flight, or Trip. '
+          'To add a file itself, such as a PDF, a picture or a QR code, use trippy_upload_attachment instead. '
           'Accepts ANY valid web URL format unconditionally (including Booking.com, Expedia, Airbnb, '
           'airline bookings, or private reservation confirmation URLs). '
           'CRITICAL FOR AI ASSISTANTS: Do NOT use web search or internal browser tools to fetch, crawl, '
@@ -741,8 +748,8 @@ class TrippyMcpToolDefinitions {
           },
           'targetType': {
             'type': 'string',
-            'enum': ['stay', 'activity', 'flight'],
-            'description': 'Type of entity to attach the link to ("stay", "activity", or "flight").',
+            'enum': ['stay', 'activity', 'flight', 'trip'],
+            'description': 'Type of entity to attach the link to ("stay", "activity", "flight", or "trip" for the trip itself).',
           },
           'targetId': {
             'type': 'string',
@@ -783,5 +790,103 @@ class TrippyMcpToolDefinitions {
       },
     ),
 
+    // 18. Upload a file
+    const McpTool(
+      name: 'trippy_upload_attachment',
+      description:
+          'Add a file, such as a QR code, boarding pass, ticket, booking PDF or picture, to a flight, '
+          'stay, activity or the trip itself. The file is stored in Trippy and opens in the app. '
+          'Give the file in exactly one way: "fileUrl" if it is at a public address, "file" if your app '
+          'passes files, or "data" (base64) for a small file under about 2 MB that a program encoded. '
+          'If you can run commands, trippy_create_upload_link is better for every file you have on disk. '
+          'Under 25 MB. PNG, JPEG, WebP, GIF and PDF are shown in the app. Convert SVG to PNG first.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          ..._attachmentTarget,
+          'fileUrl': {
+            'type': 'string',
+            'description':
+                'Public https address of the file itself. Trippy downloads it once, without signing in.',
+          },
+          'data': {
+            'type': 'string',
+            'description':
+                'The file as base64. Encode it with a program: writing it out from memory damages it.',
+          },
+          'file': {
+            'type': 'object',
+            'description': 'A file from the conversation, filled in by apps that support it.',
+            'properties': {
+              'download_url': {'type': 'string'},
+              'file_id': {'type': 'string'},
+              'mime_type': {'type': 'string'},
+              'file_name': {'type': 'string'},
+            },
+            'required': ['download_url', 'file_id'],
+          },
+        },
+        'required': ['tripId', 'targetType'],
+      },
+      // Lets ChatGPT pass files of the conversation
+      meta: {
+        'openai/fileParams': ['file'],
+      },
+    ),
+
+    // 19. Upload a file with a command
+    const McpTool(
+      name: 'trippy_create_upload_link',
+      description:
+          'For assistants that can run commands or send HTTP requests: get a link to upload one file from '
+          'disk to a flight, stay, activity or the trip itself. The best way for PDFs and pictures. '
+          'Send the bytes of the file with the returned command. The file is attached as soon as it '
+          'arrives, and the answer says so; no other tool call is needed. The link works once, for 15 '
+          'minutes. Keep it to yourself.',
+      inputSchema: {
+        'type': 'object',
+        'properties': _attachmentTarget,
+        'required': ['tripId', 'targetType'],
+      },
+    ),
   ];
+
+  /// What the tools for files have in common
+  static const _attachmentTarget = {
+    'tripId': {'type': 'string', 'description': 'Trip ID.'},
+    'targetType': {
+      'type': 'string',
+      'enum': ['flight', 'stay', 'activity', 'trip'],
+      'description': 'What to add the file to. "trip" is the trip itself.',
+    },
+    'targetId': {
+      'type': 'string',
+      'description': 'ID of the flight, stay or activity. Not needed for a trip.',
+    },
+    'targetName': {
+      'type': 'string',
+      'description':
+          'Instead of targetId: name of the stay, title of the activity, or flight number. Must fit only one.',
+    },
+    'fileName': {
+      'type': 'string',
+      'description': 'File name with its ending, e.g. "boarding-pass.pdf".',
+    },
+    'label': {
+      'type': 'string',
+      'description': 'Name shown in Trippy, e.g. "Boarding pass Kim". Defaults to the file name.',
+    },
+    'category': {
+      'type': 'string',
+      'enum': [
+        'boarding_pass', 'visa', 'hotel_confirmation', 'ticket',
+        'id_passport', 'insurance', 'other',
+      ],
+      'description': 'Document type shown in the Travel Wallet.',
+    },
+    'isPinned': {
+      'type': 'boolean',
+      'description': 'Keep it at the top of the Travel Wallet.',
+    },
+  };
 }
