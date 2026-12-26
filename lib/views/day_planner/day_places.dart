@@ -13,6 +13,8 @@ class DayPlace {
 
   const DayPlace(this.title, {this.stay, this.flight, this.isMissing = false});
 
+  int get documentCount => stay?.documentCount ?? flight?.documentCount ?? 0;
+
   const DayPlace.missing(this.title)
       : stay = null,
         flight = null,

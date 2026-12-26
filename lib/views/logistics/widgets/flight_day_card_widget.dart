@@ -19,6 +19,7 @@ class FlightDayCardWidget extends StatelessWidget {
         title: flightName(flight),
         detail: '${DateFormatters.time12.format(flight.departureTime)}, '
             '${flight.departureAirport} to ${flight.arrivalAirport}',
+        documents: flight.documentCount,
         onTap: onTap,
       );
 }

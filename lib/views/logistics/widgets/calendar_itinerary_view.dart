@@ -8,6 +8,7 @@ import '../../../core/utils/location_inference_helper.dart';
 import '../../../models/models.dart';
 import '../../day_planner/day_places.dart';
 import '../../plans/plan_parts.dart';
+import '../../common/documents_badge.dart';
 import '../../ui/ui.dart';
 
 /// The months of the trip. A day shows the city you sleep in, how many plans
@@ -407,6 +408,7 @@ class _CalendarItineraryViewState extends State<CalendarItineraryView> {
             key: ValueKey('calendar_stay_${stay.id}'),
             leading: const KindIcon(PlanKind.stay, size: 36),
             title: stay.name,
+            titleTag: DocumentsBadge(stay.documentCount),
             subtitle: detail(
                 stay.id,
                 '${DateFormatters.shortDate.format(stay.checkInDate)} – '
@@ -421,6 +423,7 @@ class _CalendarItineraryViewState extends State<CalendarItineraryView> {
             key: ValueKey('calendar_flight_${flight.id}'),
             leading: const KindIcon(PlanKind.flight, size: 36),
             title: flightName(flight),
+            titleTag: DocumentsBadge(flight.documentCount),
             subtitle: detail(
                 flight.id,
                 '${DateFormatters.shortDate.format(flight.departureTime)}, '

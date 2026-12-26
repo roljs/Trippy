@@ -8,6 +8,7 @@ import '../../../core/utils/city_color_helper.dart';
 import '../../../models/models.dart';
 import '../../day_planner/day_places.dart';
 import '../../plans/plan_parts.dart';
+import '../../common/documents_badge.dart';
 import '../../ui/ui.dart';
 
 /// The days of the trip side by side, with the stays and night flights above
@@ -255,6 +256,7 @@ class _TripBoardState extends State<TripBoard> {
           ].join(' · '),
           left: from * width,
           scroll: scroll,
+          documents: stay.documentCount,
           onTap: () => widget.onStayTap(stay),
         );
       });
@@ -326,6 +328,7 @@ class _TripBoardState extends State<TripBoard> {
         detail: '${flight.departureAirport} to ${flight.arrivalAirport}',
         left: left,
         scroll: scroll,
+        documents: flight.documentCount,
         onTap: () => widget.onFlightTap(flight),
       );
 }
@@ -384,6 +387,7 @@ class StayBar extends StatelessWidget {
   final IconData? icon;
   final String title;
   final String detail;
+  final int documents;
 
   /// Where the bar starts, so that its text stays in view with [scroll]
   final double left;
@@ -397,6 +401,7 @@ class StayBar extends StatelessWidget {
       this.icon,
       required this.title,
       required this.detail,
+      this.documents = 0,
       this.left = 0,
       this.scroll,
       this.onTap})
@@ -407,6 +412,7 @@ class StayBar extends StatelessWidget {
       {super.key, required this.title, required this.detail, this.onTap})
       : palette = null,
         icon = null,
+        documents = 0,
         left = 0,
         scroll = null,
         missing = false;
@@ -417,6 +423,7 @@ class StayBar extends StatelessWidget {
         icon = onTap == null ? null : Icons.add_rounded,
         title = onTap == null ? 'No stay yet' : 'Add a stay',
         detail = '',
+        documents = 0,
         left = 0,
         scroll = null,
         missing = true;
@@ -441,10 +448,16 @@ class StayBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TideText.bodyStrong.copyWith(color: color, height: 1.3)),
+            Row(children: [
+              Flexible(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TideText.bodyStrong
+                        .copyWith(color: color, height: 1.3)),
+              ),
+              DocumentsBadge(documents, inText: color),
+            ]),
             if (detail.isNotEmpty && detail != title)
               Text(detail,
                   maxLines: 1,

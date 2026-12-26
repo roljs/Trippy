@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/utils/date_formatters.dart';
+import '../common/documents_badge.dart';
 import '../ui/ui.dart';
 import 'day_places.dart';
 
@@ -130,6 +131,8 @@ class _DayStripState extends State<DayStrip> {
 class DayAnchors extends StatelessWidget {
   final String wakeUp;
   final String sleep;
+  final int wakeUpDocuments;
+  final int sleepDocuments;
   final VoidCallback? onWakeUp;
   final VoidCallback? onSleep;
   final bool onHeader;
@@ -138,19 +141,22 @@ class DayAnchors extends StatelessWidget {
       {super.key,
       required this.wakeUp,
       required this.sleep,
+      this.wakeUpDocuments = 0,
+      this.sleepDocuments = 0,
       this.onWakeUp,
       this.onSleep,
       this.onHeader = false});
 
   @override
   Widget build(BuildContext context) => Row(children: [
-        _tile(context, 'wake_up', 'Wake up', wakeUp, onWakeUp),
+        _tile(context, 'wake_up', 'Wake up', wakeUp, wakeUpDocuments,
+            onWakeUp),
         const SizedBox(width: 8),
-        _tile(context, 'sleep', 'Sleep at', sleep, onSleep),
+        _tile(context, 'sleep', 'Sleep at', sleep, sleepDocuments, onSleep),
       ]);
 
   Widget _tile(BuildContext context, String key, String label, String place,
-      VoidCallback? onTap) {
+      int documents, VoidCallback? onTap) {
     final c = context.tide;
     return Expanded(
       child: Material(
@@ -172,11 +178,17 @@ class DayAnchors extends StatelessWidget {
                     maxLines: 1,
                     style: TideText.caption.copyWith(
                         color: onHeader ? c.onHeaderMuted : c.inkMuted)),
-                Text(place,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TideText.bodyStrong
-                        .copyWith(color: onHeader ? c.onHeader : c.ink)),
+                Row(children: [
+                  Flexible(
+                    child: Text(place,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TideText.bodyStrong
+                            .copyWith(color: onHeader ? c.onHeader : c.ink)),
+                  ),
+                  DocumentsBadge(documents,
+                      inText: onHeader ? c.onHeader : c.ink),
+                ]),
               ],
             ),
           ),

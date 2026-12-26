@@ -111,6 +111,7 @@ Future<UserScopedTripRepository> lisbon({bool group = false}) async {
     departureTime: dec(20, 19, 50),
     arrivalTime: dec(21, 7, 35),
     isOvernight: true,
+    attachments: const ['Boarding pass|https://example.com/pass.pdf'],
     isNightStay: true,
     terminal: 'B',
     gate: '51',

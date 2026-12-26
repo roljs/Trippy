@@ -299,6 +299,8 @@ class _DayPlannerViewState extends ConsumerState<DayPlannerView> {
     DayAnchors anchors({bool onHeader = false}) => DayAnchors(
           wakeUp: HomeLocationHelper.formatForDisplay(day.wakeUp.title, home),
           sleep: HomeLocationHelper.formatForDisplay(day.sleep.title, home),
+          wakeUpDocuments: day.wakeUp.documentCount,
+          sleepDocuments: day.sleep.documentCount,
           onWakeUp: _openPlace(day.wakeUp, canEdit, day,
               before: true),
           onSleep: _openPlace(day.sleep, canEdit, day),

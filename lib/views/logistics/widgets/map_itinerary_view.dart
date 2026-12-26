@@ -487,6 +487,7 @@ class _MapItineraryViewState extends State<MapItineraryView> {
             RowEntry(
               leading: const KindIcon(PlanKind.stay, size: 36),
               title: stay.name,
+              titleTag: DocumentsBadge(stay.documentCount),
               subtitle: '${DateFormatters.shortDate.format(stay.checkInDate)} – '
                   '${DateFormatters.shortDate.format(stay.checkOutDate)}, '
                   '${nightsText(max(1, stay.nights))}',
@@ -503,6 +504,7 @@ class _MapItineraryViewState extends State<MapItineraryView> {
             RowEntry(
               leading: const KindIcon(PlanKind.flight, size: 36),
               title: flightName(flight),
+              titleTag: DocumentsBadge(flight.documentCount),
               subtitle:
                   '${DateFormatters.shortDate.format(flight.departureTime)}, '
                   '${DateFormatters.time12.format(flight.departureTime)}, '

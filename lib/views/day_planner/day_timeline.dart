@@ -637,6 +637,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline> {
       ownerKey: 'day_planner_flight_party_${flight.id}',
       width: width,
       height: height,
+      documents: flight.documentCount,
       onTap: () => widget.onFlightTap(flight),
     );
   }

@@ -112,6 +112,12 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
         : CityColorHelper.getPaletteForCity(city, allStaysInTrip: widget.stays);
   }
 
+  InlineSpan? _clip(int documents) => documents == 0
+      ? null
+      : WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: DocumentsBadge(documents, inText: context.tide.inkMuted));
+
   /// "Sintra: Pena Palace, Moorish Castle"
   InlineSpan _plans(DateTime date, String? city) {
     final day = dayOf(date);
@@ -131,15 +137,11 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
       for (final flight in flights)
         TextSpan(
             text: '${flightName(flight)}, '
-                '${DateFormatters.time12.format(flight.departureTime)}'),
+                '${DateFormatters.time12.format(flight.departureTime)}',
+            children: [?_clip(flight.documentCount)]),
       for (final activity in activities)
-        TextSpan(text: activity.title, children: [
-          if (activity.documentCount > 0)
-            WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: DocumentsBadge(activity.documentCount,
-                    inText: context.tide.inkMuted)),
-        ]),
+        TextSpan(
+            text: activity.title, children: [?_clip(activity.documentCount)]),
     ];
     if (plans.isEmpty) {
       return TextSpan(text: places.isEmpty ? 'Nothing planned yet' : places);
@@ -241,11 +243,17 @@ class _CompactItineraryViewState extends ConsumerState<CompactItineraryView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TideText.bodyStrong
-                              .copyWith(color: missing ? c.inkMuted : c.ink)),
+                      Row(children: [
+                        Flexible(
+                          child: Text(title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TideText.bodyStrong.copyWith(
+                                  color: missing ? c.inkMuted : c.ink)),
+                        ),
+                        if (stay != null)
+                          DocumentsBadge(stay.documentCount, inText: c.ink),
+                      ]),
                       Text.rich(_plans(date, city),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
