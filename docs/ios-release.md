@@ -5,29 +5,15 @@ iOS builds need a Mac, so they run on GitHub's macOS runners: [`.github/workflow
 | When | What it does | Needs |
 |---|---|---|
 | Every push to `main`, every pull request | Unsigned release build, to catch iOS build breaks | Nothing |
-| By hand: **Actions → iOS → Run workflow**, or a pushed tag such as `ios-1.1.0-36` | Signed build, uploaded to App Store Connect; it appears in TestFlight after Apple processes it (usually 5–30 minutes) | The setup below |
+| By hand: **Actions → iOS → Run workflow** | Signed build, uploaded to App Store Connect; it appears in TestFlight after Apple processes it (usually 5–30 minutes) | The setup below |
 
-From a terminal:
-
-```powershell
-gh workflow run ios.yml
-```
+Enter the version as in `pubspec.yaml`, such as `1.2.2 (39)`: it is the title of the run, which stops if it does not match. From a terminal:
 
 ```powershell
-gh workflow run ios.yml -f build_number=37
+gh workflow run ios.yml -f "version=1.2.2 (39)"
 ```
 
-The button and `gh workflow run` work only once the workflow is on `main`. From any other branch, push a tag that starts with `ios-` instead:
-
-```powershell
-git tag ios-1.1.0-36
-```
-
-```powershell
-git push origin ios-1.1.0-36
-```
-
-Raise `version:` in `pubspec.yaml` first, or pass a build number: App Store Connect takes each build number only once per version. A TestFlight build is submitted for App Store review in App Store Connect, as before.
+Raise `version:` in `pubspec.yaml` first: App Store Connect takes each build number only once per version. A TestFlight build is submitted for App Store review in App Store Connect, as before.
 
 ## One-time setup
 
