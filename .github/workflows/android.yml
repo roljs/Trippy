@@ -1,0 +1,94 @@
+# Builds the Android app and uploads it to Google Play. Setup: docs/android-release.md
+#
+# Only by hand (Actions → Android → Run workflow, once this file is on main), or
+# on pushing a tag that starts with android-, which releases to internal testing.
+name: Android
+
+on:
+  push:
+    tags: ['android-*']
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Who gets it
+        type: choice
+        options: [internal, alpha, beta]
+        default: internal
+      dry_run:
+        description: Only let Google Play check it, without releasing
+        type: boolean
+        default: false
+
+concurrency:
+  # One at a time, and never stopped halfway
+  group: android-release
+  cancel-in-progress: false
+
+env:
+  # Same Flutter as local builds and the other workflows; raise all together.
+  FLUTTER_VERSION: 3.47.6
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Signing files
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          set -euo pipefail
+          for v in KEYSTORE KEY_PROPERTIES; do
+            [[ -n "${!v}" ]] || { echo "::error::The secret for $v is not set. See docs/android-release.md"; exit 1; }
+          done
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          # Without the paths, which are those of the computer it came from
+          {
+            printf '%s\n' "$KEY_PROPERTIES" | tr -d '\r' |
+              grep -vE '^[[:space:]]*(storeFile|playServiceAccountKey)[[:space:]]*[=:]'
+            echo "storeFile=$RUNNER_TEMP/upload-keystore.jks"
+          } > android/key.properties
+
+      - name: Build
+        run: flutter build appbundle --release
+
+      - name: Upload to Google Play
+        env:
+          # Read by the Gradle plugin itself; never written to disk
+          ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_KEY }}
+          TRACK: ${{ inputs.track || 'internal' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          [[ -n "$ANDROID_PUBLISHER_CREDENTIALS" ]] ||
+            { echo "::error::GOOGLE_PLAY_KEY is not set. See docs/android-release.md"; exit 1; }
+          args=(publishReleaseBundle --rerun
+                --artifact-dir "$GITHUB_WORKSPACE/build/app/outputs/bundle/release"
+                --track "$TRACK")
+          [[ "$DRY_RUN" == true ]] && args+=(-PplayCommit=false)
+          cd android
+          ./gradlew "${args[@]}"
+
+      - name: Remove the signing files
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks"

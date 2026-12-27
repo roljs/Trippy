@@ -1,0 +1,93 @@
+# Builds the website and publishes it on Firebase Hosting. Setup: docs/web-release.md
+#
+# Only by hand (Actions → Web → Run workflow, once this file is on main), or on
+# pushing a tag that starts with web-. It is live for everyone at once.
+name: Web
+
+on:
+  push:
+    tags: ['web-*']
+  workflow_dispatch:
+
+concurrency:
+  # One at a time, and never stopped halfway
+  group: web-release
+  cancel-in-progress: false
+
+env:
+  # Same Flutter as local builds and the other workflows; raise all together.
+  FLUTTER_VERSION: 3.47.6
+  PROJECT: trippy-prod-4524f
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build web
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: website
+          path: build/web
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Waits for an approval if the environment asks for one
+    environment:
+      name: website
+      url: https://trippy-prod-4524f.web.app
+    permissions:
+      contents: read
+    steps:
+      # For firebase.json, which has the headers and rewrites
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: website
+          path: build/web
+
+      - name: Publish
+        env:
+          FIREBASE_HOSTING_KEY: ${{ secrets.FIREBASE_HOSTING_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$FIREBASE_HOSTING_KEY" ]] ||
+            { echo "::error::FIREBASE_HOSTING_KEY is not set. See docs/web-release.md"; exit 1; }
+          # The key lives only in the runner's temp folder, removed with the runner.
+          umask 077
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
+          printf '%s' "$FIREBASE_HOSTING_KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset FIREBASE_HOSTING_KEY
+          npx --yes firebase-tools@15.33.0 deploy --only hosting \
+            --project "$PROJECT" --non-interactive
+
+      - name: Check the live version
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3 4 5 6; do
+            live="$(curl -fsS "https://$PROJECT.web.app/version.json" || true)"
+            [[ "$live" == "$(cat build/web/version.json)" ]] && { echo "Live: $live"; exit 0; }
+            sleep 10
+          done
+          echo "::error::The website still shows: $live"
+          exit 1

@@ -54,3 +54,15 @@ The service account was invited in Play Console under **Users and permissions**.
 ## Signing
 
 The app is signed as before, with `android/key.properties` and `android/upload-keystore.jks`, both kept out of git.
+
+## From GitHub
+
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) does the same on GitHub, without a computer of your own: **Actions → Android → Run workflow**, where you choose the track or a dry run, or push a tag such as `android-1.2.1-38` for internal testing. The button works only once the workflow is on `main`. It does not offer production: promote a tested release in Play Console.
+
+It needs these secrets, under **Settings → Secrets and variables → Actions**:
+
+| Name | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `android/upload-keystore.jks`, encoded as base64 |
+| `ANDROID_KEY_PROPERTIES` | The contents of `android/key.properties`. Its paths are ignored |
+| `GOOGLE_PLAY_KEY` | The JSON key of the service account above |
