@@ -13,8 +13,9 @@ import 'trip_providers.dart';
 /// - Trips only they are in are deleted, with their documents.
 /// - Trips others are in stay with those others: the user leaves them, and
 ///   if they owned one, an editor (or else another member) owns it now.
-/// - Groups they started are deleted, or dissolved if other parties are in
-///   them, as when deleting a group by hand.
+/// - Groups they started go to the co-manager who has been one the longest,
+///   with the trips made for travelers. Without a co-manager they are deleted,
+///   or dissolved if other parties are in them, as when deleting by hand.
 /// - Assistants they connected and keys they made stop working.
 class AccountDeletion {
   final TripRepository trips;
@@ -34,7 +35,21 @@ class AccountDeletion {
   Future<void> removeData(String userId) async {
     final groups = await trips.watchGroupsForUser(userId).first;
     for (final group in groups) {
-      if (!group.isOwnedBy(userId)) continue;
+      if (!group.isOwnedBy(userId)) {
+        if (group.isCoordinator(userId) && !group.isDissolved) {
+          await _tryTo('leave the coordinators of ${group.id}',
+              () => trips.removeCoordinator(group.id, userId));
+        }
+        continue;
+      }
+      final next = nextGroupOwner(group);
+      if (next != null) {
+        // Not tried like the rest: going on without it would delete the trips
+        // of others.
+        await trips.transferGroupOwnership(group.id, next,
+            staysCoordinator: false);
+        continue;
+      }
       await _tryTo('delete group ${group.id}',
           () => trips.deleteOrDissolveTripGroup(group.id));
     }

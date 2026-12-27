@@ -9,6 +9,9 @@ import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import 'attachment_files.dart';
 import 'firestore_rest_client.dart';
+import 'group_plan_tools.dart';
+import 'group_store.dart';
+import 'group_tools.dart';
 import 'trippy_mcp_models.dart';
 
 /// Service implementing the business logic for all Trippy MCP tools.
@@ -107,6 +110,13 @@ class TrippyMcpService {
   /// Groups known to be deleted. Trips can stay linked to one until the party
   /// opens the app, and must be treated as not in a group meanwhile.
   final Set<String> _goneGroupIds = {};
+  final Map<String, TripGroup> _groups = {};
+
+  /// When the trips were last read, for connections that stay open
+  DateTime? _tripsSince;
+
+  /// The trip this call is about, if the user coordinates it for others
+  Trip? _coordinated;
 
   TripBundle? _pristineSampleBundle;
   String _sampleTripId = 'trip_sample_pnw';
@@ -261,6 +271,7 @@ class TrippyMcpService {
     _groupActivities.clear();
     _groupFlights.clear();
     _goneGroupIds.clear();
+      _groups.clear();
 
     if (_pristineSampleBundle != null) {
       _importBundle(_pristineSampleBundle!);
@@ -305,6 +316,7 @@ class TrippyMcpService {
       _groupActivities.clear();
       _groupFlights.clear();
       _goneGroupIds.clear();
+      _groups.clear();
     } else {
       // Revert to sample unauthenticated mode
       _isAuthenticated = false;
@@ -345,9 +357,11 @@ class TrippyMcpService {
       return _sampleTripId;
     }
 
-    if (_trips.isNotEmpty) {
-      return _trips.keys.first;
+    // A plan without a trip must not end up with somebody else
+    for (final trip in _trips.values) {
+      if (!_isForOthers(trip)) return trip.id;
     }
+    if (_trips.isNotEmpty) return '';
 
     return _sampleTripId;
   }
@@ -372,6 +386,16 @@ class TrippyMcpService {
     _groupFlights[groupId] = List.from(flights);
   }
 
+  /// Whether the user may change a shared plan through [trip]. Those of the
+  /// coordinators belong to no trip.
+  bool _mayChangeShared(Trip? trip, String? ownerTripId, bool byCoordinators) =>
+      trip != null &&
+      (byCoordinators
+          ? _groups[trip.groupId]
+                  ?.can(_currentUserId, GroupAction.manageCoordinatorPlans) ??
+              false
+          : ownerTripId == trip.id);
+
   bool _isInLiveGroup(Trip trip) =>
       trip.isInGroup && !_goneGroupIds.contains(trip.groupId);
 
@@ -385,6 +409,7 @@ class TrippyMcpService {
           _goneGroupIds.add(groupId);
         } else {
           _goneGroupIds.remove(groupId);
+          _groups[groupId] = remoteGroup.group!;
         }
       }
       if (!_isInLiveGroup(trip)) return;
@@ -448,10 +473,14 @@ class TrippyMcpService {
     Map<String, dynamic>? arguments,
   ) async {
     final args = arguments ?? const <String, dynamic>{};
+    _coordinated = null;
 
     try {
       final denied = await _checkTripAccess(name, args);
       if (denied != null) return denied;
+      if (TrippyMcpToolDefinitions.forGroups.contains(name)) {
+        return await _executeGroupTool(name, args);
+      }
 
       switch (name) {
         case 'trippy_authenticate':
@@ -507,9 +536,135 @@ class TrippyMcpService {
     }
   }
 
+  Future<Map<String, dynamic>> _executeGroupTool(
+      String name, Map<String, dynamic> args) async {
+    if (!_isAuthenticated) {
+      return _error('Groups need a Trippy account. This is only a sample trip.');
+    }
+    await _ensureUserUidResolved();
+    final store = GroupStore(_firestore, userId: _currentUserId);
+    final groups = GroupTools(store);
+    final plans = GroupPlanTools(store);
+    try {
+      return _json(await switch (name) {
+        'trippy_list_groups' => groups.list(),
+        'trippy_get_group' => groups.get(args),
+        'trippy_create_group' => groups.create(args),
+        'trippy_update_group' => groups.updateGroup(args),
+        'trippy_add_travelers' => groups.addTravelers(args),
+        'trippy_update_traveler' => groups.updateTraveler(args),
+        'trippy_remove_from_group' => groups.removeFromGroup(args),
+        'trippy_get_invitation' => groups.invitation(args),
+        'trippy_manage_access' => groups.manageAccess(args),
+        'trippy_add_to_trips' => plans.addToTrips(args, _newPlan(args)),
+        'trippy_set_group_sharing' => plans.setSharing(args),
+        'trippy_get_logistics' => plans.logistics(args),
+        'trippy_set_journey_part' => plans.setJourneyPart(args),
+        _ => throw ToolProblem('Unknown tool: $name'),
+      });
+    } on ToolProblem catch (problem) {
+      return _error(problem.text);
+    } on StoreUnavailable {
+      return _error('Trippy could not be reached right now, or too many '
+          'changes were made at once. Read the group again before you retry.');
+    } finally {
+      if (!TrippyMcpToolDefinitions.onlyRead.contains(name)) _forgetTrips();
+    }
+  }
+
+  /// The next call reads them again
+  void _forgetTrips() {
+    _tripsSince = null;
+    for (final kept in [
+      _trips, _stays, _activities, _flights, _groups, //
+      _groupStays, _groupActivities, _groupFlights,
+    ]) {
+      kept.clear();
+    }
+  }
+
+  /// The plan that `trippy_add_to_trips` was given, or null for one that is
+  /// in a trip already
+  Object? _newPlan(Map<String, dynamic> args) {
+    final plan = args['plan'];
+    if (plan == null) return null;
+    // A stay or a flight of one trip means nothing in the others
+    final fields = {
+      if (plan is Map)
+        for (final MapEntry(:key, :value) in plan.entries)
+          if (key != 'stayId' && key != 'flightId') '$key': value,
+    };
+    final (DateTime, DateTime?) times;
+    final Object item;
+    try {
+      switch (args['type']) {
+        case 'flight':
+          final flight = item = _flightFrom(fields, '', '', isVisible: false);
+          times = (flight.departureTime, null);
+        case 'stay':
+          final stay = item = _stayFrom(fields, '', '', isVisible: false);
+          times = (stay.checkInDate, stay.checkOutDate);
+        case 'activity':
+          final activity =
+              item = _activityFrom(fields, '', '', isVisible: false);
+          times = (activity.date, null);
+        default:
+          throw const ToolProblem(
+              '"type" must be "flight", "stay" or "activity".');
+      }
+    } on TypeError {
+      throw const ToolProblem('A field of "plan" is missing or has the wrong '
+          'type. It needs the fields of trippy_create_flight, '
+          'trippy_create_stay or trippy_create_activity, without "tripId".');
+    } on FormatException {
+      throw const ToolProblem('A date or time in "plan" is not valid.');
+    }
+    final isNamed = switch (item) {
+      Flight(:final airline, :final flightNumber) =>
+        airline.trim().isNotEmpty && flightNumber.trim().isNotEmpty,
+      Stay(:final name) => name.trim().isNotEmpty,
+      Activity(:final title) => title.trim().isNotEmpty,
+      _ => false,
+    };
+    if (!isNamed) throw const ToolProblem('"plan" needs a name.');
+    if (times case (final start, final end?) when !end.isAfter(start)) {
+      throw const ToolProblem('The check-out must be after the check-in.');
+    }
+    return item;
+  }
+
   MemberRole? _roleOn(Trip trip) => trip.ownerId == _currentUserId
       ? MemberRole.owner
       : trip.members[_currentUserId];
+
+  /// Whether the user only coordinates [trip] and does not travel on it
+  bool _isForOthers(Trip trip) =>
+      trip.isCoordinatedBy(_currentUserId) &&
+      !trip.travelerUserIds.containsKey(_currentUserId);
+
+  /// Trips for others often have the same title, so a title is not enough.
+  Map<String, dynamic>? _checkWhichTrip(String? requested) {
+    String list(Iterable<Trip> trips) => trips
+        .map((t) => '"${t.titleFor(_currentUserId)}"'
+            '${t.travelerNames.isEmpty ? '' : ' for ${t.travelerNames}'} (${t.id})')
+        .join(', ');
+    final asked = requested?.toLowerCase() ?? '';
+    if (asked.isEmpty || asked == 'default' || asked == 'current') {
+      return _resolveTripId(requested).isEmpty
+          ? _error('Say which "tripId" you mean: ${list(_trips.values.take(50))}')
+          : null;
+    }
+    if (_trips.keys.any((id) => id.toLowerCase() == asked)) return null;
+    final fitting = [
+      for (final t in _trips.values)
+        if (t.id.toLowerCase().contains(asked) ||
+            t.title.toLowerCase().contains(asked))
+          t,
+    ];
+    return fitting.length > 1 && fitting.any((t) => t.isCoordinated)
+        ? _error('Several trips fit. Use the "tripId" of one: ${list(fitting)}')
+        : null;
+  }
 
   /// The database lets this server read and write everything, so membership
   /// and role are checked here, for every tool that works on a trip.
@@ -527,7 +682,10 @@ class TrippyMcpService {
         !TrippyMcpToolDefinitions.tools.any((t) => t.name == name)) {
       return null;
     }
+    if (TrippyMcpToolDefinitions.forGroups.contains(name)) return null;
     await _ensureTripsLoaded();
+    final unclear = _checkWhichTrip(args['tripId'] as String?);
+    if (unclear != null) return unclear;
     final tripId = _resolveTripId(args['tripId'] as String?);
     final trip = _trips[tripId];
     final role = trip == null ? null : _roleOn(trip);
@@ -542,6 +700,7 @@ class TrippyMcpService {
         'cannot change it. The owner of the trip can change that in Trippy.',
       );
     }
+    if (trip!.isCoordinatedBy(_currentUserId)) _coordinated = trip;
     return null;
   }
 
@@ -576,6 +735,7 @@ class TrippyMcpService {
     await _ensureUserUidResolved();
     try {
       final remoteTrips = await _firestore.getTrips();
+      if (remoteTrips != null) _tripsSince = DateTime.now();
       _tripsUnavailable = remoteTrips == null && _trips.isEmpty;
       if (remoteTrips != null && remoteTrips.isNotEmpty) {
         _trips.clear();
@@ -594,7 +754,12 @@ class TrippyMcpService {
 
   /// Ensures trips are loaded into in-memory state if authenticated and currently empty.
   Future<void> _ensureTripsLoaded() async {
-    if (_isAuthenticated && _trips.isEmpty) {
+    // Roles and travelers can change while a connection stays open
+    final since = _tripsSince;
+    final isOld = since != null &&
+        DateTime.now().difference(since) > const Duration(seconds: 10);
+    if (_isAuthenticated && (_trips.isEmpty || isOld)) {
+      if (isOld) _groups.clear();
       await _syncRemoteTripsForCurrentUser();
     }
   }
@@ -714,6 +879,7 @@ class TrippyMcpService {
         'flightsCount': flightCount,
         'ownerId': t.ownerId,
         'userRole': role,
+        ..._travelersOf(t),
         'isCurrentUser': _isAuthenticated &&
             (t.ownerId == _currentUserId ||
                 t.members.containsKey(_currentUserId)),
@@ -731,6 +897,16 @@ class TrippyMcpService {
       'trips': result,
     });
   }
+
+  Map<String, dynamic> _travelersOf(Trip trip) => {
+        if (trip.travelers.isNotEmpty)
+          'travelers': [for (final t in trip.travelers) t.name],
+        'coordinatedByYou': trip.isCoordinatedBy(_currentUserId),
+        // Without these, somebody else's trip looks like the user's own
+        if (_isForOthers(trip))
+          'note': 'The user plans this trip for ${trip.travelerNames.isEmpty ? 'others' : trip.travelerNames} '
+              'and does not travel on it.',
+      };
 
   Future<Map<String, dynamic>> _handleGetTripDetails(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
@@ -821,6 +997,7 @@ class TrippyMcpService {
         'isInGroup': inGroup,
         if (inGroup) 'groupId': ?trip.groupId,
         if (inGroup) 'groupPartyName': ?trip.groupPartyName,
+        ..._travelersOf(trip),
         'lastModifiedSource': trip.lastModifiedSource,
         'lastModifiedAt': trip.lastModifiedAt?.toIso8601String(),
       },
@@ -829,7 +1006,9 @@ class TrippyMcpService {
                 a.toMap(),
                 isGroupItem: a.isGroupItem,
                 ownerPartyName: a.ownerPartyName,
-                canEdit: !a.isGroupItem || a.ownerTripId == trip.id,
+                canEdit: !a.isGroupItem ||
+                    _mayChangeShared(
+                        trip, a.ownerTripId, a.ownedByCoordinators),
               ))
           .toList(),
       'stays': staysList
@@ -837,7 +1016,9 @@ class TrippyMcpService {
                 s.toMap(),
                 isGroupItem: s.isGroupItem,
                 ownerPartyName: s.ownerPartyName,
-                canEdit: !s.isGroupItem || s.ownerTripId == trip.id,
+                canEdit: !s.isGroupItem ||
+                    _mayChangeShared(
+                        trip, s.ownerTripId, s.ownedByCoordinators),
               ))
           .toList(),
       'flights': flightsList
@@ -845,7 +1026,9 @@ class TrippyMcpService {
                 f.toMap(),
                 isGroupItem: f.isGroupItem,
                 ownerPartyName: f.ownerPartyName,
-                canEdit: !f.isGroupItem || f.ownerTripId == trip.id,
+                canEdit: !f.isGroupItem ||
+                    _mayChangeShared(
+                        trip, f.ownerTripId, f.ownedByCoordinators),
               ))
           .toList(),
       'photoAlbums': [
@@ -1027,13 +1210,8 @@ class TrippyMcpService {
     });
   }
 
-  Future<Map<String, dynamic>> _handleCreateActivity(Map<String, dynamic> args) async {
-    await _ensureTripsLoaded();
-    final tripId = _resolveTripId(args['tripId'] as String?);
-    final trip = _trips[tripId];
-    if (trip == null) return _error('Trip "$tripId" not found.');
-
-    final actId = 'act_${_uuid.v4().substring(0, 8)}';
+  Activity _activityFrom(Map<String, dynamic> args, String actId, String tripId,
+      {required bool isVisible}) {
     final date = DateTime.parse(args['date'] as String);
 
     final catStr = (args['category'] as String?)?.toLowerCase() ?? 'attraction';
@@ -1058,7 +1236,7 @@ class TrippyMcpService {
     final location = args['location'] as String? ??
         (rawLocations.isNotEmpty ? rawLocations.first : null);
 
-    final activity = Activity(
+    return Activity(
       id: actId,
       tripId: tripId,
       date: date,
@@ -1080,11 +1258,22 @@ class TrippyMcpService {
       mealType: args['mealType'] as String?,
       stayId: args['stayId'] as String?,
       flightId: args['flightId'] as String?,
-      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
-          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ?? isVisible,
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
+  }
+
+  Future<Map<String, dynamic>> _handleCreateActivity(Map<String, dynamic> args) async {
+    await _ensureTripsLoaded();
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
+
+    final actId = 'act_${_uuid.v4().substring(0, 8)}';
+    final activity = _activityFrom(args, actId, tripId,
+        isVisible:
+            trip.groupDefaultVisibility == GroupVisibilityDefault.shared);
 
     final list = _activities.putIfAbsent(tripId, () => []);
     list.add(activity);
@@ -1139,7 +1328,9 @@ class TrippyMcpService {
     }
 
     final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
-    if (isGroupTarget && existing.ownerTripId != tripId) {
+    if (isGroupTarget &&
+        !_mayChangeShared(
+            trip, existing.ownerTripId, existing.ownedByCoordinators)) {
       return _ownershipDeniedError(
         'activity',
         existing.title,
@@ -1245,7 +1436,9 @@ class TrippyMcpService {
         updated.toMap(),
         isGroupItem: updated.isGroupItem,
         ownerPartyName: updated.ownerPartyName,
-        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+        canEdit: !updated.isGroupItem ||
+            _mayChangeShared(
+                trip, updated.ownerTripId, updated.ownedByCoordinators),
       ),
     });
   }
@@ -1271,7 +1464,8 @@ class TrippyMcpService {
       final groupIdx = groupList?.indexWhere((a) => a.id == activityId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
-        if (target.ownerTripId != tripId) {
+        if (!_mayChangeShared(
+            trip, target.ownerTripId, target.ownedByCoordinators)) {
           return _ownershipDeniedError(
             'activity',
             target.title,
@@ -1316,13 +1510,8 @@ class TrippyMcpService {
     });
   }
 
-  Future<Map<String, dynamic>> _handleCreateStay(Map<String, dynamic> args) async {
-    await _ensureTripsLoaded();
-    final tripId = _resolveTripId(args['tripId'] as String?);
-    final trip = _trips[tripId];
-    if (trip == null) return _error('Trip "$tripId" not found.');
-
-    final stayId = 'stay_${_uuid.v4().substring(0, 8)}';
+  Stay _stayFrom(Map<String, dynamic> args, String stayId, String tripId,
+      {required bool isVisible}) {
     final typeStr = (args['type'] as String?)?.toLowerCase() ?? 'hotel';
     final stayType = StayType.values.firstWhere(
       (t) => t.name.toLowerCase() == typeStr,
@@ -1332,7 +1521,7 @@ class TrippyMcpService {
     final links = _parseStringList(args['links']);
     final attachments = _parseStringList(args['attachments']);
 
-    final stay = Stay(
+    return Stay(
       id: stayId,
       tripId: tripId,
       type: stayType,
@@ -1348,11 +1537,22 @@ class TrippyMcpService {
       attachments: attachments,
       attachmentMeta:
           _withAttachmentMeta(const {}, [args['attachments']]),
-      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
-          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ?? isVisible,
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
+  }
+
+  Future<Map<String, dynamic>> _handleCreateStay(Map<String, dynamic> args) async {
+    await _ensureTripsLoaded();
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
+
+    final stayId = 'stay_${_uuid.v4().substring(0, 8)}';
+    final stay = _stayFrom(args, stayId, tripId,
+        isVisible:
+            trip.groupDefaultVisibility == GroupVisibilityDefault.shared);
 
     final list = _stays.putIfAbsent(tripId, () => []);
     list.add(stay);
@@ -1407,7 +1607,9 @@ class TrippyMcpService {
     }
 
     final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
-    if (isGroupTarget && existing.ownerTripId != tripId) {
+    if (isGroupTarget &&
+        !_mayChangeShared(
+            trip, existing.ownerTripId, existing.ownedByCoordinators)) {
       return _ownershipDeniedError(
         'stay',
         existing.name,
@@ -1480,7 +1682,9 @@ class TrippyMcpService {
         updated.toMap(),
         isGroupItem: updated.isGroupItem,
         ownerPartyName: updated.ownerPartyName,
-        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+        canEdit: !updated.isGroupItem ||
+            _mayChangeShared(
+                trip, updated.ownerTripId, updated.ownedByCoordinators),
       ),
     });
   }
@@ -1506,7 +1710,8 @@ class TrippyMcpService {
       final groupIdx = groupList?.indexWhere((s) => s.id == stayId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
-        if (target.ownerTripId != tripId) {
+        if (!_mayChangeShared(
+            trip, target.ownerTripId, target.ownedByCoordinators)) {
           return _ownershipDeniedError(
             'stay',
             target.name,
@@ -1551,17 +1756,12 @@ class TrippyMcpService {
     });
   }
 
-  Future<Map<String, dynamic>> _handleCreateFlight(Map<String, dynamic> args) async {
-    await _ensureTripsLoaded();
-    final tripId = _resolveTripId(args['tripId'] as String?);
-    final trip = _trips[tripId];
-    if (trip == null) return _error('Trip "$tripId" not found.');
-
-    final flightId = 'fl_${_uuid.v4().substring(0, 8)}';
+  Flight _flightFrom(Map<String, dynamic> args, String flightId, String tripId,
+      {required bool isVisible}) {
     final links = _parseStringList(args['links']);
     final attachments = _parseStringList(args['attachments']);
 
-    final flight = Flight(
+    return Flight(
       id: flightId,
       tripId: tripId,
       airline: args['airline'] as String,
@@ -1581,11 +1781,22 @@ class TrippyMcpService {
           _withAttachmentMeta(const {}, [args['attachments']]),
       isOvernight: args['isOvernight'] as bool? ?? false,
       isNightStay: args['isNightStay'] as bool? ?? false,
-      isVisibleToGroup: args['isVisibleToGroup'] as bool? ??
-          (trip.groupDefaultVisibility == GroupVisibilityDefault.shared),
+      isVisibleToGroup: args['isVisibleToGroup'] as bool? ?? isVisible,
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
+  }
+
+  Future<Map<String, dynamic>> _handleCreateFlight(Map<String, dynamic> args) async {
+    await _ensureTripsLoaded();
+    final tripId = _resolveTripId(args['tripId'] as String?);
+    final trip = _trips[tripId];
+    if (trip == null) return _error('Trip "$tripId" not found.');
+
+    final flightId = 'fl_${_uuid.v4().substring(0, 8)}';
+    final flight = _flightFrom(args, flightId, tripId,
+        isVisible:
+            trip.groupDefaultVisibility == GroupVisibilityDefault.shared);
 
     final list = _flights.putIfAbsent(tripId, () => []);
     list.add(flight);
@@ -1640,7 +1851,9 @@ class TrippyMcpService {
     }
 
     final existing = isGroupTarget ? groupList![groupIdx] : list![personalIdx];
-    if (isGroupTarget && existing.ownerTripId != tripId) {
+    if (isGroupTarget &&
+        !_mayChangeShared(
+            trip, existing.ownerTripId, existing.ownedByCoordinators)) {
       return _ownershipDeniedError(
         'flight',
         '${existing.airline} ${existing.flightNumber}',
@@ -1716,7 +1929,9 @@ class TrippyMcpService {
         updated.toMap(),
         isGroupItem: updated.isGroupItem,
         ownerPartyName: updated.ownerPartyName,
-        canEdit: !updated.isGroupItem || updated.ownerTripId == tripId,
+        canEdit: !updated.isGroupItem ||
+            _mayChangeShared(
+                trip, updated.ownerTripId, updated.ownedByCoordinators),
       ),
     });
   }
@@ -1742,7 +1957,8 @@ class TrippyMcpService {
       final groupIdx = groupList?.indexWhere((f) => f.id == flightId) ?? -1;
       if (groupIdx != -1) {
         final target = groupList![groupIdx];
-        if (target.ownerTripId != tripId) {
+        if (!_mayChangeShared(
+            trip, target.ownerTripId, target.ownedByCoordinators)) {
           return _ownershipDeniedError(
             'flight',
             '${target.airline} ${target.flightNumber}',
@@ -2415,15 +2631,23 @@ class TrippyMcpService {
     return result;
   }
 
-  Map<String, dynamic> _json(Map<String, dynamic> data) => {
-        'content': [
-          {
-            'type': 'text',
-            'text': const JsonEncoder.withIndent('  ').convert(data),
-          }
-        ],
-        'data': data,
-      };
+  Map<String, dynamic> _json(Map<String, dynamic> result) {
+    final data = {
+      ...result,
+      // So that the assistant can say for whom it did this
+      if (_coordinated case final trip? when trip.travelers.isNotEmpty)
+        'inTripOf': trip.travelerNames,
+    };
+    return {
+      'content': [
+        {
+          'type': 'text',
+          'text': const JsonEncoder.withIndent('  ').convert(data),
+        }
+      ],
+      'data': data,
+    };
+  }
 
   Future<Map<String, dynamic>> _handleAddLink(Map<String, dynamic> args) async {
     await _ensureTripsLoaded();
@@ -2522,6 +2746,7 @@ class TrippyMcpService {
             name: s.name,
             search: s.name,
             ownerTripId: s.ownerTripId,
+            byCoordinators: s.ownedByCoordinators,
             ownerPartyName: s.ownerPartyName,
             links: s.links,
             attachments: s.attachments,
@@ -2547,6 +2772,7 @@ class TrippyMcpService {
             name: a.title,
             search: a.title,
             ownerTripId: a.ownerTripId,
+            byCoordinators: a.ownedByCoordinators,
             ownerPartyName: a.ownerPartyName,
             links: a.links,
             attachments: a.attachments,
@@ -2572,6 +2798,7 @@ class TrippyMcpService {
             name: '${f.airline} ${f.flightNumber}',
             search: '${f.airline} ${f.flightNumber}',
             ownerTripId: f.ownerTripId,
+            byCoordinators: f.ownedByCoordinators,
             ownerPartyName: f.ownerPartyName,
             links: f.links,
             attachments: f.attachments,
@@ -2659,7 +2886,8 @@ class TrippyMcpService {
 
     final info = about(item);
     final isOfGroup = inOwn.isEmpty;
-    if (isOfGroup && info.ownerTripId != trip.id) {
+    if (isOfGroup &&
+        !_mayChangeShared(trip, info.ownerTripId, info.byCoordinators)) {
       if (forFile) {
         return (await _partyDetails(trip, groupId!, type, plural, info), null);
       }
@@ -2977,6 +3205,7 @@ typedef _About = ({
   String name,
   String search,
   String? ownerTripId,
+  bool byCoordinators,
   String? ownerPartyName,
   List<String> links,
   List<String> attachments,

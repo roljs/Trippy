@@ -6,6 +6,7 @@ import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../core/utils/new_day_place.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/plan_actions.dart';
 import '../../state/trip_providers.dart';
 import '../plans/plan_parts.dart';
@@ -298,7 +299,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet>
     ];
     return Activity(
       id: edit?.id ?? 'act_${DateTime.now().millisecondsSinceEpoch}',
-      tripId: trip.id,
+      tripId: edit != null && edit.ownedByCoordinators
+          ? edit.tripId
+          : trip.id,
       date: _date,
       startTime: storedTime(_start),
       endTime: _end == null ? null : storedTime(_end!),
@@ -328,7 +331,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet>
       mealType: _mealType,
       isVisibleToGroup: visibleToGroup,
       groupId: edit?.groupId,
+      journeyPart: edit?.journeyPart,
       ownerTripId: edit?.ownerTripId,
+      ownedByCoordinators: edit?.ownedByCoordinators ?? false,
       ownerPartyName: edit?.ownerPartyName,
       participantTripIds: edit?.participantTripIds,
       excludedTripIds: edit?.excludedTripIds ?? const [],
@@ -350,7 +355,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet>
         stays: _stays,
         flights: _flights);
     var addsPlace = false;
-    if (added != null) {
+    if (added != null && PlanReceiver.of(context) == null) {
       final day = DateFormatters.dayOfWeek.format(_date);
       addsPlace = await confirm(
         context,
@@ -365,6 +370,7 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet>
     final repo = ref.read(tripRepositoryProvider);
     await save(
       activity.title,
+      activity,
       () => Future.wait([
         _edited == null
             ? repo.addActivity(activity)
@@ -381,7 +387,9 @@ class _AddActivitySheetState extends ConsumerState<AddActivitySheet>
     final actions = ref.read(planActionsProvider);
     bool isOurs(Object item) {
       final owner = ownerOf(item);
-      return !owner.isGroupItem || owner.ownerTripId == trip.id;
+      return !owner.isGroupItem ||
+          owner.isOf(trip.id,
+              coordinates: ref.read(coordinatesActiveGroupProvider));
     }
 
     List<String> ids(List<String> now, bool linked) => linked

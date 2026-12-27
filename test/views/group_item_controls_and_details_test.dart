@@ -229,7 +229,7 @@ void main() {
       // Expand My Personal Details, enter seat, toggle Shared with Group, and save!
       await tester.tap(find.byKey(const ValueKey('add_my_personal_details_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('Only your party sees this'), findsOneWidget);
+      expect(find.text('Only your party can see this'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('personal_details_seat_field')),

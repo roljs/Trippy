@@ -60,6 +60,9 @@ class Stay {
   final String? groupId;
   final String? ownerTripId;
   final String? ownerPartyName;
+
+  /// A plan of the group's coordinators, with no [ownerTripId]
+  final bool ownedByCoordinators;
   final List<String>? participantTripIds;
   final List<String> excludedTripIds;
   final DateTime? promotedAt;
@@ -87,6 +90,7 @@ class Stay {
     this.groupId,
     this.ownerTripId,
     this.ownerPartyName,
+    this.ownedByCoordinators = false,
     this.participantTripIds,
     this.excludedTripIds = const [],
     this.promotedAt,
@@ -151,6 +155,7 @@ class Stay {
     String? groupId,
     String? ownerTripId,
     String? ownerPartyName,
+    bool? ownedByCoordinators,
     List<String>? participantTripIds,
     bool clearParticipantTripIds = false,
     List<String>? excludedTripIds,
@@ -181,6 +186,8 @@ class Stay {
       ownerTripId: clearGroupItemFields ? null : (ownerTripId ?? this.ownerTripId),
       ownerPartyName:
           clearGroupItemFields ? null : (ownerPartyName ?? this.ownerPartyName),
+      ownedByCoordinators: !clearGroupItemFields &&
+          (ownedByCoordinators ?? this.ownedByCoordinators),
       participantTripIds: (clearGroupItemFields || clearParticipantTripIds)
           ? null
           : (participantTripIds ?? this.participantTripIds),
@@ -216,6 +223,7 @@ class Stay {
       if (groupId != null) 'groupId': groupId,
       if (ownerTripId != null) 'ownerTripId': ownerTripId,
       if (ownerPartyName != null) 'ownerPartyName': ownerPartyName,
+      if (ownedByCoordinators) 'ownedByCoordinators': true,
       if (participantTripIds != null) 'participantTripIds': participantTripIds,
       if (excludedTripIds.isNotEmpty) 'excludedTripIds': excludedTripIds,
       if (promotedAt != null) 'promotedAt': promotedAt!.toIso8601String(),
@@ -257,6 +265,7 @@ class Stay {
       groupId: map['groupId'] as String?,
       ownerTripId: map['ownerTripId'] as String?,
       ownerPartyName: map['ownerPartyName'] as String?,
+      ownedByCoordinators: map['ownedByCoordinators'] == true,
       participantTripIds: (map['participantTripIds'] as List<dynamic>?)
           ?.map((e) => e.toString())
           .toList(),

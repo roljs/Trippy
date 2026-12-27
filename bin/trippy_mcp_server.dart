@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:trippy/mcp/access_requests.dart';
 import 'package:trippy/mcp/firestore_rest_client.dart';
 import 'package:trippy/mcp/guest_data.dart';
 import 'package:trippy/mcp/trippy_mcp_server.dart';
@@ -106,6 +107,7 @@ Environment Variables:
             store: store,
           ),
     guestData: !isHttp || publicUrl == null ? null : GuestData(store),
+    accessRequests: isHttp ? AccessRequests(store) : null,
   );
 
   if (port != null) {

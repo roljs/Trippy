@@ -23,6 +23,7 @@ abstract class TripRepository {
   /// Takes [userId] out of a trip that others are in. If they own it, an
   /// editor (or else another member) becomes the owner.
   Future<void> leaveTrip(String tripId, String userId);
+
   /// False if the code leads nowhere. Throws when offline.
   Future<bool> joinTripWithCode(String inviteCode, String userId);
 
@@ -123,8 +124,15 @@ abstract class TripRepository {
     required DateTime endDate,
   });
 
-  /// Group owner only. [newOwnerUserId] must belong to a linked party.
-  Future<void> transferGroupOwnership(String groupId, String newOwnerUserId);
+  /// Group owner only. [newOwnerUserId] must belong to a linked party or, if any
+  /// trip is coordinated, be a co-manager. Trips the owner made for travelers go
+  /// along. The owner stays as co-manager only if [staysCoordinator]. Can be
+  /// repeated if it was interrupted.
+  Future<void> transferGroupOwnership(
+    String groupId,
+    String newOwnerUserId, {
+    bool staysCoordinator = true,
+  });
 
   /// Group owner only. Deletes an empty group outright. A group with linked
   /// parties is dissolved: hidden and unjoinable at once, with the owner's own
@@ -160,7 +168,88 @@ abstract class TripRepository {
     required String tripId,
   });
 
+  // --- Coordination: planning the trips of a group for its travelers ---
+
+  /// Adds [trip], for its [Trip.travelers], to a group the caller coordinates.
+  /// It belongs to the group's owner. Returns the trip that is there if one with
+  /// this ID was added before, so a retry makes no second one. [emails] are by
+  /// traveler ID.
+  Future<Trip> addCoordinatedTrip({
+    required String groupId,
+    required Trip trip,
+    required String partyName,
+    required String partyColorHex,
+    Map<String, String> emails = const {},
+  });
+
+  /// Takes someone else out of a trip, such as the wrong person who joined.
+  Future<void> removeFromTrip(String tripId, String userId);
+
+  /// Names of the travelers of a trip, and their emails if given.
+  Future<void> updateTravelers(
+    Trip trip,
+    List<Traveler> travelers, {
+    Map<String, String>? emails,
+  });
+
+  /// Emails by trip and traveler ID. Only for coordinators.
+  Stream<Map<String, Map<String, String>>> watchTravelerEmails(String groupId);
+
+  /// Turns coordination of the user's own trip on or off, for everyone who
+  /// coordinates its group.
+  Future<void> allowCoordination(String tripId);
+  Future<void> endCoordination(String tripId);
+
+  /// The caller, who owns the trip, stays as an Editor.
+  Future<void> makeTravelerOwner(String tripId, String userId);
+
+  /// Which ways the trip does without: `there` and `back`.
+  Future<void> setJourneyNotNeeded(String tripId, List<String> ways);
+
+  /// Invitations that were made for a trip, by traveler ID.
+  Stream<Map<String, OpenInvite>> watchOpenInvites(String tripId);
+
+  /// Replaces the traveler's earlier invitation, which stops working.
+  Future<void> inviteTraveler(PersonalInvite invite);
+  Future<void> cancelTravelerInvite(String tripId, String travelerId);
+
+  /// Null if there is none with this code. Used and expired ones are returned.
+  Future<PersonalInvite?> getPersonalInvite(String code);
+
+  /// Joins the trip as the invited traveler, once. False if the invitation does
+  /// not work any more. Throws when offline.
+  Future<bool> acceptTravelerInvite(String code, String userId);
+
+  Future<void> inviteCoordinator(PersonalInvite invite);
+
+  /// Invitations [userId] made for co-managers that nobody used yet
+  Stream<List<PersonalInvite>> watchCoordinatorInvites(
+      String groupId, String userId);
+  Future<void> cancelCoordinatorInvite(String code);
+  Future<bool> acceptCoordinatorInvite(
+    String code,
+    String userId, {
+    required String name,
+  });
+
+  /// Adds the caller to coordinated trips of the group where they are missing,
+  /// and finishes removing co-managers and emails if that was interrupted.
+  Future<void> syncCoordinators(String groupId, String userId);
+
+  /// Takes a co-manager out of the group and its coordinated trips and cancels
+  /// open invitations. By the group's owner, who passes [newGroupCode] so that
+  /// the old one stops working, or by the co-manager.
+  Future<void> removeCoordinator(
+    String groupId,
+    String userId, {
+    String? newGroupCode,
+  });
+
   // Peer Visible Queries (filters isVisibleToGroup == true for security rules)
+  /// False while the plans of a trip, or the shared ones of a group, may exist
+  /// without being on this device, as when it is opened offline.
+  Stream<bool> watchPlansLoaded(String id, {bool ofGroup = false});
+
   Stream<List<Activity>> watchPeerVisibleActivities(String tripId);
   Stream<List<Stay>> watchPeerVisibleStays(String tripId);
   Stream<List<Flight>> watchPeerVisibleFlights(String tripId);
@@ -181,18 +270,21 @@ abstract class TripRepository {
     required Activity activity,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   });
   Future<Stay> upgradeStayToGroup({
     required String groupId,
     required Stay stay,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   });
   Future<Flight> upgradeFlightToGroup({
     required String groupId,
     required Flight flight,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   });
 
   Future<void> updateGroupActivity(Activity activity);

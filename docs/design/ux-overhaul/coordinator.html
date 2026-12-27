@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Trippy Trip Coordinator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow-x:clip}
+.pg{background:var(--background);color:var(--ink);font:var(--body);font-size:16px}
+.pg>header{background:var(--header);color:var(--on-header);padding:clamp(28px,4vw,52px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1{font:var(--display);font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.pg>header p{max-width:66ch;margin:14px 0 0}
+.jump{display:flex;gap:8px;overflow-x:auto;background:var(--header);position:sticky;top:0;z-index:9;padding:8px max(16px,calc((100vw - 1240px)/2),4vw);scrollbar-width:none}
+.jump a,.jump button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-full);background:var(--header-well);color:var(--on-header);font:var(--body-strong);text-decoration:none;cursor:pointer}
+.jump button{background:var(--header-selected);color:var(--on-header-selected)}
+section{padding:clamp(28px,3.6vw,48px) max(16px,calc((100vw - 1240px)/2),4vw) 0}
+section:last-of-type{padding-bottom:56px}
+section>h2{font:var(--title);font-size:28px;margin:0}
+section>p{max-width:70ch;margin:6px 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:36px 28px;align-items:flex-start}
+figure{margin:0;width:min(100%,360px)}
+figcaption{font:var(--subhead);margin-bottom:10px}figcaption span{display:block;font:var(--label);font-weight:400;color:var(--ink-muted);min-height:36px}
+.urlbar{display:flex;gap:6px;align-items:center;background:var(--other);color:var(--on-other);font:var(--label);padding:8px 14px;white-space:nowrap;overflow:hidden}
+.urlbar span{overflow:hidden;text-overflow:ellipsis}
+.share-apps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;font:var(--label)}
+.share-apps i{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 6px;border-radius:var(--radius-full);background:var(--other);color:var(--on-other)}
+.lp{border:1px solid var(--line);border-radius:var(--radius-card);padding:10px 14px;margin-left:28px;display:grid}
+.lp small{color:var(--ink-muted)}
+figure.w{width:100%}
+.t .menu .prow{border-radius:0}.t .prow>.bdg{flex:none;width:auto}
+.cop{width:100%;border-collapse:collapse;table-layout:fixed}.cop th:first-child{width:36%;text-align:left}.cop thead th{padding:8px 0;font:var(--label);color:var(--ink-muted);text-align:center}.cop thead .who{margin:auto}.cop tbody tr{border-top:1px solid var(--line)}.cop tbody th{font:var(--body-strong);padding:8px 0 8px 6px}.cop small{display:block;font:var(--caption);font-weight:400;color:var(--ink-muted)}.cop td{text-align:center;padding:4px 1px}
+.ctc{width:100%;height:44px;border:0;border-radius:var(--radius-small);display:grid;place-items:center;font:var(--body-strong);cursor:pointer;background:none;color:var(--ink-muted)}.ctc.ok{background:var(--success-tint);color:var(--on-success-tint)}.ctc.warn{background:var(--warning-tint);color:var(--on-warning-tint)}
+.ctw th,.ctw td{padding:12px}.dcell{border:0;background:none;padding:0;text-align:left;display:grid;gap:6px;cursor:pointer;color:inherit}.dl{display:flex;gap:6px;align-items:flex-start;font:var(--label)}.dl i{width:18px;text-align:center;font-style:normal;flex:none}.dl svg{flex:none}.dl.ok{color:var(--on-success-tint)}.dl.no{color:var(--ink-muted);font-weight:400}.dl.warn,.dl.bad{background:var(--warning-tint);color:var(--on-warning-tint);border-radius:var(--radius-small);padding:3px 6px;margin:-3px -6px}
+.cotab{width:100%;border-collapse:collapse;font:var(--body)}.cotab th,.cotab td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}.cotab thead th{font:var(--label);color:var(--ink-muted)}.cotab tbody th{font:var(--subhead)}.cotab small{display:block;font:var(--label);font-weight:400;color:var(--ink-muted);margin-top:4px}
+</style>
+</head>
+<body class="pg light">
+<header><h1>Trip Coordinator</h1><p>One person plans the trips of a whole group: names first, invitations whenever they are ready, and one place to see what is missing. Proposal for review, nothing here is final. All people, codes and addresses are invented.</p></header>
+<nav class="jump" aria-label="Sections"><button type="button" id="theme">Dark</button></nav>
+<main></main>
+<script src="parts.js"></script>
+<script src="screens.js"></script>
+<script src="screens-plans.js"></script>
+<script src="screens-trips.js"></script>
+<script src="screens-more.js"></script>
+<script src="screens-wide.js"></script>
+<script src="screens-coordinator.js"></script>
+<script>
+const AREAS={'Your passports':'New. A passport outlives a trip, so it is kept in your account, with your nationality.','Docs in a trip':'New. A fourth tab in Plans, called Docs. Passports come from your account, or are added only for this trip.','How travel is sorted':'New. What counts as Getting there, In between and Going home when people join and leave in different countries.','Countries':'Which countries the group visits, and whether everybody has the documents for them. Visa needs are now set per nationality.','Logistics':'All trips in one place, for the coordinator and co-managers. Documents now covers travel documents too.','Places of a day':'Every day gets one main country from a fixed list, so Countries can be worked out. Any other place is still free.','Picking a traveler':'Tapping an item asks whose trip to open, then goes to that item.','Creating the group':'The coordinator creates the group and names the travelers. Trippy makes a trip for each of them.','Coordinator home':'Where the coordinator adds travelers, sees who joined, and opens any trip to plan it.','Inviting and accepting':'Invitations are optional and can come at any time. Travelers become editors of the trip that was made for them. The coordinator stays its owner unless they hand it over.','Co-managers':'Colleagues who plan along.','Self-managed trips':'People who plan their own trip keep control, and can let the coordinator in.','Working on several trips':'Two shortcuts for the coordinator.','Costs, for later':'Set aside for a change of its own.'}
+;const main=document.querySelector('main'),nav=document.querySelector('.jump');
+for(const [a,p] of Object.entries(AREAS)){const list=Object.values(SCR).filter(s=>s.area===a);const id=a.toLowerCase().replace(/\W+/g,'-');
+nav.insertAdjacentHTML('beforeend',`<a href="#${id}">${a}</a>`);
+main.insertAdjacentHTML('beforeend',`<section id="${id}"><h2>${a}</h2><p>${p}</p><div class="row">${list.map(s=>`<figure id="s-${s.id}" class="${s.wide?'w':''}"><figcaption>${s.t}<span>${s.s}</span></figcaption>${s.html}</figure>`).join('')}</div></section>`)}
+const setTheme=d=>{[document.body,...document.querySelectorAll('.ph,.desk')].forEach(p=>{p.classList.toggle('dark',d);p.classList.toggle('light',!d)});document.getElementById('theme').textContent=d?'Light':'Dark'};
+document.getElementById('theme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
+setTheme(false);
+const settle=()=>typeof settleScreens==='function'&&settleScreens(document);
+const views=()=>document.querySelectorAll('[data-views]').forEach(v=>{const c=v.querySelector('.on');v.scrollLeft=c.offsetLeft-v.offsetLeft-90});
+settle();views();document.fonts.ready.then(views);document.fonts.ready.then(settle);
+</script>
+</body>
+</html>

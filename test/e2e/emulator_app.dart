@@ -6,6 +6,10 @@
 //
 //   http://localhost:5055/?user=alex   the app, signed in as a test user
 //   http://localhost:5055/?user=kim&seed=wallet   with a trip in progress
+//   http://localhost:5055/?run=coordination   runs the flows of Trip Coordinators
+//   http://localhost:5055/?user=sam&seed=coordinated   plans trips for others
+//   http://localhost:5055/?user=sam&seed=coordinated&confirm=delete_trip   confirms
+//     what an assistant prepared
 //   http://localhost:5055/?user=lee&seed=group   in a group of somebody else
 //   http://localhost:5055/join/DEMO-TRIP?user=none&seed=invite   a new invitee
 //   http://localhost:5055/?run=uploads   who may add and open attachments
@@ -18,11 +22,14 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:trippy/core/logistics/group_logistics.dart' show copyFor;
 import 'package:trippy/core/utils/attachment_upload_helper.dart';
 import 'package:trippy/data/repositories/firestore_trip_repository.dart';
 import 'package:trippy/main.dart' show TrippyApp;
+import 'package:trippy/models/access_request.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/services/export_import/trip_export_service.dart';
+import 'package:trippy/state/confirm_providers.dart';
 
 const _options = FirebaseOptions(
   apiKey: 'demo',
@@ -81,6 +88,10 @@ Future<void> main() async {
     runApp(_FlowReport(_flows));
     return;
   }
+  if (query['run'] == 'coordination') {
+    runApp(_FlowReport(_coordination));
+    return;
+  }
   if (query['run'] == 'uploads') {
     runApp(_FlowReport({'who may add and open attachments': _uploads}));
     return;
@@ -93,8 +104,40 @@ Future<void> main() async {
     final session = await signIn(query['user'] ?? 'alex', app: app);
     if (query['seed'] == 'wallet') await _seedWallet(session);
     if (query['seed'] == 'group') await _seedGroup(session);
+    if (query['seed'] == 'coordinated') await _seedCoordinated(session);
   }
-  runApp(const ProviderScope(child: TrippyApp()));
+  final confirms = query['confirm'];
+  runApp(ProviderScope(overrides: [
+    if (confirms != null) ...[
+      pendingConfirmProvider.overrideWith(_AskedToConfirm.new),
+      accessRequestServiceProvider.overrideWithValue(_Prepared(confirms)),
+    ],
+  ], child: const TrippyApp()));
+}
+
+class _AskedToConfirm extends PendingConfirmNotifier {
+  @override
+  String? build() => 'a-token-that-is-not-real';
+}
+
+/// Answers like the server, about the first group that the user coordinates
+class _Prepared extends AccessRequestService {
+  final String action;
+  _Prepared(this.action);
+
+  @override
+  Future<AccessRequest?> open(String token,
+      {required String idToken, bool use = false}) async {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final repo = FirestoreTripRepository();
+    final group = (await repo.watchGroupsForUser(uid).first).first;
+    final trip = (await repo.getTripsForUser(uid))
+        .firstWhere((t) => t.isCoordinatedBy(uid));
+    return AccessRequest(AccessAction.of(action)!,
+        groupId: group.id,
+        tripId: trip.id,
+        userId: trip.travelerUserIds.keys.firstOrNull);
+  }
 }
 
 /// A group by somebody else that the code DEMO-TRIP leads to.
@@ -424,6 +467,445 @@ Future<void> _uploads() async {
     _check(e.message.contains('not allowed'), 'a clear message, not: $e');
   }
 }
+
+typedef Coordinated = ({
+  Session alex,
+  Session bea,
+  Session leo,
+  TripGroup group,
+  Trip leoTrip,
+  Trip kimTrip,
+});
+
+PersonalInvite _inviteTo(Trip trip, Session by, {String? code}) =>
+    PersonalInvite(
+      code: code ?? _code('T-CODE'),
+      tripId: trip.id,
+      travelerId: trip.travelers.first.id,
+      travelerName: trip.travelers.first.name,
+      title: trip.title,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      groupId: trip.groupId,
+      createdBy: by.uid,
+      coordinatorNames: const ['Alex'],
+      createdAt: DateTime.now(),
+    );
+
+Future<Trip> _addTraveler(Session by, TripGroup group, String name,
+    {String? id}) {
+  final now = DateTime.now();
+  return by.repo.addCoordinatedTrip(
+    groupId: group.id,
+    trip: Trip(
+      id: id ?? _id('trip'),
+      title: group.title,
+      destination: group.destination,
+      startDate: group.startDate,
+      endDate: group.endDate,
+      ownerId: by.uid,
+      inviteCode: _code('T'),
+      members: {by.uid: MemberRole.owner},
+      travelers: [Traveler(id: 'p_$name', name: name)],
+      createdAt: now,
+      updatedAt: now,
+    ),
+    partyName: name,
+    partyColorHex: '#2563EB',
+    emails: {'p_$name': '$name@example.test'},
+  );
+}
+
+/// Alex coordinates a group with trips for Leo and Kim, Bea is co-manager and
+/// Leo has joined.
+Future<Coordinated> _coordinate({bool withBea = true}) async {
+  final alex = await _as('alex');
+  final bea = await _as('bea');
+  final leo = await _as('leo');
+  final now = DateTime.now();
+  var group = await alex.repo.createTripGroup(
+    group: TripGroup(
+      id: _id('group'),
+      title: 'Lisbon 2027',
+      destination: 'Lisbon',
+      startDate: DateTime(2027, 5, 1),
+      endDate: DateTime(2027, 5, 10),
+      inviteCode: _code('G'),
+      createdByUserId: alex.uid,
+      memberUserIds: [alex.uid],
+      partyTrips: const {},
+      mode: GroupMode.coordinated,
+      coordinators: {alex.uid: GroupCoordinator(name: 'Alex', joinedAt: now)},
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+  final leoTrip = await _addTraveler(alex, group, 'Leo');
+  if (withBea) await _appoint(alex, bea, group);
+  final kimTrip = await _addTraveler(withBea ? bea : alex, group, 'Kim');
+  final invite = _inviteTo(leoTrip, alex);
+  await alex.repo.inviteTraveler(invite);
+  _check(await leo.repo.acceptTravelerInvite(invite.code, leo.uid), 'Leo joins');
+  group = (await alex.repo.getTripGroup(group.id))!;
+  return (
+    alex: alex,
+    bea: bea,
+    leo: leo,
+    group: group,
+    leoTrip: (await alex.repo.getTripById(leoTrip.id))!,
+    kimTrip: (await alex.repo.getTripById(kimTrip.id))!,
+  );
+}
+
+Future<void> _appoint(Session owner, Session who, TripGroup group) async {
+  final code = _code('C-CODE');
+  await owner.repo.inviteCoordinator(PersonalInvite(
+    code: code,
+    groupId: group.id,
+    title: group.title,
+    createdBy: owner.uid,
+    coordinatorNames: const ['Alex'],
+    createdAt: DateTime.now(),
+  ));
+  _check(await who.repo.acceptCoordinatorInvite(code, who.uid, name: 'Bea'),
+      'the co-manager accepts');
+}
+
+Activity _dinner(String groupId) => Activity(
+      id: _id('dinner'),
+      tripId: groupId,
+      groupId: groupId,
+      ownedByCoordinators: true,
+      ownerPartyName: 'Trip Coordinator',
+      date: DateTime(2027, 5, 3),
+      startTime: '19:00',
+      title: 'Welcome dinner',
+      category: ActivityCategory.dining,
+    );
+
+Flight _flight(String tripId, String number, DateTime departs, DateTime arrives,
+        {String from = 'FRA', String to = 'LIS', String? code = 'QX4T7P'}) =>
+    Flight(
+      id: _id('flight'),
+      tripId: tripId,
+      airline: number.split(' ').first,
+      flightNumber: number.split(' ').last,
+      departureAirport: from,
+      arrivalAirport: to,
+      departureTime: departs,
+      arrivalTime: arrives,
+      bookingRef: code,
+    );
+
+/// The group of the mockups: Kim & Jo, Maya, Leo and Priya in Lisbon
+Future<void> _seedCoordinated(Session user) async {
+  if ((await user.repo.watchGroupsForUser(user.uid).first).isNotEmpty) return;
+  DateTime on(int day, [int hour = 0, int minute = 0]) =>
+      DateTime(2027, 5, day, hour, minute);
+  final now = DateTime.now();
+  final group = await user.repo.createTripGroup(
+    group: TripGroup(
+      id: _id('group'),
+      title: 'Lisbon in May',
+      destination: 'Lisbon',
+      startDate: on(8),
+      endDate: on(15),
+      inviteCode: _code('G'),
+      createdByUserId: user.uid,
+      memberUserIds: [user.uid],
+      partyTrips: const {},
+      mode: GroupMode.coordinated,
+      coordinators: {user.uid: GroupCoordinator(name: 'Sam', joinedAt: now)},
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+  final repo = user.repo;
+  final trips = <String, String>{};
+  for (final (i, names) in const [
+    ['Kim', 'Jo'],
+    ['Maya'],
+    ['Leo'],
+    ['Priya'],
+  ].indexed) {
+    final trip = await repo.addCoordinatedTrip(
+      groupId: group.id,
+      trip: Trip(
+        id: _id('trip'),
+        title: group.title,
+        destination: 'Lisbon',
+        startDate: names.first == 'Leo' ? on(9) : on(8),
+        endDate: on(15),
+        ownerId: user.uid,
+        inviteCode: _code('T'),
+        members: {user.uid: MemberRole.owner},
+        travelers: [for (final n in names) Traveler(id: 'p_$n', name: n)],
+        createdAt: now,
+        updatedAt: now,
+      ),
+      partyName: names.join(' & '),
+      partyColorHex: kGroupPartyColorPalette[i],
+      emails: {'p_${names.first}': '${names.first.toLowerCase()}@example.test'},
+    );
+    trips[names.first] = trip.id;
+  }
+  Future<void> flights(List<String> who, Flight Function(String trip) f) async {
+    for (final w in who) {
+      await repo.addFlight(f(trips[w]!));
+    }
+  }
+
+  Future<void> stay(List<String> who, String name, String address, int from,
+      int until) async {
+    for (final w in who) {
+      await repo.addStay(Stay(
+        id: _id('stay'),
+        tripId: trips[w]!,
+        type: StayType.hotel,
+        name: name,
+        address: address,
+        checkInDate: w == 'Leo' && from == 8 ? on(9) : on(from),
+        checkOutDate: on(until),
+        confirmationCode: w == 'Maya' ? null : 'BX-20$from',
+      ));
+    }
+  }
+
+  Future<void> plan(List<String> who, String title, int day, String start,
+      String? end, ActivityCategory category,
+      {BookingStatus status = BookingStatus.booked,
+      String? from,
+      String? to}) async {
+    for (final w in who) {
+      await repo.addActivity(Activity(
+        id: _id('act'),
+        tripId: trips[w]!,
+        date: on(day),
+        startTime: start,
+        endTime: end,
+        title: title,
+        category: category,
+        bookingStatus: status,
+        fromLocation: from,
+        toLocation: to,
+      ));
+    }
+  }
+
+  const all = ['Kim', 'Maya', 'Leo', 'Priya'];
+  await flights(['Kim', 'Maya'], (t) => _flight(t, 'TAP 202', on(7, 19, 50),
+      on(8, 7, 35), from: 'JFK', code: t == trips['Kim'] ? null : 'M4Y4'));
+  await flights(['Priya'], (t) => _flight(t, 'BA 500', on(8, 8, 35),
+      on(8, 11, 20), from: 'LHR'));
+  await flights(['Leo'], (t) => _flight(t, 'LH 1172', on(9, 11, 55),
+      on(9, 14, 5)));
+  await flights(['Kim'], (t) => _flight(t, 'TAP 201', on(15, 10, 15),
+      on(15, 13), from: 'OPO', to: 'JFK'));
+  await flights(['Priya'], (t) => _flight(t, 'BA 543', on(15, 13, 40),
+      on(15, 16), from: 'OPO', to: 'LHR'));
+  await flights(['Leo'], (t) => _flight(t, 'LH 1177', on(15, 13, 40),
+      on(15, 17), from: 'OPO', to: 'FRA'));
+  await stay(['Kim', 'Maya', 'Leo'], 'Baixa Hotel', 'Rua Augusta 12', 8, 13);
+  await stay(['Priya'], 'Alfama House', 'Beco do Carneiro 3', 8, 13);
+  await stay(['Kim', 'Priya'], 'Ribeira Rooms', 'Porto', 13, 15);
+  await stay(['Leo'], 'Ribeira Rooms', 'Porto', 13, 14);
+  await plan(all, 'Train to Porto', 13, '09:39', '12:58',
+      ActivityCategory.transport, from: 'Lisbon', to: 'Porto');
+  await plan(['Kim', 'Maya', 'Priya'], 'São Jorge Castle', 9, '10:30', '12:30',
+      ActivityCategory.attraction);
+  await plan(['Leo'], 'Tile Museum', 10, '11:00', '13:00',
+      ActivityCategory.attraction, status: BookingStatus.planned);
+  await plan(['Maya', 'Leo'], 'Fado night', 10, '20:30', null,
+      ActivityCategory.entertainment, status: BookingStatus.planned);
+  await repo.updateGroupActivity(_dinner(group.id).copyWith(
+      date: on(9), startTime: '19:30', endTime: '21:30',
+      bookingStatus: BookingStatus.booked));
+}
+
+final _coordination = <String, Future<void> Function()>{
+  'travelers: prepared by coordinators, joined by invitation': () async {
+    final c = await _coordinate();
+    _check(c.kimTrip.ownerId == c.alex.uid, 'the owner owns a co-manager\'s trip');
+    _check(c.leoTrip.hasJoined('p_Leo'), 'Leo joined');
+    _check(c.leoTrip.coordinatorIds.length == 2, 'two coordinators');
+    _check(c.group.hasMember(c.leo.uid), 'Leo is in the group');
+    _check(c.group.partyTrips[c.kimTrip.id]!.isCoordinated, 'the group knows');
+    await _throws(c.leo.repo.getTripById(c.kimTrip.id), 'Leo reading Kim\'s trip');
+    await _throws(c.leo.repo.watchTravelerEmails(c.group.id).first,
+        'Leo reading emails');
+    final emails = await c.bea.repo.watchTravelerEmails(c.group.id).first;
+    _check(emails[c.leoTrip.id]!['p_Leo'] == 'Leo@example.test', 'Bea sees emails');
+    // It may show the cached copy first.
+    await c.alex.repo.watchOpenInvites(c.leoTrip.id).firstWhere((i) => i.isEmpty);
+    // Asking again after a lost answer
+    await _addTraveler(c.bea, c.group, 'Kim', id: c.kimTrip.id);
+    _check((await c.alex.repo.getTripGroup(c.group.id))!.partyTrips.length == 2,
+        'still two trips');
+    final old = c.leoTrip;
+    await c.leo.repo.updateTrip(old.copyWith(title: 'By Leo'));
+    await c.bea.repo.updateTrip(old.copyWith(title: 'By Bea'));
+    _check((await c.leo.repo.getTripById(old.id))!.title == 'By Bea', 'both edit');
+  },
+  'invitation: once, replaced, canceled, and no general code': () async {
+    final c = await _coordinate();
+    final zoe = await _as('zoe');
+    final first = _inviteTo(c.kimTrip, c.bea);
+    await c.bea.repo.inviteTraveler(first);
+    final second = _inviteTo(c.kimTrip, c.alex);
+    await c.alex.repo.inviteTraveler(second);
+    _check(!await zoe.repo.acceptTravelerInvite(first.code, zoe.uid), 'replaced');
+    final preview = await zoe.repo.getPersonalInvite(second.code);
+    _check(preview!.travelerName == 'Kim' && preview.isUsable(DateTime.now()),
+        'the preview');
+    await c.alex.repo.cancelTravelerInvite(c.kimTrip.id, 'p_Kim');
+    _check(!await zoe.repo.acceptTravelerInvite(second.code, zoe.uid), 'canceled');
+    await c.alex.repo.publishTripInvite(c.kimTrip);
+    _check(!await zoe.repo.joinTripWithCode(c.kimTrip.inviteCode, zoe.uid),
+        'the general code');
+    final third = _inviteTo(c.kimTrip, c.alex);
+    await c.alex.repo.inviteTraveler(third);
+    final max = await _as('max');
+    final both = await Future.wait([
+      zoe.repo.acceptTravelerInvite(third.code, zoe.uid),
+      max.repo.acceptTravelerInvite(third.code, max.uid),
+    ]);
+    _check(both.where((ok) => ok).length == 1, 'only one of two gets in');
+  },
+  'the wrong person is removed, and a traveler leaves': () async {
+    final c = await _coordinate();
+    await c.bea.repo.removeFromTrip(c.leoTrip.id, c.leo.uid);
+    await _throws(c.leo.repo.getTripById(c.leoTrip.id), 'Leo reading it');
+    _check(!(await c.alex.repo.getTripGroup(c.group.id))!.hasMember(c.leo.uid),
+        'not in the group');
+    final again = _inviteTo(c.leoTrip, c.bea);
+    await c.bea.repo.inviteTraveler(again);
+    _check(await c.leo.repo.acceptTravelerInvite(again.code, c.leo.uid), 'back');
+    await c.leo.repo.leaveTrip(c.leoTrip.id, c.leo.uid);
+    final trip = (await c.alex.repo.getTripById(c.leoTrip.id))!;
+    _check(!trip.hasJoined('p_Leo') && trip.travelers.length == 1, 'not joined');
+  },
+  'co-manager: joins later, reaches trips that opt in, and is removed': () async {
+    final c = await _coordinate(withBea: false);
+    final maya = await _as('maya');
+    final own = await _newTrip(maya);
+    await _join(maya, c.group, own);
+    await _appoint(c.alex, c.bea, c.group);
+    _check((await c.bea.repo.getTripById(c.leoTrip.id))!.isCoordinatedBy(c.bea.uid),
+        'an earlier trip');
+    await _throws(c.bea.repo.getTripById(own.id), 'a trip that did not opt in');
+    await maya.repo.allowCoordination(own.id);
+    _check((await c.bea.repo.getTripById(own.id))!.coordinatorIds.length == 2,
+        'one that did');
+    final invite = _inviteTo(c.kimTrip, c.bea);
+    await c.bea.repo.inviteTraveler(invite);
+    final oldCode = c.group.inviteCode;
+    await c.alex.repo
+        .removeCoordinator(c.group.id, c.bea.uid, newGroupCode: _code('G'));
+    for (final id in [c.leoTrip.id, c.kimTrip.id, own.id]) {
+      await _throws(c.bea.repo.getTripById(id), 'the removed co-manager reads');
+    }
+    _check(await c.bea.repo.getTripGroup(c.group.id) == null, 'nor the group');
+    _check(!await c.bea.repo.acceptTravelerInvite(invite.code, c.bea.uid),
+        'their own invitation');
+    _check(await c.bea.repo.getGroupInviteByCode(oldCode) == null, 'old code');
+    await maya.repo.endCoordination(own.id);
+    await _throws(c.alex.repo.getTripById(own.id), 'after it ended');
+    _check((await maya.repo.getTripById(own.id))!.members.length == 1, 'only Maya');
+  },
+  'handing over a trip, then the group': () async {
+    final c = await _coordinate();
+    await c.alex.repo.makeTravelerOwner(c.leoTrip.id, c.leo.uid);
+    await _throws(c.alex.repo.deleteTrip(c.leoTrip.id), 'deleting Leo\'s trip');
+    await _throws(c.alex.repo.transferGroupOwnership(c.group.id, c.leo.uid),
+        'handing it to a traveler');
+    await c.alex.repo.transferGroupOwnership(c.group.id, c.bea.uid,
+        staysCoordinator: false);
+    final kim = (await c.bea.repo.getTripById(c.kimTrip.id))!;
+    _check(kim.ownerId == c.bea.uid && kim.members.length == 1, 'Bea owns it');
+    final group = (await c.bea.repo.getTripGroup(c.group.id))!;
+    _check(group.isOwnedBy(c.bea.uid) && !group.hasMember(c.alex.uid), 'and the group');
+    await _throws(c.alex.repo.getTripById(c.leoTrip.id), 'the former owner');
+    final leo = (await c.leo.repo.getTripById(c.leoTrip.id))!;
+    _check(leo.ownerId == c.leo.uid && leo.isCoordinatedBy(c.bea.uid), 'Leo\'s');
+  },
+  'a co-manager steps down': () async {
+    final c = await _coordinate();
+    await c.bea.repo.removeCoordinator(c.group.id, c.bea.uid);
+    _check(await c.bea.repo.getTripGroup(c.group.id) == null, 'out of the group');
+    await _throws(c.bea.repo.getTripById(c.kimTrip.id), 'and the trips');
+  },
+  'one plan for several trips, and correcting the sorting': () async {
+    final c = await _coordinate();
+    _check(
+        await c.bea.repo
+                .watchPlansLoaded(c.kimTrip.id)
+                .firstWhere((loaded) => loaded) &&
+            await c.bea.repo
+                .watchPlansLoaded(c.group.id, ofGroup: true)
+                .firstWhere((loaded) => loaded),
+        'empty trips are loaded too');
+    // Never saved in the trip it is entered with
+    final plan = _dinner(c.group.id).copyWith(
+        tripId: c.kimTrip.id, clearGroupItemFields: true);
+    final shared = await c.bea.repo.upgradeActivityToGroup(
+        groupId: c.group.id,
+        activity: plan,
+        ownerPartyName: 'Trip Coordinator',
+        participantTripIds: [c.leoTrip.id],
+        ownedByCoordinators: true);
+    await c.alex.repo.updateGroupActivity(shared.copyWith(startTime: '21:00'));
+    _check((await c.leo.repo.getGroupActivities(c.group.id)).single.startTime ==
+        '21:00', 'Leo sees it');
+    await _throws(
+        c.leo.repo.upgradeActivityToGroup(
+            groupId: c.group.id,
+            activity: _dinner(c.group.id).copyWith(
+                tripId: c.leoTrip.id, clearGroupItemFields: true),
+            ownerPartyName: 'Trip Coordinator',
+            ownedByCoordinators: true),
+        'a traveler making one for the coordinators');
+    final flight = _flight(c.leoTrip.id, 'LH 1172', DateTime(2027, 5, 9, 11),
+        DateTime(2027, 5, 9, 14));
+    for (final trip in [c.leoTrip, c.kimTrip]) {
+      await c.bea.repo.addFlight(copyFor(flight, trip.id, _id('flight')));
+    }
+    final leos = (await c.leo.repo.getFlights(c.leoTrip.id)).single;
+    await c.bea.repo.updateFlight(leos.copyWith(journeyPart: 'between'));
+    await c.bea.repo.setJourneyNotNeeded(c.leoTrip.id, ['back']);
+    final trip = (await c.leo.repo.getTripById(c.leoTrip.id))!;
+    _check(trip.journeyNotNeeded.single == 'back', 'not needed');
+    _check((await c.leo.repo.getFlights(trip.id)).single.journeyPart ==
+        'between', 'moved');
+  },
+  'shared plans of the coordinators, and deleting the group': () async {
+    final c = await _coordinate();
+    await c.alex.repo.makeTravelerOwner(c.leoTrip.id, c.leo.uid);
+    final dinner = _dinner(c.group.id);
+    await c.bea.repo.updateGroupActivity(dinner);
+    await _throws(c.leo.repo.updateGroupActivity(dinner.copyWith(title: 'Mine')),
+        'a traveler changing it');
+    await c.leo.repo.saveGroupPartyDetails(GroupPartyDetails(
+      partyTripId: c.leoTrip.id,
+      partyDisplayName: 'Leo',
+      groupId: c.group.id,
+      itemType: GroupItemType.activity,
+      itemId: dinner.id,
+      seat: '4',
+      updatedAt: DateTime.now(),
+    ));
+    await c.alex.repo.updateGroupActivity(dinner.copyWith(startTime: '20:00'));
+    await c.alex.repo.deleteOrDissolveTripGroup(c.group.id);
+    for (final (who, trip) in [(c.leo, c.leoTrip), (c.alex, c.kimTrip)]) {
+      final plans = await who.repo.getActivities(trip.id);
+      _check(plans.single.startTime == '20:00' && !plans.single.isGroupItem,
+          'a copy in ${trip.id}');
+      final t = (await who.repo.getTripById(trip.id))!;
+      _check(!t.isInGroup && !t.isCoordinated && t.members.length == 1, 'free');
+    }
+    await _throws(c.alex.repo.getTripById(c.leoTrip.id), 'Leo\'s trip');
+    _check(await c.alex.repo.getTripGroup(c.group.id) == null, 'no group left');
+  },
+};
 
 final _flows = <String, Future<void> Function()>{
   'standalone group: create, list live, link a trip, delete': () async {

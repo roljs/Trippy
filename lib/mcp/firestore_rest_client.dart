@@ -15,6 +15,72 @@ class FirestoreTime {
   const FirestoreTime(this.time);
 }
 
+/// One of several changes that are saved together, or none of them
+class StoreWrite {
+  final String path;
+  final Map<String, Object?>? _data;
+  final bool _onlyFields;
+
+  /// The version it must still have. Without one, it must exist for
+  /// [StoreWrite.update] and must not for [StoreWrite.create].
+  final String? version;
+  final bool? _exists;
+
+  const StoreWrite.create(this.path, Map<String, Object?> this._data)
+      : _onlyFields = false,
+        version = null,
+        _exists = false;
+
+  /// Replaces the document, or makes a new one
+  const StoreWrite.set(this.path, Map<String, Object?> this._data)
+      : _onlyFields = false,
+        version = null,
+        _exists = null;
+
+  /// Changes only the fields in the data. A field that is null is removed.
+  const StoreWrite.update(this.path, Map<String, Object?> this._data,
+      {this.version})
+      : _onlyFields = true,
+        _exists = version == null ? true : null;
+
+  const StoreWrite.delete(this.path, {this.version})
+      : _data = null,
+        _onlyFields = false,
+        _exists = null;
+
+  Map<String, Object?> _toMap(String Function(String path) nameOf) => {
+        if (_data == null)
+          'delete': nameOf(path)
+        else
+          'update': {
+            'name': nameOf(path),
+            'fields': FirestoreRestClient.encodeFields(withoutNulls(_data)),
+          },
+        if (_onlyFields) 'updateMask': {'fieldPaths': _data!.keys.toList()},
+        if (version != null)
+          'currentDocument': {'updateTime': version}
+        else if (_exists != null)
+          'currentDocument': {'exists': _exists},
+      };
+
+  /// What the document holds afterwards, for tests without a database
+  Map<String, Object?>? appliedTo(Map<String, Object?>? before) =>
+      _data == null
+          ? null
+          : withoutNulls({if (_onlyFields) ...?before, ..._data});
+
+  bool fits(String? currentVersion) => version != null
+      ? version == currentVersion
+      : _exists == null || _exists == (currentVersion != null);
+
+  /// The app stores no nulls either
+  static Map<String, Object?> withoutNulls(Map<String, Object?> map) => {
+        for (final MapEntry(:key, :value) in map.entries)
+          if (value != null)
+            key: value is Map<String, Object?> ? withoutNulls(value) : value,
+      };
+}
+
 /// Lightweight Firestore REST API client for Cloud Run & MCP server.
 /// Uses dart:io HttpClient (no heavy SDK dependencies).
 class FirestoreRestClient {
@@ -277,6 +343,41 @@ class FirestoreRestClient {
         'updateTime': ifUnchangedSince,
     },
   );
+
+  /// Saves all [writes] or none. False if one of the documents is not as its
+  /// write expects, so that the caller can read them again.
+  Future<bool> commitAll(List<StoreWrite> writes) async {
+    final done = await _ask('POST', '$_baseUrl:commit', {
+      'writes': [for (final w in writes) w._toMap(_name)],
+    });
+    return done.status == HttpStatus.ok;
+  }
+
+  /// All documents directly in [collection], such as `trips/t1/flights`
+  Future<List<({String path, Map<String, dynamic> data, String version})>>
+      listDocuments(String collection) async {
+    final found = <({String path, Map<String, dynamic> data, String version})>[];
+    String? next;
+    do {
+      final page = await _ask(
+          'GET',
+          '${Uri.parse('$_baseUrl/$collection').replace(queryParameters: {
+                'pageSize': '300',
+                'pageToken': ?next,
+              })}');
+      if (page.status != HttpStatus.ok) throw StoreUnavailable();
+      for (final doc in page.body['documents'] as List<dynamic>? ?? const []) {
+        final name = (doc as Map<String, dynamic>)['name'] as String;
+        found.add((
+          path: name.substring(_name('').length),
+          data: decodeFields(doc['fields'] as Map<String, dynamic>?),
+          version: doc['updateTime'] as String,
+        ));
+      }
+      next = page.body['nextPageToken'] as String?;
+    } while (next != null && next.isNotEmpty);
+    return found;
+  }
 
   Future<void> deleteDocument(String path) async {
     if (!await _commit({'delete': _name(path)})) throw StoreUnavailable();
@@ -1107,6 +1208,11 @@ class FirestoreRestClient {
     'groupPartyColor',
     'groupDefaultVisibility',
     'groupMemberUserIds',
+    'isCoordinated',
+    'coordinatorIds',
+    'travelers',
+    'travelerUserIds',
+    'journeyNotNeeded',
     'createdAt',
   };
 
@@ -1250,6 +1356,39 @@ class FirestoreRestClient {
       );
     }
     return null;
+  }
+
+  /// The account of a user, or null if it could not be read. A guest has none
+  /// that they could sign in to again.
+  Future<({String? name, bool isGuest})?> accountOf(String userId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    try {
+      final req = await _client.postUrl(Uri.parse(
+        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
+      ));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.set('X-Goog-User-Project', projectId);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'localId': [userId],
+      }));
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != HttpStatus.ok) return null;
+      final users = (jsonDecode(body) as Map<String, dynamic>)['users'];
+      if (users is! List || users.isEmpty) return null;
+      final user = users.first as Map<String, dynamic>;
+      final name = '${user['displayName'] ?? ''}'.trim();
+      return (
+        name: name.isEmpty ? null : name,
+        isGuest: (user['providerUserInfo'] as List? ?? const []).isEmpty &&
+            user['email'] == null,
+      );
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: No account: ${e.runtimeType}');
+      return null;
+    }
   }
 
   /// Cryptographically verify a Firebase Auth ID Token using Google Identity Toolkit.

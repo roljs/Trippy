@@ -111,8 +111,14 @@ class Activity {
   final String? toStayId; // If to is a linked stay
   final bool isVisibleToGroup;
   final String? groupId;
+  /// Where the user put it in the journey: `there`, `between` or `back`.
+  /// Null to work it out from the trip.
+  final String? journeyPart;
   final String? ownerTripId;
   final String? ownerPartyName;
+
+  /// A plan of the group's coordinators, with no [ownerTripId]
+  final bool ownedByCoordinators;
   final List<String>? participantTripIds;
   final List<String> excludedTripIds;
   final DateTime? promotedAt;
@@ -148,8 +154,10 @@ class Activity {
     this.toStayId,
     this.isVisibleToGroup = true,
     this.groupId,
+    this.journeyPart,
     this.ownerTripId,
     this.ownerPartyName,
+    this.ownedByCoordinators = false,
     this.participantTripIds,
     this.excludedTripIds = const [],
     this.promotedAt,
@@ -265,8 +273,11 @@ class Activity {
     bool clearToStayId = false,
     bool? isVisibleToGroup,
     String? groupId,
+    String? journeyPart,
+    bool clearJourneyPart = false,
     String? ownerTripId,
     String? ownerPartyName,
+    bool? ownedByCoordinators,
     List<String>? participantTripIds,
     bool clearParticipantTripIds = false,
     List<String>? excludedTripIds,
@@ -310,9 +321,12 @@ class Activity {
       toStayId: clearToStayId ? null : (toStayId ?? this.toStayId),
       isVisibleToGroup: isVisibleToGroup ?? this.isVisibleToGroup,
       groupId: clearGroupItemFields ? null : (groupId ?? this.groupId),
+      journeyPart: clearJourneyPart ? null : (journeyPart ?? this.journeyPart),
       ownerTripId: clearGroupItemFields ? null : (ownerTripId ?? this.ownerTripId),
       ownerPartyName:
           clearGroupItemFields ? null : (ownerPartyName ?? this.ownerPartyName),
+      ownedByCoordinators: !clearGroupItemFields &&
+          (ownedByCoordinators ?? this.ownedByCoordinators),
       participantTripIds: (clearGroupItemFields || clearParticipantTripIds)
           ? null
           : (participantTripIds ?? this.participantTripIds),
@@ -356,8 +370,10 @@ class Activity {
       if (toStayId != null) 'toStayId': toStayId,
       'isVisibleToGroup': isVisibleToGroup,
       if (groupId != null) 'groupId': groupId,
+      if (journeyPart != null) 'journeyPart': journeyPart,
       if (ownerTripId != null) 'ownerTripId': ownerTripId,
       if (ownerPartyName != null) 'ownerPartyName': ownerPartyName,
+      if (ownedByCoordinators) 'ownedByCoordinators': true,
       if (participantTripIds != null) 'participantTripIds': participantTripIds,
       if (excludedTripIds.isNotEmpty) 'excludedTripIds': excludedTripIds,
       if (promotedAt != null) 'promotedAt': promotedAt!.toIso8601String(),
@@ -411,8 +427,10 @@ class Activity {
       toStayId: map['toStayId'] as String?,
       isVisibleToGroup: map['isVisibleToGroup'] as bool? ?? true,
       groupId: map['groupId'] as String?,
+      journeyPart: map['journeyPart'] as String?,
       ownerTripId: map['ownerTripId'] as String?,
       ownerPartyName: map['ownerPartyName'] as String?,
+      ownedByCoordinators: map['ownedByCoordinators'] == true,
       participantTripIds: (map['participantTripIds'] as List<dynamic>?)
           ?.map((e) => e.toString())
           .toList(),

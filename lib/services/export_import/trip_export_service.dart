@@ -152,14 +152,27 @@ class TripExportService {
           tripToSave = tripToSave.copyWith(
             id: newTripId,
             inviteCode: CodeGenerator.generateInviteCode(),
+            clearGroup: true,
           );
           await repo.createTrip(tripToSave);
         } else {
           // Preserve createdAt to avoid tripping Firestore createdAt immutability rule
           tripToSave = tripToSave.copyWith(createdAt: existingTrip!.createdAt);
+          if (existingTrip.isCoordinated) {
+            // A file says nothing about who coordinates it now
+            tripToSave = tripToSave.copyWith(
+              isCoordinated: true,
+              members: existingTrip.members,
+              coordinatorIds: existingTrip.coordinatorIds,
+              travelers: existingTrip.travelers,
+              travelerUserIds: existingTrip.travelerUserIds,
+            );
+          }
           await repo.updateTrip(tripToSave);
         }
       } else {
+        // Its group does not know it any more
+        tripToSave = tripToSave.copyWith(clearGroup: true);
         await repo.createTrip(tripToSave);
       }
 

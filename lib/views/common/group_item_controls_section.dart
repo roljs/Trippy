@@ -7,6 +7,7 @@ import '../../state/plan_actions.dart';
 import '../../state/trip_providers.dart';
 import '../plans/plan_parts.dart';
 import '../ui/ui.dart';
+import 'plan_editor.dart';
 
 /// How a flight, stay or activity is shared in a group trip, in its editor.
 /// Shows nothing for a trip without a group.
@@ -37,15 +38,19 @@ class GroupItemControlsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final trip = ref.watch(activeTripProvider);
     final group = ref.watch(activeGroupProvider).value;
-    if (trip == null || !trip.isInGroup || group == null) {
+    if (trip == null ||
+        !trip.isInGroup ||
+        group == null ||
+        PlanReceiver.of(context) != null) {
       return const SizedBox.shrink();
     }
     final canEdit = ref.watch(canEditActiveTripProvider);
     final owner = item == null ? null : ownerOf(item!);
     final Widget section;
     if (owner == null || !owner.isGroupItem) {
-      section = _personal(context, ref, canEdit);
-    } else if (owner.ownerTripId == trip.id) {
+      section = _personal(context, ref, trip, canEdit);
+    } else if (owner.isOf(trip.id,
+        coordinates: ref.watch(coordinatesActiveGroupProvider))) {
       section = _own(context, ref, trip, group, owner, canEdit);
     } else {
       section = _others(context, ref, trip, owner, canEdit);
@@ -64,35 +69,42 @@ class GroupItemControlsSection extends ConsumerWidget {
     }
   }
 
-  Widget _personal(BuildContext context, WidgetRef ref, bool canEdit) =>
-      RowBlock(children: [
-        SwitchEntry(
-          key: const ValueKey('item_group_visibility_toggle'),
-          title: 'Show it to the group',
-          subtitle: isVisibleToGroup
-              ? 'The others can see this $_kind'
-              : 'Only your party sees this $_kind',
-          value: isVisibleToGroup,
-          onChanged: canEdit ? onVisibilityChanged : null,
+  Widget _personal(
+      BuildContext context, WidgetRef ref, Trip trip, bool canEdit) {
+    final coordinates = trip.isCoordinatedBy(ref.watch(currentUserIdProvider));
+    return RowBlock(children: [
+      SwitchEntry(
+        key: const ValueKey('item_group_visibility_toggle'),
+        title: 'Show it to the group',
+        subtitle: isVisibleToGroup
+            ? 'The others can see this $_kind'
+            : 'Only ${trip.privateTo} can see this $_kind',
+        value: isVisibleToGroup,
+        onChanged: canEdit ? onVisibilityChanged : null,
+      ),
+      if (item != null && canEdit)
+        RowEntry(
+          key: const ValueKey('upgrade_to_group_button'),
+          icon: Icons.groups_outlined,
+          title: coordinates ? 'Add to other trips' : 'Share as a group $_kind',
+          subtitle: coordinates
+              ? 'Once for all of them, or as a copy for each'
+              : 'It joins the plans of every party',
+          onTap: () async {
+            final navigator = Navigator.of(context);
+            if (await sharePlan(context, ref, item!) && context.mounted) {
+              navigator.pop();
+            }
+          },
         ),
-        if (item != null && canEdit)
-          RowEntry(
-            key: const ValueKey('upgrade_to_group_button'),
-            icon: Icons.groups_outlined,
-            title: 'Share as a group $_kind',
-            subtitle: 'It joins the plans of every party',
-            onTap: () async {
-              final navigator = Navigator.of(context);
-              if (await sharePlan(context, ref, item!) && context.mounted) {
-                navigator.pop();
-              }
-            },
-          ),
-      ]);
+    ]);
+  }
 
   Widget _own(BuildContext context, WidgetRef ref, Trip trip, TripGroup group,
       PlanOwner owner, bool canEdit) {
     final repo = ref.read(tripRepositoryProvider);
+    final coordinates =
+        trip.isCoordinatedBy(ref.watch(currentUserIdProvider));
     final taking = [
       for (final p in group.sortedParties)
         if ((owner.participantTripIds?.contains(p.tripId) ?? true) &&
@@ -102,12 +114,12 @@ class GroupItemControlsSection extends ConsumerWidget {
     final others =
         group.sortedParties.where((p) => p.tripId != trip.id).toList();
     String name(GroupPartySummary p) =>
-        p.tripId == trip.id ? 'You' : p.displayName;
+        p.tripId == trip.id && !coordinates ? 'You' : p.displayName;
 
     return TintPanel(
       icon: Icons.groups_outlined,
       title: 'Group $_kind',
-      end: 'You own it',
+      end: owner.ownedByCoordinators ? 'You coordinate it' : 'You own it',
       children: [
         RowEntry(
           key: const ValueKey('group_item_participants_chip'),
@@ -121,7 +133,10 @@ class GroupItemControlsSection extends ConsumerWidget {
               ? null
               : () async {
                   final choice = await _chooseParticipants(
-                      context, group, trip.id, owner.participantTripIds);
+                      context,
+                      group,
+                      owner.ownedByCoordinators ? null : trip.id,
+                      owner.participantTripIds);
                   if (choice == null || !context.mounted) return;
                   await _change(
                     context,
@@ -133,7 +148,7 @@ class GroupItemControlsSection extends ConsumerWidget {
                   );
                 },
         ),
-        if (canEdit && others.isNotEmpty)
+        if (canEdit && !owner.ownedByCoordinators && others.isNotEmpty)
           RowEntry(
             key: const ValueKey('transfer_ownership_button'),
             icon: Icons.swap_horiz_rounded,
@@ -170,7 +185,7 @@ class GroupItemControlsSection extends ConsumerWidget {
               ],
             ),
           ),
-        if (canEdit)
+        if (canEdit && !owner.ownedByCoordinators)
           RowEntry(
             key: const ValueKey('downgrade_from_group_button'),
             icon: Icons.undo_rounded,
@@ -245,9 +260,9 @@ class GroupItemControlsSection extends ConsumerWidget {
 
   /// Null if the user does not change anything. Ids are null for everyone.
   Future<({List<String>? ids})?> _chooseParticipants(BuildContext context,
-      TripGroup group, String ownId, List<String>? current) {
+      TripGroup group, String? ownId, List<String>? current) {
     final parties = group.sortedParties;
-    final chosen = {...current ?? parties.map((p) => p.tripId), ownId};
+    final chosen = {...current ?? parties.map((p) => p.tripId), ?ownId};
     return showEditor<({List<String>? ids})>(
       context,
       (context) => StatefulBuilder(builder: (context, setState) {
@@ -256,8 +271,10 @@ class GroupItemControlsSection extends ConsumerWidget {
           title: 'Who takes part?',
           footer: FilledButton(
             key: const ValueKey('save_participants'),
-            onPressed: () => Navigator.pop(
-                context, (ids: everyone ? null : chosen.toList())),
+            onPressed: chosen.isEmpty
+                ? null
+                : () => Navigator.pop(
+                    context, (ids: everyone ? null : chosen.toList())),
             child: const Text('Done'),
           ),
           children: [
@@ -267,9 +284,8 @@ class GroupItemControlsSection extends ConsumerWidget {
                 subtitle: 'Also parties that join later',
                 value: everyone,
                 onChanged: (on) => setState(() {
-                  chosen
-                    ..clear()
-                    ..add(ownId);
+                  chosen.clear();
+                  if (ownId != null) chosen.add(ownId);
                   if (on) chosen.addAll(parties.map((p) => p.tripId));
                 }),
               ),

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'group_tool_definitions.dart';
+
 /// Added to the description of every `attachments` parameter.
 const attachmentObjectHint =
     'Also accepts {"label", "url", "category", "isPinned"} objects, where '
@@ -32,7 +34,7 @@ class McpTool {
           'title': title,
           'readOnlyHint': TrippyMcpToolDefinitions.onlyRead.contains(name),
           'destructiveHint':
-              RegExp('^trippy_(delete|update|set|apply)_').hasMatch(name),
+              RegExp('^trippy_(delete|update|set|apply|remove|manage)_').hasMatch(name),
           'idempotentHint':
               RegExp('^trippy_(delete|update|set)_').hasMatch(name),
           // Downloads files from addresses
@@ -128,9 +130,19 @@ class JsonRpcResponse {
 /// Definitions of all Trippy MCP tools.
 class TrippyMcpToolDefinitions {
   /// The tools that change nothing
-  static const onlyRead = {'trippy_list_trips', 'trippy_get_trip_details'};
+  static const onlyRead = {
+    'trippy_list_trips',
+    'trippy_get_trip_details',
+    'trippy_list_groups',
+    'trippy_get_group',
+    'trippy_get_logistics',
+  };
+
+  /// These check for themselves what the user may do.
+  static final forGroups = {for (final t in groupTools) t.name};
 
   static final List<McpTool> tools = [
+    ...groupTools,
     // 2. List Trips
     const McpTool(
       name: 'trippy_list_trips',

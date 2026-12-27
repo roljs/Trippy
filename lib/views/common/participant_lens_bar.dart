@@ -22,11 +22,20 @@ class ParticipantLensBar extends ConsumerWidget {
     final lens = ref.watch(participantLensProvider);
     final selected = ref.watch(effectiveLensTripIdsProvider);
     final notifier = ref.read(participantLensProvider.notifier);
+    final me = ref.watch(currentUserIdProvider);
+    final coordinates = trip.isCoordinatedBy(me);
+    // A coordinator sees all of these trips, not only what they share
+    final openable = {
+      if (group.isCoordinator(me))
+        for (final t in ref.watch(userTripsProvider).value ?? const <Trip>[])
+          if (t.groupId == group.id && t.getRole(me) != null) t.id,
+    };
     // The own party comes first
     final parties = List<GroupPartySummary>.from(group.sortedParties)
       ..sort((a, b) {
-        if (a.tripId == trip.id) return -1;
-        if (b.tripId == trip.id) return 1;
+        // Except while planning for others: then every trip keeps its place
+        if (!coordinates && a.tripId == trip.id) return -1;
+        if (!coordinates && b.tripId == trip.id) return 1;
         return a.joinedAt.compareTo(b.joinedAt);
       });
     final all = parties.map((p) => p.tripId).toList();
@@ -57,7 +66,9 @@ class ParticipantLensBar extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: TideChip(
-                      party.tripId == trip.id ? 'You' : party.displayName,
+                      party.tripId == trip.id && !coordinates
+                          ? 'You'
+                          : party.displayName,
                       key: ValueKey('lens_pill_${party.tripId}'),
                       outlined: true,
                       selected: selected.contains(party.tripId),
@@ -74,15 +85,19 @@ class ParticipantLensBar extends ConsumerWidget {
                           toggle(party);
                         } else if (party.tripId == trip.id) {
                           notifier.selectSolo();
+                        } else if (openable.contains(party.tripId)) {
+                          ref
+                              .read(activeTripIdProvider.notifier)
+                              .selectTrip(party.tripId);
                         } else {
                           notifier.peekParty(party.tripId,
                               ownTripId: trip.id);
                         }
                       },
-                      onLongPress: () => toggle(party),
+                      onLongPress: coordinates ? null : () => toggle(party),
                     ),
                   ),
-                if (parties.length > 1) ...[
+                if (parties.length > 1 && !coordinates) ...[
                   TideChip(
                     'Combine',
                     key: const ValueKey('lens_combine_toggle'),
@@ -121,7 +136,9 @@ class ParticipantLensBar extends ConsumerWidget {
                 action: TextButton(
                   key: const ValueKey('lens_back_to_mine_btn'),
                   onPressed: notifier.selectSolo,
-                  child: const Text('Back to mine'),
+                  child: Text(coordinates
+                      ? 'Back to ${trip.travelerNames}'
+                      : 'Back to mine'),
                 ),
               ),
             ),

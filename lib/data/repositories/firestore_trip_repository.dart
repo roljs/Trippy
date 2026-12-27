@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../../models/models.dart';
@@ -78,6 +79,11 @@ class FirestoreTripRepository implements TripRepository {
         map[key] = val.toDate().toIso8601String();
       }
     }
+  }
+
+  Map<String, dynamic> _withTimes(Map<String, dynamic> map, List<String> keys) {
+    _sanitizeTimestamps(map, keys);
+    return map;
   }
 
   TripGroup? _groupFromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -485,6 +491,11 @@ class FirestoreTripRepository implements TripRepository {
     'groupPartyColor',
     'groupDefaultVisibility',
     'groupMemberUserIds',
+    'isCoordinated',
+    'coordinatorIds',
+    'travelers',
+    'travelerUserIds',
+    'journeyNotNeeded',
   };
 
   /// Tells the group what it may know about the trip, as both are now.
@@ -512,6 +523,7 @@ class FirestoreTripRepository implements TripRepository {
     );
     if (sameMembers) after['memberIds'] = old.memberIds;
     if (sameMembers &&
+        old.isCoordinated == party.isCoordinated &&
         after.entries.every(
           (e) => e.key == 'memberIds' || before[e.key] == e.value,
         )) {
@@ -567,42 +579,75 @@ class FirestoreTripRepository implements TripRepository {
 
   @override
   Future<void> leaveTrip(String tripId, String userId) =>
+      _takeOutOfTrip(tripId, userId, isLeaving: true);
+
+  @override
+  Future<void> removeFromTrip(String tripId, String userId) =>
+      _takeOutOfTrip(tripId, userId, isLeaving: false);
+
+  Future<void> _takeOutOfTrip(
+    String tripId,
+    String userId, {
+    required bool isLeaving,
+  }) =>
       _firestore.runTransaction((tx) async {
-        final data = (await tx.get(_tripDoc(tripId))).data();
-        if (data == null) return;
-        final members =
-            Map<String, dynamic>.from(data['members'] as Map? ?? const {});
-        final isOwner = data['ownerId'] == userId;
-        if (members.remove(userId) == null && !isOwner) return;
-        final change = <String, Object?>{
-          'members': members,
-          'memberIds': [
-            for (final id in data['memberIds'] as List? ?? const [])
-              if (id != userId) id,
-          ],
-          'updatedAt': DateTime.now().toIso8601String(),
-        };
-        if (isOwner) {
-          final next = nextTripOwner(members);
-          if (next == null) throw StateError('Nobody to hand the trip to');
-          members[next] = MemberRole.owner.name;
-          change['ownerId'] = next;
-        }
-        // The group learns of it too, so that they are not in it any more
-        final groupId = data['groupId'] as String? ?? '';
-        final mayTellGroup = isOwner ||
-            MemberRole.fromString(data['members']?[userId] as String?).canEdit;
-        Map<Object, Object?>? groupChange;
-        if (groupId.isNotEmpty && mayTellGroup) {
-          final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
-          groupChange = _partyChange(
-            group,
-            Trip.fromMap({...data, ...change, 'id': tripId}),
-          );
-        }
-        tx.update(_tripDoc(tripId), change);
-        if (groupChange != null) tx.update(_groupDoc(groupId), groupChange);
+        final trip = _tripFromSnapshot(await tx.get(_tripDoc(tripId)));
+        final role = trip?.getRole(userId);
+        if (trip == null || role == null) return;
+        // The group learns of it too, so that they are not in it any more. A
+        // Viewer who leaves may not change the group.
+        final group = trip.isInGroup && (!isLeaving || role.canEdit)
+            ? _groupFromSnapshot(await tx.get(_groupDoc(trip.groupId!)))
+            : null;
+        final after = tripLeftBy(
+          trip,
+          userId,
+          groupOwnerId: group?.effectiveOwnerUserId,
+        );
+        _changeTrip(tx, trip, after, group: group);
       });
+
+  /// Writes only what differs, in the way security rules expect: people are
+  /// added and removed one by one, so that others who join or leave at the same
+  /// moment stay as they are. [group] is told if given.
+  void _changeTrip(Transaction tx, Trip before, Trip after, {TripGroup? group}) {
+    final old = _tripToFirestore(before);
+    final next = _tripToFirestore(after);
+    final change = <Object, Object?>{
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    for (final field in {...old.keys, ...next.keys}) {
+      if (field == 'updatedAt' || 
+          jsonEncode(old[field]) == jsonEncode(next[field])) {
+        continue;
+      }
+      if (field == 'memberIds' || field == 'coordinatorIds') {
+        final was = [...?(old[field] as List?)];
+        final will = [...?(next[field] as List?)];
+        final added = [...will.where((id) => !was.contains(id))];
+        final removed = [...was.where((id) => !will.contains(id))];
+        if (added.isEmpty && removed.isEmpty) continue;
+        change[field] = added.isNotEmpty && removed.isNotEmpty
+            ? will
+            : added.isNotEmpty
+                ? FieldValue.arrayUnion(added)
+                : FieldValue.arrayRemove(removed);
+      } else if (field == 'members' || field == 'travelerUserIds') {
+        final was = old[field] as Map? ?? const {};
+        final will = next[field] as Map? ?? const {};
+        for (final id in {...was.keys, ...will.keys}) {
+          if (was[id] == will[id]) continue;
+          change[FieldPath([field, '$id'])] = will[id] ?? FieldValue.delete();
+        }
+      } else {
+        change[field] = next[field] ?? FieldValue.delete();
+      }
+    }
+    if (change.length == 1) return;
+    tx.update(_tripDoc(before.id), change);
+    final groupChange = _partyChange(group, after);
+    if (groupChange != null) tx.update(_groupDoc(group!.id), groupChange);
+  }
 
   @override
   Stream<List<PhotoAlbum>> watchTripPhotoAlbums(String tripId) =>
@@ -701,8 +746,14 @@ class FirestoreTripRepository implements TripRepository {
       trip = await getTripById(tripId);
     }
 
+    await _joinGroupOf(trip, userId);
+    return true;
+  }
+
+  Future<void> _joinGroupOf(Trip? trip, String userId) async {
     // A group can only be read by its members, so null means not in it yet.
     final groupId = trip?.groupId ?? '';
+    final tripId = trip?.id ?? '';
     if (groupId.isNotEmpty && await getTripGroup(groupId) == null) {
       try {
         // Only the joining user is added: security rules let them change
@@ -718,7 +769,6 @@ class FirestoreTripRepository implements TripRepository {
         if (!_isRefused(e) && e.code != 'not-found') rethrow;
       }
     }
-    return true;
   }
 
   @override
@@ -1263,19 +1313,72 @@ class FirestoreTripRepository implements TripRepository {
   @override
   Future<void> transferGroupOwnership(
     String groupId,
-    String newOwnerUserId,
-  ) async {
+    String newOwnerUserId, {
+    bool staysCoordinator = true,
+  }) async {
+    final group = await getTripGroup(groupId);
+    ensureGroupIsActive(group);
+    ensureCanTransferGroup(group!, newOwnerUserId);
+    final old = group.effectiveOwnerUserId;
+    if (old == newOwnerUserId) return;
+
+    // The trips first: until the group itself is handed over, this can be
+    // repeated.
+    final trips = <String, Trip?>{};
+    for (final party in group.partyTrips.values.where((p) => p.isCoordinated)) {
+      if (!staysCoordinator) await _cancelInvites(party.tripId);
+      try {
+        trips[party.tripId] = await _firestore.runTransaction((tx) async {
+          final trip =
+              _tripFromSnapshot(await tx.get(_tripDoc(party.tripId)));
+          final after = trip == null
+              ? null
+              : transferredTrip(
+                  trip,
+                  old,
+                  newOwnerUserId,
+                  staysCoordinator: staysCoordinator,
+                );
+          if (after != null) _changeTrip(tx, trip!, after);
+          return after ?? trip;
+        });
+      } on FirebaseException catch (e) {
+        if (!_isRefused(e)) rethrow;
+        trips[party.tripId] = null;
+      }
+    }
+
     await _firestore.runTransaction((tx) async {
-      final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
-      ensureGroupIsActive(group);
-      ensureCanTransferGroup(group!, newOwnerUserId);
+      final latest = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
+      ensureGroupIsActive(latest);
+      final parties = {
+        for (final MapEntry(:key, :value) in latest!.partyTrips.entries)
+          key: !trips.containsKey(key)
+              ? value
+              : transferredParty(
+                  value,
+                  trips[key],
+                  old,
+                  newOwnerUserId,
+                  staysCoordinator: staysCoordinator,
+                ),
+      };
+      final after = transferredGroup(
+        latest.copyWith(partyTrips: parties),
+        newOwnerUserId,
+        staysCoordinator: staysCoordinator,
+        now: DateTime.now(),
+      );
       tx.update(_groupDoc(groupId), {
         'ownerUserId': newOwnerUserId,
-        'memberUserIds': TripGroup.computeMemberUserIds(
-          ownerUserId: newOwnerUserId,
-          parties: group.partyTrips.values,
-        ),
-        'updatedAt': DateTime.now().toIso8601String(),
+        'memberUserIds': after.memberUserIds,
+        for (final id in trips.keys)
+          if (parties[id] case final party?)
+            FieldPath(['partyTrips', id]): _cleanMap(party.toMap()),
+        if (!after.coordinators.containsKey(old) &&
+            latest.coordinators.containsKey(old))
+          FieldPath(['coordinators', old]): FieldValue.delete(),
+        'updatedAt': after.updatedAt.toIso8601String(),
       });
     });
   }
@@ -1302,7 +1405,9 @@ class FirestoreTripRepository implements TripRepository {
         });
         if (!group.isDissolved) _setInvitePreview(tx, updatedGroup);
       }
-      if (trip != null && trip.groupId == groupId) {
+      if (trip != null && trip.groupId == groupId && trip.isCoordinated) {
+        _changeTrip(tx, trip, trip.withoutGroup());
+      } else if (trip != null && trip.groupId == groupId) {
         tx.update(_tripDoc(tripId), {
           ..._clearedGroupFields,
           'updatedAt': now.toIso8601String(),
@@ -1361,14 +1466,26 @@ class FirestoreTripRepository implements TripRepository {
       }
       if (trip == null) {
         // That party deleted its trip, so nobody else can ever clean it up.
+        await _forgetEmails(groupId, tripId);
         await _unlinkParty(groupId, tripId);
       } else if (trip.getRole(ownerId)?.canEdit ?? false) {
         await cleanupDissolvedGroupForTrip(groupId: groupId, tripId: tripId);
       }
     }
 
-    // What is left belongs to parties whose trips were deleted.
+    // What is left belongs to parties whose trips were deleted, or to the
+    // coordinators.
     final albums = await _groupPhotoAlbums(groupId).get();
+    if ((await getTripGroup(groupId))?.partyTrips.isEmpty ?? false) {
+      for (final type in GroupItemType.values) {
+        final items = await _groupSubcollection(groupId, type)
+            .where('ownedByCoordinators', isEqualTo: true)
+            .get();
+        for (final item in items.docs) {
+          await item.reference.delete();
+        }
+      }
+    }
     await _firestore.runTransaction((tx) async {
       final latest = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
       if (latest != null && latest.partyTrips.isEmpty) {
@@ -1400,11 +1517,44 @@ class FirestoreTripRepository implements TripRepository {
     // a party that left can no longer read them.
     if (group != null && group.partyTrips.containsKey(tripId)) {
       await _restoreOwnedGroupItems(group, tripId);
+      await _copyCoordinatorPlans(group, tripId);
       await _takeBackPhotoAlbums(groupId, tripId);
       await _deleteOwnPartyDetails(groupId, tripId);
     }
+    await _endInvitations(groupId, tripId);
     await _unlinkParty(groupId, tripId);
     return true;
+  }
+
+  /// Every trip that takes part in a plan of the coordinators keeps a copy.
+  /// The copy has the ID of the plan, so a rerun makes no second one.
+  Future<void> _copyCoordinatorPlans(TripGroup group, String tripId) async {
+    Future<List<DocumentSnapshot<Map<String, dynamic>>>> plans(
+      GroupItemType type,
+    ) async =>
+        (await _groupSubcollection(group.id, type)
+                .where('ownedByCoordinators', isEqualTo: true)
+                .get())
+            .docs;
+
+    for (final doc in await plans(GroupItemType.activity)) {
+      final item = _activityFromSnapshot(doc);
+      if (item == null || !item.appliesToParty(tripId)) continue;
+      await _activityDoc(tripId, doc.id).set(_cleanMap(
+          item.copyWith(tripId: tripId, clearGroupItemFields: true).toMap()));
+    }
+    for (final doc in await plans(GroupItemType.stay)) {
+      final item = _stayFromSnapshot(doc);
+      if (item == null || !item.appliesToParty(tripId)) continue;
+      await _stayDoc(tripId, doc.id).set(_cleanMap(
+          item.copyWith(tripId: tripId, clearGroupItemFields: true).toMap()));
+    }
+    for (final doc in await plans(GroupItemType.flight)) {
+      final item = _flightFromSnapshot(doc);
+      if (item == null || !item.appliesToParty(tripId)) continue;
+      await _flightDoc(tripId, doc.id).set(_cleanMap(
+          item.copyWith(tripId: tripId, clearGroupItemFields: true).toMap()));
+    }
   }
 
   /// Moves each Group Item [tripId] owns into its personal collection. Each
@@ -1626,8 +1776,481 @@ class FirestoreTripRepository implements TripRepository {
       );
     }
     await _takeBackPhotoAlbums(groupId, tripId);
+    await _endInvitations(groupId, tripId);
     await _unlinkParty(groupId, tripId);
   }
+
+  // --- Coordination ---
+
+  CollectionReference<Map<String, dynamic>> _emailsCollection(String groupId) =>
+      _groupDoc(groupId).collection('private_contacts');
+
+  CollectionReference<Map<String, dynamic>> _openInvites(String tripId) =>
+      _tripDoc(tripId).collection('open_invites');
+
+  DocumentReference<Map<String, dynamic>> _personalInviteDoc(
+    String code, {
+    required bool forCoordinator,
+  }) =>
+      _firestore
+          .collection(forCoordinator ? 'coordinator_invites' : 'traveler_invites')
+          .doc(code.trim().toUpperCase());
+
+  /// Invitations and emails make no sense once a trip is not coordinated any
+  /// more. Whoever may not remove them leaves that to [syncCoordinators].
+  Future<void> _endInvitations(String groupId, String tripId) async {
+    await _cancelInvites(tripId);
+    await _forgetEmails(groupId, tripId);
+  }
+
+  Future<void> _forgetEmails(String groupId, String tripId) async {
+    try {
+      await _emailsCollection(groupId).doc(tripId).delete();
+    } on FirebaseException catch (e) {
+      if (!_isRefused(e)) rethrow;
+    }
+  }
+
+  Future<void> _cancelInvites(String tripId) async {
+    try {
+      final open = await _openInvites(tripId).get();
+      if (open.docs.isEmpty) return;
+      final batch = _firestore.batch();
+      for (final doc in open.docs) {
+        batch
+          ..delete(_personalInviteDoc('${doc.data()['code']}',
+              forCoordinator: false))
+          ..delete(doc.reference);
+      }
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      if (!_isRefused(e)) rethrow;
+    }
+  }
+
+  @override
+  Future<Trip> addCoordinatedTrip({
+    required String groupId,
+    required Trip trip,
+    required String partyName,
+    required String partyColorHex,
+    Map<String, String> emails = const {},
+  }) {
+    final now = DateTime.now();
+    return _firestore.runTransaction((tx) async {
+      final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
+      ensureGroupIsActive(group);
+      final saved = _tripFromSnapshot(await tx.get(_tripDoc(trip.id)));
+      if (saved != null) return saved;
+      final link = buildCoordinatedTrip(
+        group: group!,
+        trip: trip,
+        partyName: partyName,
+        partyColorHex: partyColorHex,
+        now: now,
+      );
+      tx.update(_groupDoc(groupId), {
+        FieldPath(['partyTrips', trip.id]): _cleanMap(link.party.toMap()),
+        'updatedAt': now.toIso8601String(),
+      });
+      _setInvitePreview(tx, link.group);
+      tx.set(_tripDoc(trip.id), _tripToFirestore(link.trip));
+      if (emails.isNotEmpty) {
+        tx.set(_emailsCollection(groupId).doc(trip.id), {'emails': emails});
+      }
+      return link.trip;
+    });
+  }
+
+  @override
+  Future<void> updateTravelers(
+    Trip trip,
+    List<Traveler> travelers, {
+    Map<String, String>? emails,
+  }) async {
+    final kept = {for (final t in travelers) t.id};
+    for (final MapEntry(key: userId, value: id)
+        in trip.travelerUserIds.entries) {
+      if (!kept.contains(id)) await removeFromTrip(trip.id, userId);
+    }
+    for (final gone in trip.travelers.where((t) => !kept.contains(t.id))) {
+      await cancelTravelerInvite(trip.id, gone.id);
+    }
+    final batch = _firestore.batch();
+    batch.update(_tripDoc(trip.id), {
+      'travelers': [for (final t in travelers) t.toMap()],
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+    if (emails != null && trip.isInGroup) {
+      batch.set(_emailsCollection(trip.groupId!).doc(trip.id), {
+        'emails': {
+          for (final MapEntry(:key, :value) in emails.entries)
+            if (kept.contains(key) && value.trim().isNotEmpty)
+              key: value.trim(),
+        },
+      });
+    }
+    await batch.commit();
+  }
+
+  @override
+  Stream<Map<String, Map<String, String>>> watchTravelerEmails(
+    String groupId,
+  ) =>
+      _emailsCollection(groupId).snapshots().map((snap) => {
+            for (final doc in snap.docs)
+              doc.id: {
+                for (final e in (doc.data()['emails'] as Map? ?? {}).entries)
+                  '${e.key}': '${e.value}',
+              },
+          });
+
+  /// Changes a trip in a group, both as they are now.
+  Future<void> _changeGroupTrip(
+    String tripId,
+    Trip Function(Trip trip, TripGroup? group) change,
+  ) =>
+      _firestore.runTransaction((tx) async {
+        final trip = _tripFromSnapshot(await tx.get(_tripDoc(tripId)));
+        if (trip == null) throw StateError('This trip no longer exists.');
+        final group = trip.isInGroup
+            ? _groupFromSnapshot(await tx.get(_groupDoc(trip.groupId!)))
+            : null;
+        _changeTrip(tx, trip, change(trip, group), group: group);
+      });
+
+  @override
+  Future<void> allowCoordination(String tripId) =>
+      _changeGroupTrip(tripId, (trip, group) {
+        ensureGroupIsActive(group);
+        return trip.coordinatedBy(group!);
+      });
+
+  @override
+  Future<void> endCoordination(String tripId) async {
+    await _cancelInvites(tripId);
+    await _changeGroupTrip(tripId, (trip, _) => trip.withoutCoordination());
+  }
+
+  @override
+  Future<void> makeTravelerOwner(String tripId, String userId) =>
+      _changeGroupTrip(tripId, (trip, _) {
+        ensureHasJoined(trip, userId);
+        return trip.ownedBy(userId);
+      });
+
+  @override
+  Future<void> setJourneyNotNeeded(String tripId, List<String> ways) =>
+      _tripDoc(tripId).update({
+        'journeyNotNeeded': ways,
+        'updatedAt': DateTime.now().toIso8601String(),
+      });
+
+  @override
+  Stream<bool> watchPlansLoaded(String id, {bool ofGroup = false}) {
+    final parts = [
+      if (ofGroup)
+        for (final type in GroupItemType.values) _groupSubcollection(id, type)
+      else ...[
+        _flightsCollection(id),
+        _staysCollection(id),
+        _activitiesCollection(id),
+      ],
+    ];
+    final loaded = <int>{};
+    final subscriptions = <StreamSubscription<Object?>>[];
+    late final StreamController<bool> controller;
+    controller = StreamController<bool>(
+      onListen: () {
+        controller.add(false);
+        for (final (i, part) in parts.indexed) {
+          subscriptions.add(part
+              .snapshots(includeMetadataChanges: true)
+              .listen((snapshot) {
+            // An empty answer of the cache may only mean that it was never here
+            if (snapshot.metadata.isFromCache && snapshot.docs.isEmpty) return;
+            if (loaded.add(i) && loaded.length == parts.length) {
+              controller.add(true);
+            }
+          }, onError: controller.addError));
+        }
+      },
+      onCancel: () async {
+        for (final s in subscriptions) {
+          await s.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<Map<String, OpenInvite>> watchOpenInvites(String tripId) =>
+      _openInvites(tripId).snapshots().map((snap) => {
+            for (final doc in snap.docs)
+              doc.id: OpenInvite(
+                code: '${doc.data()['code']}',
+                createdAt: DateTime.tryParse('${doc.data()['createdAt']}') ??
+                    DateTime.fromMillisecondsSinceEpoch(0),
+              ),
+          });
+
+  @override
+  Future<void> inviteTraveler(PersonalInvite invite) async {
+    final open = _openInvites(invite.tripId!).doc(invite.travelerId);
+    final earlier = (await open.get()).data()?['code'];
+    final batch = _firestore.batch();
+    if (earlier != null) {
+      batch.delete(_personalInviteDoc('$earlier', forCoordinator: false));
+    }
+    batch
+      ..set(_personalInviteDoc(invite.code, forCoordinator: false), {
+        ...invite.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+      })
+      ..set(open, {
+        'code': invite.code,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+    await batch.commit();
+  }
+
+  @override
+  Future<void> cancelTravelerInvite(String tripId, String travelerId) async {
+    final open = _openInvites(tripId).doc(travelerId);
+    final code = (await open.get()).data()?['code'];
+    if (code == null) return;
+    final batch = _firestore.batch()
+      ..delete(_personalInviteDoc('$code', forCoordinator: false))
+      ..delete(open);
+    await batch.commit();
+  }
+
+  @override
+  Future<PersonalInvite?> getPersonalInvite(String code) async {
+    final clean = code.trim().toUpperCase();
+    if (!_validCode.hasMatch(clean)) return null;
+    for (final forCoordinator in [false, true]) {
+      final data =
+          (await _personalInviteDoc(clean, forCoordinator: forCoordinator)
+                  .get())
+              .data();
+      if (data == null) continue;
+      _sanitizeTimestamps(data, ['createdAt']);
+      return PersonalInvite.fromMap(clean, data);
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> acceptTravelerInvite(String code, String userId) async {
+    final invite = await getPersonalInvite(code);
+    final tripId = invite?.tripId;
+    if (invite == null || tripId == null) return false;
+    var trip = await _readableTrip(tripId);
+    // Whoever is on the trip already has nothing to accept, unless they only
+    // coordinate it so far.
+    final isTraveler = trip != null &&
+        trip.getRole(userId) != null &&
+        !trip.coordinatorIds.contains(userId);
+    if (!isTraveler) {
+      if (!invite.isUsable(DateTime.now())) return false;
+      final now = DateTime.now().toIso8601String();
+      final batch = _firestore.batch()
+        ..update(_tripDoc(tripId), {
+          FieldPath(['members', userId]): invite.role.name,
+          FieldPath(['memberIds']): FieldValue.arrayUnion([userId]),
+          FieldPath(['coordinatorIds']): FieldValue.arrayRemove([userId]),
+          FieldPath(['travelerUserIds', userId]): invite.travelerId,
+          FieldPath(['joinCode']): '${invite.code}:$userId',
+          FieldPath(['updatedAt']): now,
+          FieldPath(['lastModifiedAt']): now,
+          FieldPath(['lastModifiedSource']): 'ui',
+        })
+        ..update(_personalInviteDoc(invite.code, forCoordinator: false),
+            {'usedBy': userId})
+        ..delete(_openInvites(tripId).doc(invite.travelerId));
+      try {
+        await batch.commit();
+      } on FirebaseException catch (e) {
+        // Used or canceled a moment ago, or not coordinated any more
+        if (_isRefused(e) || e.code == 'not-found') return false;
+        rethrow;
+      }
+      trip = await getTripById(tripId);
+    }
+    await _joinGroupOf(trip, userId);
+    return true;
+  }
+
+  @override
+  Future<void> inviteCoordinator(PersonalInvite invite) async {
+    final group = await getTripGroup(invite.groupId!);
+    ensureGroupIsActive(group);
+    final owner = group!.effectiveOwnerUserId;
+    if (!group.coordinators.containsKey(owner)) {
+      await _groupDoc(group.id).update({
+        FieldPath(['coordinators', owner]): GroupCoordinator(
+          name: invite.coordinatorNames.firstOrNull ?? 'Owner',
+          joinedAt: DateTime.now(),
+        ).toMap(),
+      });
+    }
+    await _personalInviteDoc(invite.code, forCoordinator: true).set({
+      ...invite.toMap(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Stream<List<PersonalInvite>> watchCoordinatorInvites(
+          String groupId, String userId) =>
+      _firestore
+          .collection('coordinator_invites')
+          .where('createdBy', isEqualTo: userId)
+          .snapshots()
+          .map((found) => [
+                for (final doc in found.docs)
+                  if (doc.data()
+                      case final data
+                      when data['groupId'] == groupId &&
+                          data['usedBy'] == null)
+                    PersonalInvite.fromMap(
+                        doc.id, _withTimes(data, ['createdAt'])),
+              ]);
+
+  @override
+  Future<void> cancelCoordinatorInvite(String code) =>
+      _personalInviteDoc(code, forCoordinator: true).delete();
+
+  @override
+  Future<bool> acceptCoordinatorInvite(
+    String code,
+    String userId, {
+    required String name,
+  }) async {
+    final invite = await getPersonalInvite(code);
+    final groupId = invite?.groupId;
+    if (invite == null || !invite.isForCoordinator || groupId == null) {
+      return false;
+    }
+    if (!((await getTripGroup(groupId))?.isCoordinator(userId) ?? false)) {
+      if (!invite.isUsable(DateTime.now())) return false;
+      final now = DateTime.now();
+      final batch = _firestore.batch()
+        ..update(_groupDoc(groupId), {
+          FieldPath(['coordinators', userId]):
+              GroupCoordinator(name: name, joinedAt: now).toMap(),
+          FieldPath(['memberUserIds']): FieldValue.arrayUnion([userId]),
+          FieldPath(['coordinatorCode']): invite.code,
+          FieldPath(['updatedAt']): now.toIso8601String(),
+        })
+        ..update(_personalInviteDoc(invite.code, forCoordinator: true),
+            {'usedBy': userId});
+      try {
+        await batch.commit();
+      } on FirebaseException catch (e) {
+        if (_isRefused(e) || e.code == 'not-found') return false;
+        rethrow;
+      }
+    }
+    await syncCoordinators(groupId, userId);
+    return true;
+  }
+
+  @override
+  Future<void> syncCoordinators(String groupId, String userId) async {
+    final group = await getTripGroup(groupId);
+    if (group == null || group.isDissolved || !group.isCoordinator(userId)) {
+      return;
+    }
+    // One after the other, as each changes the group too
+    for (final party in group.partyTrips.values) {
+      if (party.isCoordinated && !party.memberIds.contains(userId)) {
+        await _addCoordinator(party.tripId, userId);
+      }
+    }
+    if (!group.isOwnedBy(userId)) return;
+
+    for (final doc in (await _emailsCollection(groupId).get()).docs) {
+      if (!(group.partyTrips[doc.id]?.isCoordinated ?? false)) {
+        await doc.reference.delete();
+      }
+    }
+    for (final party in group.partyTrips.values.where((p) => p.isCoordinated)) {
+      // Also travelers of other trips, whom the group cannot tell apart from
+      // former co-managers: the trip itself says who is one.
+      if (party.memberIds.every(group.isCoordinator)) continue;
+      final trip = await _readableTrip(party.tripId);
+      for (final id in trip?.coordinatorIds ?? const <String>[]) {
+        if (!group.isCoordinator(id) && id != trip!.ownerId) {
+          await removeFromTrip(party.tripId, id);
+        }
+      }
+    }
+  }
+
+  /// Without reading the trip, which only its members may do
+  Future<void> _addCoordinator(String tripId, String userId) async {
+    try {
+      await _tripDoc(tripId).update({
+        FieldPath(['members', userId]): MemberRole.editor.name,
+        FieldPath(['memberIds']): FieldValue.arrayUnion([userId]),
+        FieldPath(['coordinatorIds']): FieldValue.arrayUnion([userId]),
+        FieldPath(['updatedAt']): DateTime.now().toIso8601String(),
+      });
+    } on FirebaseException catch (e) {
+      // On it already, and the group was not told; or its owner just ended the
+      // coordination.
+      if (!_isRefused(e) && e.code != 'not-found') rethrow;
+    }
+    if (await _readableTrip(tripId) != null) await _syncTripToGroup(tripId);
+  }
+
+  @override
+  Future<void> removeCoordinator(
+    String groupId,
+    String userId, {
+    String? newGroupCode,
+  }) async {
+    final group = await getTripGroup(groupId);
+    ensureGroupIsActive(group);
+    if (group!.isOwnedBy(userId)) {
+      throw StateError('Hand over the group first.');
+    }
+    final byThemselves = newGroupCode == null;
+    // Not a coordinator any more before leaving the trips, so that they cannot
+    // add themselves again. Those who step down need their role until the end.
+    if (!byThemselves) await _dropCoordinator(groupId, userId);
+    for (final party in group.partyTrips.values.where((p) => p.isCoordinated)) {
+      if (!byThemselves) await _cancelInvites(party.tripId);
+      if (!party.memberIds.contains(userId)) continue;
+      final trip = await _readableTrip(party.tripId);
+      if (trip != null && trip.coordinatorIds.contains(userId)) {
+        await removeFromTrip(party.tripId, userId);
+      }
+    }
+    if (byThemselves) {
+      await _dropCoordinator(groupId, userId);
+    } else {
+      await resetGroupInviteCode(group, newGroupCode);
+    }
+  }
+
+  Future<void> _dropCoordinator(String groupId, String userId) =>
+      _firestore.runTransaction((tx) async {
+        final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
+        if (group == null || !group.coordinators.containsKey(userId)) return;
+        final after = group
+            .copyWith(coordinators: {...group.coordinators}..remove(userId))
+            .withParties(group.partyTrips);
+        tx.update(_groupDoc(groupId), {
+          FieldPath(['coordinators', userId]): FieldValue.delete(),
+          if (!after.memberUserIds.contains(userId))
+            'memberUserIds': FieldValue.arrayRemove([userId]),
+          'updatedAt': DateTime.now().toIso8601String(),
+        });
+      });
 
   @override
   Stream<List<Activity>> watchPeerVisibleActivities(String tripId) {
@@ -1722,12 +2345,15 @@ class FirestoreTripRepository implements TripRepository {
     required Activity activity,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     final promoted = activity.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: activity.tripId,
+      ownerTripId: ownedByCoordinators ? null : activity.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],
@@ -1751,12 +2377,15 @@ class FirestoreTripRepository implements TripRepository {
     required Stay stay,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     final promoted = stay.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: stay.tripId,
+      ownerTripId: ownedByCoordinators ? null : stay.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],
@@ -1780,12 +2409,15 @@ class FirestoreTripRepository implements TripRepository {
     required Flight flight,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     final promoted = flight.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: flight.tripId,
+      ownerTripId: ownedByCoordinators ? null : flight.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],

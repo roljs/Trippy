@@ -65,8 +65,12 @@ class _GroupCard extends ConsumerWidget {
     final userId = ref.watch(currentUserIdProvider);
     final trips = [
       for (final trip in ref.watch(userTripsProvider).value ?? const <Trip>[])
-        if (group.partyTrips.containsKey(trip.id)) trip,
+        if (group.partyTrips.containsKey(trip.id) &&
+            !trip.isCoordinatedBy(userId))
+          trip,
     ];
+    final managed = group.isCoordinator(userId) &&
+        (group.mode == GroupMode.coordinated || group.hasCoordinatedTrips);
     final count = group.partyTrips.length;
     final owner = group.isOwnedBy(userId);
     return SurfaceBlock(
@@ -102,7 +106,9 @@ class _GroupCard extends ConsumerWidget {
                       style: muted),
                   Text(
                       trips.isEmpty
-                          ? 'No trip linked'
+                          ? managed
+                              ? 'You plan the trips'
+                              : 'No trip linked'
                           : 'Your trip: ${trips.map((t) => t.title).join(', ')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -116,17 +122,22 @@ class _GroupCard extends ConsumerWidget {
             spacing: TideSpace.s2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (trips.isEmpty && owner)
+              if (trips.isEmpty && owner && !managed)
                 TideChip('Link a trip',
                     key: ValueKey('link_trip_${group.id}'),
                     icon: Icons.link_rounded,
                     onTap: () => LinkTripDialog.show(context, group)),
-              TideChip.copy(context, group.inviteCode,
-                  key: ValueKey('copy_group_code_${group.id}')),
-              TideChip('Invite',
-                  key: ValueKey('share_group_code_${group.id}'),
-                  icon: Icons.ios_share_rounded,
-                  onTap: () => shareGroupInvite(context, group)),
+              // In a coordinated group, travelers are invited one by one
+              if (group.mode == GroupMode.self) ...[
+                TideChip.copy(context, group.inviteCode,
+                    key: ValueKey('copy_group_code_${group.id}')),
+                TideChip('Invite',
+                    key: ValueKey('share_group_code_${group.id}'),
+                    icon: Icons.ios_share_rounded,
+                    onTap: () => shareGroupInvite(context, group)),
+              ],
+              if (managed && !owner)
+                const StatusBadge('Co-manager', tone: BadgeTone.brand),
               if (owner)
                 const StatusBadge('Owner', tone: BadgeTone.brand),
             ],

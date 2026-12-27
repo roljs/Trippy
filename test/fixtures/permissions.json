@@ -1,0 +1,34 @@
+{
+  "about": "Who may do what with a coordinated group. Tested against the app and the MCP server (test/models/permission_table_test.dart), and against firestore.rules (test/rules/coordinator_rules.test.mjs).",
+  "roles": {
+    "owner": "alex",
+    "coManager": "bea",
+    "traveler": "leo",
+    "viewer": "vic",
+    "stranger": "zoe"
+  },
+  "group": {
+    "seeLogistics": ["owner", "coManager"],
+    "addTravelers": ["owner", "coManager"],
+    "manageCoordinatorPlans": ["owner", "coManager"],
+    "editDetails": ["owner"],
+    "appointCoordinators": ["owner"],
+    "transfer": ["owner"],
+    "delete": ["owner"]
+  },
+  "trip": {
+    "editPlans": ["owner", "coManager", "traveler"],
+    "invite": ["owner", "coManager"],
+    "removeTraveler": ["owner", "coManager"],
+    "takeOutOfGroup": ["owner", "coManager"],
+    "allowCoordination": [],
+    "endCoordination": ["owner"],
+    "makeTravelerOwner": ["owner"],
+    "delete": ["owner"]
+  },
+  "tripOfTraveler": {
+    "allowCoordination": ["traveler"],
+    "editPlans": ["traveler"],
+    "delete": ["traveler"]
+  }
+}

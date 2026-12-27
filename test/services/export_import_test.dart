@@ -166,6 +166,51 @@ void main() {
       expect(savedTrip.members.containsKey('user_current'), isFalse);
     });
 
+    test('A file has the travelers, but not who coordinates the trip',
+        () async {
+      final day = DateTime(2027, 5, 8);
+      final trip = Trip(
+        id: 't_leo',
+        title: 'Lisbon',
+        destination: 'Lisbon',
+        startDate: day,
+        endDate: day,
+        ownerId: 'sam',
+        inviteCode: 'X',
+        members: const {
+          'sam': MemberRole.owner,
+          'ana': MemberRole.editor,
+          'leo': MemberRole.editor,
+        },
+        groupId: 'g',
+        isCoordinated: true,
+        coordinatorIds: const ['sam', 'ana'],
+        travelers: const [Traveler(id: 'p', name: 'Leo')],
+        travelerUserIds: const {'leo': 'p'},
+        createdAt: day,
+        updatedAt: day,
+      );
+      final json = TripBundle(trip: trip).toJson();
+      expect(json, isNot(contains('ana')));
+      expect(json, isNot(contains('coordinat')));
+
+      // Into the trip it came from: coordination stays as it is
+      await repository.createTrip(trip);
+      await TripExportService.importFromJson(repository, json, 'sam');
+      final same = (await repository.getTripById('t_leo'))!;
+      expect(same.coordinatorIds, ['sam', 'ana']);
+      expect(same.travelerUserIds, {'leo': 'p'});
+      expect(same.members, trip.members);
+
+      // As a new trip
+      await repository.deleteTrip('t_leo');
+      await TripExportService.importFromJson(repository, json, 'kim');
+      final copy = (await repository.getTripById('t_leo'))!;
+      expect(copy.isCoordinated, isFalse);
+      expect(copy.isInGroup, isFalse);
+      expect(copy.travelers.single.name, 'Leo');
+    });
+
     test('Empty or invalid JSON throws FormatException', () async {
       expect(
         () => TripExportService.importFromJson(

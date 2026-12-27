@@ -247,7 +247,9 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet>
     String? text(String value) => value.trim().isEmpty ? null : value.trim();
     final stay = Stay(
       id: edit?.id ?? 'stay_${DateTime.now().millisecondsSinceEpoch}',
-      tripId: trip.id,
+      tripId: edit != null && edit.ownedByCoordinators
+          ? edit.tripId
+          : trip.id,
       type: _type,
       name: _inAir
           ? 'Flight ${_number.text.trim()} (Overnight)'
@@ -267,12 +269,13 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet>
       isVisibleToGroup: visibleToGroup,
       groupId: edit?.groupId,
       ownerTripId: edit?.ownerTripId,
+      ownedByCoordinators: edit?.ownedByCoordinators ?? false,
       ownerPartyName: edit?.ownerPartyName,
       participantTripIds: edit?.participantTripIds,
       excludedTripIds: edit?.excludedTripIds ?? const [],
       promotedAt: edit?.promotedAt,
     );
-    await save(stay.name, () async {
+    await save(stay.name, stay, () async {
       final entries = _inAir
           ? const <String?>[]
           : [
@@ -493,7 +496,7 @@ class _AddStaySheetState extends ConsumerState<AddStaySheet>
         textInputAction: TextInputAction.done,
         decoration: const InputDecoration(labelText: 'Booking code'),
       ),
-      if (_edited == null && !_inAir)
+      if (_edited == null && !_inAir && PlanReceiver.of(context) == null)
         RowBlock(children: [
           SwitchEntry(
             key: const ValueKey('add_check_in_out'),

@@ -41,7 +41,18 @@ TripsByTime tripsByTime(List<Trip> trips, DateTime now) {
 Future<void> showTripSwitcher(BuildContext context, WidgetRef ref) async {
   final now = ref.read(currentTimeProvider);
   final active = ref.read(activeTripProvider);
-  final trips = tripsByTime(ref.read(userTripsProvider).value ?? [], now);
+  final userId = ref.read(currentUserIdProvider);
+  final all = ref.read(userTripsProvider).value ?? const <Trip>[];
+  final trips =
+      tripsByTime([...all.where((t) => !t.isCoordinatedBy(userId))], now);
+  // Those that are over stay under All trips
+  final planned = tripsByTime(
+      [...all.where((t) => t.isCoordinatedBy(userId))], now);
+  final coordinated = [
+    ...planned.current,
+    ...planned.upcoming,
+    if (planned.past.any((t) => t.id == active?.id)) active!,
+  ];
   final width = min(420.0, MediaQuery.sizeOf(context).width - 16);
 
   PopupMenuItem<VoidCallback> heading(String text) => PopupMenuItem(
@@ -72,7 +83,7 @@ Future<void> showTripSwitcher(BuildContext context, WidgetRef ref) async {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(trip.title,
+                    Text(trip.titleFor(userId),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TideText.bodyStrong),
@@ -112,6 +123,8 @@ Future<void> showTripSwitcher(BuildContext context, WidgetRef ref) async {
       ...trips.current.map(entry),
       if (trips.upcoming.isNotEmpty) heading('Upcoming'),
       ...trips.upcoming.map(entry),
+      if (coordinated.isNotEmpty) heading('Trips you coordinate'),
+      ...coordinated.map(entry),
       const PopupMenuDivider(),
       action(Icons.luggage_outlined, 'All trips',
           ref.read(navigationProvider.notifier).openTrips),

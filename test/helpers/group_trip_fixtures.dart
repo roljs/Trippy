@@ -129,3 +129,53 @@ Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
+
+/// A group that [me] coordinates, with [maya] as co-manager if [coManager].
+Future<TripGroup> seedCoordinated(
+  MockTripRepository repo, {
+  List<String> travelers = const ['Leo'],
+  bool coManager = false,
+}) async {
+  final at = DateTime(2026, 9, 1);
+  await repo.createTripGroup(
+    group: buildGroup('g').copyWith(
+      mode: GroupMode.coordinated,
+      coordinators: {me: GroupCoordinator(name: 'Alex', joinedAt: at)},
+    ),
+  );
+  if (coManager) {
+    await repo.inviteCoordinator(PersonalInvite(
+      code: 'C-MAYA',
+      groupId: 'g',
+      title: 'Lisbon 2027',
+      createdBy: me,
+      coordinatorNames: const ['Alex'],
+      createdAt: DateTime.now(),
+    ));
+    await repo.acceptCoordinatorInvite('C-MAYA', maya, name: 'Maya');
+  }
+  for (final name in travelers) {
+    final id = name.toLowerCase();
+    await repo.addCoordinatedTrip(
+      groupId: 'g',
+      trip: buildTrip('t_$id', me, title: 'Lisbon')
+          .copyWith(travelers: [Traveler(id: 'p_$id', name: name)]),
+      partyName: name,
+      partyColorHex: '#2563EB',
+      emails: {'p_$id': '$id@example.test'},
+    );
+  }
+  return (await repo.getTripGroup('g'))!;
+}
+
+PersonalInvite inviteFor(Trip trip, String code, {String by = me, DateTime? at}) =>
+    PersonalInvite(
+      code: code,
+      tripId: trip.id,
+      travelerId: trip.travelers.first.id,
+      travelerName: trip.travelers.first.name,
+      title: trip.title,
+      groupId: trip.groupId,
+      createdBy: by,
+      createdAt: at ?? DateTime.now(),
+    );

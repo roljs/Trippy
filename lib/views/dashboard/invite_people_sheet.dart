@@ -6,6 +6,7 @@ import '../../models/models.dart';
 import '../../state/trip_providers.dart';
 import '../../state/guided_tour_providers.dart';
 import '../common/share_invite.dart';
+import '../coordination/people_sheet.dart';
 import '../ui/ui.dart';
 import 'group_trip_dialogs.dart';
 
@@ -14,8 +15,11 @@ class InvitePeopleSheet extends ConsumerStatefulWidget {
   final Trip trip;
   const InvitePeopleSheet({super.key, required this.trip});
 
+  /// A coordinated trip has no code for everyone, only personal invitations.
   static Future<void> show(BuildContext context, Trip trip) =>
-      showEditor(context, (_) => InvitePeopleSheet(trip: trip));
+      trip.isCoordinated
+          ? TripPeopleSheet.show(context, trip)
+          : showEditor(context, (_) => InvitePeopleSheet(trip: trip));
 
   @override
   ConsumerState<InvitePeopleSheet> createState() => _InvitePeopleSheetState();

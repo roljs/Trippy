@@ -18,7 +18,10 @@ class InviteLookup {
   /// Null for a code of one trip, which shows nothing before joining
   final GroupInvitePreview? group;
 
-  const InviteLookup(this.code, this.group);
+  /// For one person: to a trip planned for them, or to coordinate a group
+  final PersonalInvite? personal;
+
+  const InviteLookup(this.code, this.group, [this.personal]);
 }
 
 /// Null when [code] leads nowhere. Throws without a connection: the group
@@ -27,7 +30,12 @@ Future<InviteLookup?> lookUpInvite(TripRepository repo, String code) async {
   final group = await repo
       .getGroupInviteByCode(code)
       .timeout(const Duration(seconds: 15));
-  if (!isGroupCode(code)) return InviteLookup(code, null);
+  if (!isGroupCode(code)) {
+    final personal = await repo
+        .getPersonalInvite(code)
+        .timeout(const Duration(seconds: 15));
+    return InviteLookup(code, null, personal);
+  }
   return group == null || group.isDissolved ? null : InviteLookup(code, group);
 }
 

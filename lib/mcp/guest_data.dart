@@ -67,6 +67,15 @@ class GuestData {
     String swap(Object? id) => id == guest ? account : '$id';
     List<String> swapAll(Object? ids) =>
         {for (final id in ids is List ? ids : const []) swap(id)}.toList();
+    // What the account has already stays
+    Map<String, Object?>? swapKey(Object? map) =>
+        map is Map && map.containsKey(guest)
+            ? {
+                account: map[guest],
+                for (final e in map.entries)
+                  if (e.key != guest) '${e.key}': e.value,
+              }
+            : null;
 
     var trips = 0;
     for (final trip in await _store.findDocuments(
@@ -91,6 +100,9 @@ class GuestData {
           'members': members,
           'memberIds': swapAll(data['memberIds']),
           if (data['ownerId'] == guest) 'ownerId': account,
+          if (data['coordinatorIds'] case final List ids)
+            'coordinatorIds': swapAll(ids),
+          'travelerUserIds': ?swapKey(data['travelerUserIds']),
         };
       });
       trips++;
@@ -120,6 +132,7 @@ class GuestData {
           'partyTrips': parties,
           if (data['createdByUserId'] == guest) 'createdByUserId': account,
           if (data['ownerUserId'] == guest) 'ownerUserId': account,
+          'coordinators': ?swapKey(data['coordinators']),
         };
       });
       groups++;

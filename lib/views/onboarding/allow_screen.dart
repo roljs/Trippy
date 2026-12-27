@@ -189,12 +189,14 @@ class _AllowScreenState extends ConsumerState<AllowScreen> {
         RowBlock(children: [
           can('See your trips', 'With notes, booking codes and document names'),
           if (assistant.canChange)
-            can('Create trips, add, change and remove plans'),
+            can('Create trips, add, change and remove plans',
+                'Also in groups, and in trips you plan for others'),
         ]),
         GroupTitle('$who can\'t'),
         RowBlock(children: [
           if (!assistant.canChange) cannot('Change anything'),
-          cannot('Delete trips or invite people'),
+          cannot('Delete trips, send invitations or let others in, unless you '
+              'confirm it'),
           cannot('See your password or sign in as you'),
         ]),
       ],

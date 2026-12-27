@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/offline/attachment_cache_service.dart';
 import '../services/offline/pdf_preview.dart';
 import 'group_trip_providers.dart';
+import 'plan_actions.dart';
 import 'trip_providers.dart';
 
 /// The time trip stages and the wallet are worked out from. Invalidate it to
@@ -397,13 +398,19 @@ final editableItemProvider = Provider.autoDispose
     .family<Object?, ({GroupItemType type, String id})>((ref, key) {
   final tripId = ref.watch(activeTripProvider)?.id;
   if (tripId == null || !ref.watch(canEditActiveTripProvider)) return null;
+  final coordinates = ref.watch(coordinatesActiveGroupProvider);
+  bool isOurs(Object item) {
+    final owner = ownerOf(item);
+    return !owner.isGroupItem || owner.isOf(tripId, coordinates: coordinates);
+  }
+
   switch (key.type) {
     case GroupItemType.flight:
       for (final f in [
         ...?ref.watch(activeTripFlightsProvider).value,
         ...ref.watch(activeGroupFlightsProvider),
       ]) {
-        if (f.id == key.id && (!f.isGroupItem || f.ownerTripId == tripId)) {
+        if (f.id == key.id && isOurs(f)) {
           return f;
         }
       }
@@ -412,7 +419,7 @@ final editableItemProvider = Provider.autoDispose
         ...?ref.watch(activeTripStaysProvider).value,
         ...ref.watch(activeGroupStaysProvider),
       ]) {
-        if (s.id == key.id && (!s.isGroupItem || s.ownerTripId == tripId)) {
+        if (s.id == key.id && isOurs(s)) {
           return s;
         }
       }
@@ -421,7 +428,7 @@ final editableItemProvider = Provider.autoDispose
         ...?ref.watch(activeTripActivitiesProvider).value,
         ...ref.watch(activeGroupActivitiesProvider),
       ]) {
-        if (a.id == key.id && (!a.isGroupItem || a.ownerTripId == tripId)) {
+        if (a.id == key.id && isOurs(a)) {
           return a;
         }
       }

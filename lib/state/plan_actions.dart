@@ -11,6 +11,7 @@ typedef PlanOwner = ({
   bool isGroupItem,
   String? groupId,
   String? ownerTripId,
+  bool ownedByCoordinators,
   String? ownerPartyName,
   List<String>? participantTripIds,
   List<String> excludedTripIds,
@@ -23,6 +24,7 @@ PlanOwner ownerOf(Object item) => switch (item) {
           isGroupItem: i.isGroupItem,
           groupId: i.groupId,
           ownerTripId: i.ownerTripId,
+          ownedByCoordinators: i.ownedByCoordinators,
           ownerPartyName: i.ownerPartyName,
           participantTripIds: i.participantTripIds,
           excludedTripIds: i.excludedTripIds,
@@ -33,6 +35,7 @@ PlanOwner ownerOf(Object item) => switch (item) {
           isGroupItem: i.isGroupItem,
           groupId: i.groupId,
           ownerTripId: i.ownerTripId,
+          ownedByCoordinators: i.ownedByCoordinators,
           ownerPartyName: i.ownerPartyName,
           participantTripIds: i.participantTripIds,
           excludedTripIds: i.excludedTripIds,
@@ -43,12 +46,23 @@ PlanOwner ownerOf(Object item) => switch (item) {
           isGroupItem: i.isGroupItem,
           groupId: i.groupId,
           ownerTripId: i.ownerTripId,
+          ownedByCoordinators: i.ownedByCoordinators,
           ownerPartyName: i.ownerPartyName,
           participantTripIds: i.participantTripIds,
           excludedTripIds: i.excludedTripIds,
         ),
       _ => throw ArgumentError.value(item),
     };
+
+extension PlanOwnership on PlanOwner {
+  /// Whether it belongs to [tripId], or to the coordinators while the user
+  /// [coordinates]. Who may edit that trip is another question.
+  bool isOf(String? tripId, {required bool coordinates}) => !isGroupItem
+      ? this.tripId == tripId
+      : ownedByCoordinators
+          ? coordinates
+          : ownerTripId == tripId;
+}
 
 /// Changes to flights, stays and activities that several screens offer, for
 /// items of the trip and of its group alike.
@@ -155,30 +169,36 @@ class PlanActions {
   }
 
   /// Shows the item in the plans of all [participants], or of every party of
-  /// the group if null. It stays with the party of [trip].
+  /// the group if null. It stays with the party of [trip], or belongs to
+  /// everyone who coordinates the group.
   Future<void> shareWithGroup(Trip trip, Object item,
-      {List<String>? participants}) async {
+      {List<String>? participants, bool ownedByCoordinators = false}) async {
     final group = trip.groupId!;
-    final owner = trip.groupPartyName ?? 'You';
+    final owner = ownedByCoordinators
+        ? coordinatorsPartyName
+        : trip.groupPartyName ?? 'You';
     switch (item) {
       case final Flight f:
         await _repo.upgradeFlightToGroup(
             groupId: group,
             flight: f,
             ownerPartyName: owner,
-            participantTripIds: participants);
+            participantTripIds: participants,
+            ownedByCoordinators: ownedByCoordinators);
       case final Stay s:
         await _repo.upgradeStayToGroup(
             groupId: group,
             stay: s,
             ownerPartyName: owner,
-            participantTripIds: participants);
+            participantTripIds: participants,
+            ownedByCoordinators: ownedByCoordinators);
       case final Activity a:
         await _repo.upgradeActivityToGroup(
             groupId: group,
             activity: a,
             ownerPartyName: owner,
-            participantTripIds: participants);
+            participantTripIds: participants,
+            ownedByCoordinators: ownedByCoordinators);
       default:
         throw ArgumentError.value(item);
     }

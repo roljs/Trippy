@@ -3,6 +3,7 @@ import 'activity.dart';
 import 'flight.dart';
 import 'stay.dart';
 import 'trip.dart';
+import 'trip_coordination.dart';
 
 class TripBundle {
   final int version;
@@ -22,7 +23,7 @@ class TripBundle {
   Map<String, dynamic> toMap() {
     return {
       'version': version,
-      'trip': trip.toMap(),
+      'trip': trip.forExport().toMap(),
       'stays': stays.map((s) => s.toMap()).toList(),
       'activities': activities.map((a) => a.toMap()).toList(),
       'flights': flights.map((f) => f.toMap()).toList(),

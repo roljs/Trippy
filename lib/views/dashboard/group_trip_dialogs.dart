@@ -8,11 +8,16 @@ import 'package:uuid/uuid.dart';
 import '../../core/utils/code_generator.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/coordination.dart';
 import '../../state/dissolved_group_cleanup.dart';
 import '../../state/group_trip_providers.dart';
-import '../../state/onboarding_providers.dart';
+import '../../services/auth/auth_service.dart';
 import '../../state/trip_providers.dart';
+import '../auth/sign_in_screen.dart';
 import '../common/share_invite.dart';
+import '../common/user_account_button.dart';
+import '../coordination/people_sheet.dart';
+import '../coordination/travelers_step.dart';
 import '../ui/ui.dart';
 
 /// User-facing text for a failed group action. The repositories' own checks
@@ -106,9 +111,15 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
   final _destination = TextEditingController();
   // Not when it is first used, which may be while closing
   late final _PartyChoice _party;
+  late final _ownName = TextEditingController(text: ownName(ref));
   DateTime? _start;
   DateTime? _end;
   Trip? _trip;
+  bool _coordinates = false;
+  bool _choosingTravelers = false;
+
+  /// Stays the same when creating is tried again
+  TripGroup? _coordinated;
 
   @override
   void initState() {
@@ -116,8 +127,64 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
     _party = _PartyChoice(ref, 0);
   }
 
+  bool get _guest {
+    try {
+      return ref.read(authServiceProvider).currentUser?.isAnonymous ?? false;
+    } catch (_) {
+      // No sign-in service, such as in tests
+      return false;
+    }
+  }
+
+  Future<void> _continue({bool withApple = false}) async {
+    if (!_form.currentState!.validate()) return;
+    if (!_coordinates) return _create();
+    if (_guest &&
+        !await (withApple ? signInWithApple : signInWithGoogle)(
+            context, ref)) {
+      return;
+    }
+    if (!mounted) return;
+    if (_ownName.text.trim().isEmpty) _ownName.text = ownName(ref);
+    setState(() => _choosingTravelers = _ownName.text.trim().isNotEmpty);
+  }
+
+  Future<TripGroup> _createCoordinated() async {
+    final repo = ref.read(tripRepositoryProvider);
+    final userId = ref.read(currentUserIdProvider);
+    final now = DateTime.now();
+    final before = _coordinated;
+    // The answer may have been lost, not the group
+    if (before != null) {
+      final saved = await repo.getTripGroup(before.id).catchError((_) => null);
+      if (saved != null) return saved;
+    }
+    final group = _coordinated ??= TripGroup(
+      id: 'grp_${const Uuid().v4().substring(0, 8)}',
+      title: _title.text.trim(),
+      destination: _destination.text.trim(),
+      startDate: _start!,
+      endDate: _end!,
+      inviteCode: CodeGenerator.generateInviteCode(prefix: 'GRP'),
+      createdByUserId: userId,
+      ownerUserId: userId,
+      memberUserIds: [userId],
+      partyTrips: const {},
+      mode: GroupMode.coordinated,
+      coordinators: {
+        userId: GroupCoordinator(name: _ownName.text.trim(), joinedAt: now),
+      },
+      createdAt: now,
+      updatedAt: now,
+    );
+    return repo
+        .createTripGroup(group: group)
+        .timeout(const Duration(seconds: 20));
+  }
+
   @override
   void dispose() {
+    _ownName.dispose();
     _title.dispose();
     _destination.dispose();
     _party.dispose();
@@ -166,7 +233,19 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
       });
 
   @override
-  Widget build(BuildContext context) => Form(
+  Widget build(BuildContext context) {
+    if (_choosingTravelers) {
+      return TravelersStep(
+        title: _title.text.trim(),
+        destination: _destination.text.trim(),
+        start: _start!,
+        end: _end!,
+        group: _createCoordinated,
+        onBack: () => setState(() => _choosingTravelers = false),
+      );
+    }
+    final guest = _coordinates && _guest;
+    return Form(
         key: _form,
         child: SheetFrame(
           title: 'New group trip',
@@ -174,14 +253,27 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
               !busy &&
               (_title.text.trim().isNotEmpty ||
                   _destination.text.trim().isNotEmpty),
-          footer: BusyButton(
-            key: const ValueKey('create_group_submit_button'),
-            label: 'Create group',
-            busyLabel: 'Creating',
-            busy: busy,
-            onPressed: () {
-              if (_form.currentState!.validate()) _create();
-            },
+          footer: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: TideSpace.s2,
+            children: [
+              BusyButton(
+                key: const ValueKey('create_group_submit_button'),
+                label: guest
+                    ? 'Sign in with Google to continue'
+                    : _coordinates
+                        ? 'Continue'
+                        : 'Create group',
+                busyLabel: 'Creating',
+                busy: busy,
+                onPressed: _continue,
+              ),
+              if (guest && AuthService.offersApple)
+                AppleSignInButton(
+                  label: 'Sign in with Apple to continue',
+                  onPressed: () => _continue(withApple: true),
+                ),
+            ],
           ),
           children: [
             ..._detailFields(
@@ -195,7 +287,50 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
                 _end = end;
               }),
             ),
-            if (ref.watch(linkableTripsProvider).isNotEmpty || _trip != null)
+            const GroupTitle('Who plans the individual trips?'),
+            RowBlock(children: [
+              RowEntry(
+                key: const ValueKey('mode_self'),
+                icon: Icons.person_outline_rounded,
+                title: 'Each traveler',
+                subtitle: 'Everyone links or makes their own trip, and shares '
+                    'what they like.',
+                subtitleLines: 3,
+                selected: !_coordinates,
+                onTap: () => setState(() => _coordinates = false),
+              ),
+              RowEntry(
+                key: const ValueKey('mode_coordinated'),
+                icon: Icons.groups_outlined,
+                title: 'I do, as Trip Coordinator',
+                subtitle: 'Trippy makes a trip for each traveler. You fill '
+                    'them in, even before anyone joins.',
+                subtitleLines: 3,
+                selected: _coordinates,
+                onTap: () => setState(() => _coordinates = true),
+              ),
+            ]),
+            if (_coordinates && !guest)
+              TextFormField(
+                key: const ValueKey('coordinator_name_field'),
+                controller: _ownName,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                    labelText: 'Your name',
+                    helperText: 'Travelers see who plans their trip'),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Enter your name' : null,
+              ),
+            if (guest)
+              const NoteBanner(
+                key: ValueKey('coordinator_sign_in_note'),
+                icon: Icons.person_outline_rounded,
+                title: 'Sign in to be Trip Coordinator',
+                text: 'Travelers can then always find you and their trips. '
+                    'What you entered here stays.',
+              ),
+            if (!_coordinates &&
+                (ref.watch(linkableTripsProvider).isNotEmpty || _trip != null))
               _TripField(
                 key: const ValueKey('create_group_trip_dropdown'),
                 label: 'Link a trip',
@@ -203,12 +338,13 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
                 optional: true,
                 onChanged: _choose,
               ),
-            if (_trip != null)
+            if (!_coordinates && _trip != null)
               ..._party.fields(setState, nameKey: 'create_group_party_name_field'),
             ...errorNote,
           ],
         ),
       );
+  }
 }
 
 List<Widget> _detailFields({
@@ -371,7 +507,7 @@ class _PartyChoice {
         const _Hint('How the group sees you and whoever travels with you, '
             'such as Kim & Jo or The Garcias.'),
         const GroupTitle('Your color'),
-        _Colors(
+        PartyColors(
             selected: color, onSelected: (hex) => update(() => color = hex)),
         const _Hint('Your plans show in this color on the group\'s days and '
             'maps. A color that stands out from the others makes them easy '
@@ -396,10 +532,10 @@ class _Hint extends StatelessWidget {
       style: TideText.detail.copyWith(color: context.tide.inkMuted));
 }
 
-class _Colors extends StatelessWidget {
+class PartyColors extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelected;
-  const _Colors({required this.selected, required this.onSelected});
+  const PartyColors({super.key, required this.selected, required this.onSelected});
 
   static const _names = [
     'Teal',
@@ -451,12 +587,16 @@ class _Colors extends StatelessWidget {
 class PlansPrivacy extends StatelessWidget {
   final GroupVisibilityDefault value;
   final String text;
+
+  /// Whether coordinators see private plans too
+  final bool coordinated;
   final ValueChanged<GroupVisibilityDefault> onChanged;
 
   const PlansPrivacy(
       {super.key,
       required this.value,
       required this.text,
+      this.coordinated = false,
       required this.onChanged});
 
   @override
@@ -475,7 +615,8 @@ class PlansPrivacy extends StatelessWidget {
           ),
           Text(
             value == GroupVisibilityDefault.private
-                ? 'Only you see your plans. You can share any of them.'
+                ? '${coordinated ? 'Only you and the coordinators see' : 'Only you see'}'
+                    ' your plans. You can share any of them.'
                 : text,
             style: TideText.detail.copyWith(color: context.tide.inkMuted),
           ),
@@ -519,6 +660,9 @@ class _JoinGroupTripDialogState extends ConsumerState<JoinGroupTripDialog>
   /// with the group's, or else a new one.
   Trip? _trip;
   bool _picked = false;
+
+  /// Lets the coordinators manage the trip
+  bool _managed = false;
 
   Trip? _chosen(GroupInvitePreview preview, List<Trip> trips) =>
       _picked ? _trip : overlappingTrip(trips, preview.startDate, preview.endDate);
@@ -587,7 +731,8 @@ class _JoinGroupTripDialogState extends ConsumerState<JoinGroupTripDialog>
             _tripLikeGroup(ref, preview.title, preview.destination,
                 preview.startDate, preview.endDate);
         final code = _code.text.trim().toUpperCase();
-        final joined = await ref.read(tripRepositoryProvider).joinTripGroup(
+        final repo = ref.read(tripRepositoryProvider);
+        final joined = await repo.joinTripGroup(
               inviteCode: code,
               partyTrip: trip,
               partyDisplayName: _party.name.text.trim(),
@@ -595,10 +740,24 @@ class _JoinGroupTripDialogState extends ConsumerState<JoinGroupTripDialog>
               defaultVisibility: _party.visibility,
             );
         if (joined == null) throw _NoGroup(_noGroupMessage(code));
+        var allowed = true;
+        if (_managed) {
+          try {
+            await repo.allowCoordination(trip.id);
+          } catch (e) {
+            debugPrint('Could not allow coordination: $e');
+            allowed = false;
+          }
+        }
         active.selectTrip(trip.id);
         navigation.openDay();
         if (!mounted) return;
-        showMessage(context, 'You joined ${joined.title}');
+        showMessage(
+            context,
+            allowed
+                ? 'You joined ${joined.title}'
+                : 'You joined ${joined.title}, but nobody else can manage '
+                    'your trip yet. You can turn it on in the group.');
         Navigator.pop(context, joined);
       });
 
@@ -718,6 +877,15 @@ class _JoinGroupTripDialogState extends ConsumerState<JoinGroupTripDialog>
                   'instead.',
             ),
           ..._party.fields(setState, nameKey: 'join_group_party_name_field'),
+          if (chosen == null ||
+              chosen.ownerId == ref.watch(currentUserIdProvider)) ...[
+            const GroupTitle('Coordination'),
+            CoordinationSwitch(
+              coordinators: [preview.hostPartyName],
+              value: _managed,
+              onChanged: (value) => setState(() => _managed = value),
+            ),
+          ],
           ...errorNote,
         ],
       ),
@@ -907,18 +1075,79 @@ class TransferGroupOwnershipDialog extends ConsumerStatefulWidget {
 class _TransferGroupOwnershipDialogState
     extends ConsumerState<TransferGroupOwnershipDialog> with _Action {
   String? _chosen;
+  bool _stays = true;
 
   Future<void> _transfer(String ownerId) =>
       run('The group couldn\'t be handed over', () async {
-        await ref
-            .read(tripRepositoryProvider)
-            .transferGroupOwnership(widget.group.id, ownerId);
-        if (mounted) Navigator.pop(context);
+        final navigator = Navigator.of(context);
+        await ref.read(tripRepositoryProvider).transferGroupOwnership(
+            widget.group.id, ownerId,
+            staysCoordinator: _stays);
+        if (mounted) navigator.pop();
       });
+
+  /// Coordinated trips come along, so only someone who has access to them can
+  /// take over.
+  Widget _toCoManager(BuildContext context, TripGroup group) {
+    final people = [
+      for (final id in group.coordinatorUserIds)
+        if (!group.isOwnedBy(id)) id,
+    ];
+    final chosen = _chosen;
+    return SheetFrame(
+      title: 'Hand over the group',
+      footer: people.isEmpty
+          ? null
+          : BusyButton(
+              key: const ValueKey('transfer_group_confirm_button'),
+              label: 'Hand over',
+              busyLabel: 'Handing over',
+              busy: busy,
+              onPressed: chosen == null ? null : () => _transfer(chosen),
+            ),
+      children: [
+        if (people.isEmpty)
+          const Text(
+            'You can hand this group to a co-manager. Add the person under '
+            'Co-managers first.',
+            key: ValueKey('transfer_group_no_targets'),
+          )
+        else ...[
+          const Text('The new owner gets the group and the trips you made for '
+              'travelers. Trips that travelers own stay theirs.'),
+          RowBlock(children: [
+            for (final id in people)
+              RowEntry(
+                key: ValueKey('transfer_target_$id'),
+                leading: PersonMark(group.coordinatorName(id)),
+                title: group.coordinatorName(id),
+                selected: id == chosen,
+                onTap: () => setState(() => _chosen = id),
+              ),
+          ]),
+          RowBlock(children: [
+            SwitchEntry(
+              switchKey: const ValueKey('transfer_stay'),
+              title: 'Stay as co-manager',
+              subtitle: _stays
+                  ? 'You keep planning the trips with them.'
+                  : 'You lose access to the trips you coordinate.',
+              value: _stays,
+              onChanged: (value) => setState(() => _stays = value),
+            ),
+          ]),
+        ],
+        ...errorNote,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    if (group.mode == GroupMode.coordinated || group.hasCoordinatedTrips) {
+      return _toCoManager(context, group);
+    }
     // The new owner is whoever owns the party's trip.
     final owners = {
       for (final party in group.sortedParties)
@@ -969,10 +1198,8 @@ class _TransferGroupOwnershipDialogState
   }
 }
 
-/// Asks, then deletes the group for everyone. True if it is gone.
-Future<bool> deleteGroup(
-    BuildContext context, WidgetRef ref, TripGroup group) async {
-  final me = ref.read(currentUserIdProvider);
+/// What deleting [group] does to the trips in it
+String deleteGroupText(TripGroup group, String me) {
   final others = [
     for (final party in group.sortedParties)
       if (!party.memberIds.contains(me)) party.displayName,
@@ -980,15 +1207,25 @@ Future<bool> deleteGroup(
   final names = others.length < 2
       ? others.join()
       : '${others.take(others.length - 1).join(', ')} and ${others.last}';
+  return '${others.isEmpty ? 'Its invite code stops working. ' : '$names '
+                '${others.length == 1 ? 'is' : 'are'} still in it. '}'
+            '${group.hasCoordinatedTrips ? 'Trips that travelers own stay '
+                    'theirs, and coordinators lose access to them. The other '
+                    'trips stay with you and whoever joined them. ' : 'Every '
+                    'party keeps its own trip and gets back the plans it '
+                    'shared. '}This can\'t be undone.';
+}
+
+/// Asks, then deletes the group for everyone. True if it is gone.
+Future<bool> deleteGroup(
+    BuildContext context, WidgetRef ref, TripGroup group) async {
+  final me = ref.read(currentUserIdProvider);
   final cleanup = ref.read(dissolvedGroupCleanupProvider.notifier);
   if (!await confirmDelete(
         context,
         group.title,
         action: 'Delete group',
-        text: '${others.isEmpty ? 'Its invite code stops working. ' : '$names '
-                '${others.length == 1 ? 'is' : 'are'} still in it. '}'
-            'Every party keeps its own trip and gets back the plans it '
-            'shared. This can\'t be undone.',
+        text: deleteGroupText(group, me),
       ) ||
       !context.mounted) {
     return false;
@@ -1218,20 +1455,38 @@ class _UnlinkTripDialogState extends ConsumerState<UnlinkTripDialog>
   @override
   Widget build(BuildContext context) {
     final items = _items ?? const <OwnedGroupItemRef>[];
+    final trip = widget.trip;
+    final me = ref.watch(currentUserIdProvider);
+    final coordinates = trip.isCoordinatedBy(me);
+    final who = trip.travelerNames;
+    final keeper = trip.ownerId == me
+        ? 'you'
+        : widget.group.isCoordinator(trip.ownerId)
+            ? widget.group.coordinatorName(trip.ownerId)
+            : who;
     return SheetFrame(
-      title: 'Unlink your trip',
+      title: coordinates ? 'Take $who out of the group' : 'Unlink your trip',
       footer: BusyButton(
         key: const ValueKey('unlink_trip_confirm_button'),
-        label: 'Unlink trip',
-        busyLabel: _items == null ? 'Checking your plans' : 'Unlinking',
+        label: coordinates ? 'Take out of the group' : 'Unlink trip',
+        busyLabel: _items == null
+            ? 'Checking the plans'
+            : coordinates
+                ? 'Taking it out'
+                : 'Unlinking',
         busy: busy,
         onPressed: _items == null
             ? () => run('Your shared plans couldn\'t be loaded', _load)
             : _unlink,
       ),
       children: [
-        Text('${widget.trip.title} stays yours, and only you see it. It is no '
-            'longer part of ${widget.group.title}.'),
+        Text(coordinates
+            ? 'The trip is no longer part of ${widget.group.title}, and its '
+                'coordination ends. It stays with $keeper'
+                '${keeper == who || trip.travelerUserIds.isEmpty ? '' : ' and whoever joined it'}.'
+                '${keeper == 'you' ? ' You can delete it under My Trips.' : ''}'
+            : '${widget.trip.title} stays yours, and only you see it. It is no '
+                'longer part of ${widget.group.title}.'),
         if (items.isNotEmpty)
           Column(
             key: const ValueKey('leave_group_blocking_panel'),

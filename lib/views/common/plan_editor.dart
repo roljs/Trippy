@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/map_launcher_helper.dart';
 import '../../models/models.dart';
+import '../../state/group_trip_providers.dart';
 import '../../state/plan_actions.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
@@ -54,8 +55,8 @@ mixin PlanEditor<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     final item = owner;
     if (item == null) return true;
     return ref.watch(canEditActiveTripProvider) &&
-        (item.isGroupItem ? item.ownerTripId : item.tripId) ==
-            ref.watch(activeTripProvider)?.id;
+        item.isOf(ref.watch(activeTripProvider)?.id,
+            coordinates: ref.watch(coordinatesActiveGroupProvider));
   }
 
   /// The item as it is stored now, if it can be changed
@@ -73,7 +74,9 @@ mixin PlanEditor<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   void changeNotes(String text) => setState(() => notes = text);
 
-  Widget get docs => DocsAndLinksSection(
+  Widget get docs => PlanReceiver.of(context) != null
+      ? const Text('Add documents afterwards, in the plan itself.')
+      : DocsAndLinksSection(
         links: links,
         attachments: attachments,
         attachmentMeta: attachmentMeta,
@@ -97,8 +100,16 @@ mixin PlanEditor<W extends ConsumerStatefulWidget> on ConsumerState<W> {
       );
 
   /// Runs [store] and closes the editor. The editor stays open with everything
-  /// in it if that does not work.
-  Future<void> save(String name, Future<void> Function() store) async {
+  /// in it if that does not work. [item] goes to the [PlanReceiver] instead, if
+  /// there is one.
+  Future<void> save(
+      String name, Object item, Future<void> Function() store) async {
+    final receiver = PlanReceiver.of(context);
+    if (receiver != null) {
+      final navigator = Navigator.of(context);
+      if (await receiver.onItem(item) && mounted) navigator.pop();
+      return;
+    }
     setState(() {
       saving = true;
       _failure = null;
@@ -136,7 +147,7 @@ mixin PlanEditor<W extends ConsumerStatefulWidget> on ConsumerState<W> {
           ],
           BusyButton(
             key: const ValueKey('save_item'),
-            label: 'Save',
+            label: PlanReceiver.of(context) == null ? 'Save' : 'Continue',
             busyLabel: 'Saving',
             busy: saving,
             onPressed: onSave,
@@ -161,6 +172,19 @@ mixin PlanEditor<W extends ConsumerStatefulWidget> on ConsumerState<W> {
                 },
         ),
       );
+}
+
+/// Takes a new plan from an editor below it, instead of the open trip
+class PlanReceiver extends InheritedWidget {
+  /// True closes the editor.
+  final Future<bool> Function(Object item) onItem;
+  const PlanReceiver({super.key, required this.onItem, required super.child});
+
+  static PlanReceiver? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PlanReceiver>();
+
+  @override
+  bool updateShouldNotify(PlanReceiver oldWidget) => false;
 }
 
 String formatTime(TimeOfDay time) =>

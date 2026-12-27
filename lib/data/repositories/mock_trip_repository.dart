@@ -690,6 +690,11 @@ class MockTripRepository implements TripRepository {
           groupPartyName: saved.groupPartyName,
           groupPartyColor: saved.groupPartyColor,
           groupDefaultVisibility: saved.groupDefaultVisibility,
+          isCoordinated: saved.isCoordinated,
+          coordinatorIds: saved.coordinatorIds,
+          travelers: saved.travelers,
+          travelerUserIds: saved.travelerUserIds,
+          journeyNotNeeded: saved.journeyNotNeeded,
         ));
   }
 
@@ -751,7 +756,7 @@ class MockTripRepository implements TripRepository {
     }
     final idx = _trips.indexWhere((t) => t.id == tripId);
     if (idx != -1 && _trips[idx].groupId == groupId) {
-      _trips[idx] = _trips[idx].copyWith(clearGroup: true, updatedAt: now);
+      _trips[idx] = _trips[idx].withoutGroup().copyWith(updatedAt: now);
       _tripsController.add(List.unmodifiable(_trips));
     }
   }
@@ -770,24 +775,18 @@ class MockTripRepository implements TripRepository {
 
   @override
   Future<void> leaveTrip(String tripId, String userId) async {
-    final idx = _trips.indexWhere((t) => t.id == tripId);
-    if (idx == -1) return;
-    final trip = _trips[idx];
-    final members = Map.of(trip.members)..remove(userId);
-    var ownerId = trip.ownerId;
-    if (ownerId == userId) {
-      final next = nextTripOwner(members);
-      if (next == null) throw StateError('Nobody to hand the trip to');
-      members[next] = MemberRole.owner;
-      ownerId = next;
-    }
-    _trips[idx] = trip.copyWith(
-      ownerId: ownerId,
-      members: members,
-      updatedAt: DateTime.now(),
-    );
-    _tripsController.add(List.unmodifiable(_trips));
+    final trip = await getTripById(tripId);
+    if (trip == null || trip.getRole(userId) == null) return;
+    _saveTrip(tripLeftBy(
+      trip,
+      userId,
+      groupOwnerId: _groups[trip.groupId]?.effectiveOwnerUserId,
+    ));
   }
+
+  @override
+  Future<void> removeFromTrip(String tripId, String userId) =>
+      leaveTrip(tripId, userId);
 
   Stream<List<PhotoAlbum>> _watchPhotoAlbums(
     bool Function(PhotoAlbum) test,
@@ -867,7 +866,7 @@ class MockTripRepository implements TripRepository {
   @override
   Future<bool> joinTripWithCode(String inviteCode, String userId) async {
     final trip = await getTripByInviteCode(inviteCode);
-    if (trip == null) return false;
+    if (trip == null || trip.isCoordinated) return false;
     if (trip.members.containsKey(userId)) return true;
 
     final updatedMembers = Map<String, MemberRole>.from(trip.members);
@@ -1346,14 +1345,311 @@ class MockTripRepository implements TripRepository {
   @override
   Future<void> transferGroupOwnership(
     String groupId,
-    String newOwnerUserId,
-  ) async {
+    String newOwnerUserId, {
+    bool staysCoordinator = true,
+  }) async {
     final group = _groups[groupId];
     ensureGroupIsActive(group);
     ensureCanTransferGroup(group!, newOwnerUserId);
+    final old = group.effectiveOwnerUserId;
+    for (final party in group.partyTrips.values.where((p) => p.isCoordinated)) {
+      if (!staysCoordinator) _cancelInvites(party.tripId);
+      final trip = await getTripById(party.tripId);
+      final after = trip == null
+          ? null
+          : transferredTrip(trip, old, newOwnerUserId,
+              staysCoordinator: staysCoordinator);
+      if (after != null) _saveTrip(after);
+    }
+    _storeGroup(transferredGroup(
+      _groups[groupId]!,
+      newOwnerUserId,
+      staysCoordinator: staysCoordinator,
+      now: DateTime.now(),
+    ));
+  }
+
+  // --- Coordination ---
+
+  final Map<String, Map<String, Map<String, String>>> _emails = {};
+  final Map<String, Map<String, OpenInvite>> _openInvites = {};
+  final Map<String, PersonalInvite> _personalInvites = {};
+  final _coordinationChanged = StreamController<void>.broadcast();
+
+  Stream<T> _watchCoordination<T>(T Function() current) =>
+      Stream.multi((out) {
+        out.add(current());
+        final sub =
+            _coordinationChanged.stream.listen((_) => out.add(current()));
+        out.onCancel = sub.cancel;
+      });
+
+  void _cancelInvites(String tripId) {
+    for (final open in (_openInvites.remove(tripId) ?? const {}).values) {
+      _personalInvites.remove(open.code);
+    }
+    _coordinationChanged.add(null);
+  }
+
+  void _endInvitations(String groupId, String tripId) {
+    _emails[groupId]?.remove(tripId);
+    _cancelInvites(tripId);
+  }
+
+  Future<Trip> _tripInGroup(String tripId) async =>
+      await getTripById(tripId) ??
+      (throw StateError('This trip no longer exists.'));
+
+  @override
+  Future<Trip> addCoordinatedTrip({
+    required String groupId,
+    required Trip trip,
+    required String partyName,
+    required String partyColorHex,
+    Map<String, String> emails = const {},
+  }) async {
+    final group = _groups[groupId];
+    ensureGroupIsActive(group);
+    final saved = await getTripById(trip.id);
+    if (saved != null) return saved;
+    final link = buildCoordinatedTrip(
+      group: group!,
+      trip: trip,
+      partyName: partyName,
+      partyColorHex: partyColorHex,
+      now: DateTime.now(),
+    );
+    _storeGroup(link.group);
+    if (emails.isNotEmpty) (_emails[groupId] ??= {})[trip.id] = {...emails};
+    _coordinationChanged.add(null);
+    return createTrip(link.trip);
+  }
+
+  @override
+  Future<void> updateTravelers(
+    Trip trip,
+    List<Traveler> travelers, {
+    Map<String, String>? emails,
+  }) async {
+    final kept = {for (final t in travelers) t.id};
+    for (final MapEntry(key: userId, value: id)
+        in trip.travelerUserIds.entries) {
+      if (!kept.contains(id)) await removeFromTrip(trip.id, userId);
+    }
+    for (final gone in trip.travelers.where((t) => !kept.contains(t.id))) {
+      await cancelTravelerInvite(trip.id, gone.id);
+    }
+    _saveTrip((await _tripInGroup(trip.id)).copyWith(travelers: travelers));
+    if (emails != null && trip.isInGroup) {
+      (_emails[trip.groupId!] ??= {})[trip.id] = {
+        for (final MapEntry(:key, :value) in emails.entries)
+          if (kept.contains(key) && value.trim().isNotEmpty) key: value.trim(),
+      };
+      _coordinationChanged.add(null);
+    }
+  }
+
+  @override
+  Stream<Map<String, Map<String, String>>> watchTravelerEmails(
+    String groupId,
+  ) =>
+      _watchCoordination(() => {...?_emails[groupId]});
+
+  @override
+  Future<void> allowCoordination(String tripId) async {
+    final trip = await _tripInGroup(tripId);
+    final group = _groups[trip.groupId];
+    ensureGroupIsActive(group);
+    _saveTrip(trip.coordinatedBy(group!));
+  }
+
+  @override
+  Future<void> endCoordination(String tripId) async {
+    _cancelInvites(tripId);
+    _saveTrip((await _tripInGroup(tripId)).withoutCoordination());
+  }
+
+  @override
+  Future<void> makeTravelerOwner(String tripId, String userId) async {
+    final trip = await _tripInGroup(tripId);
+    ensureHasJoined(trip, userId);
+    _saveTrip(trip.ownedBy(userId));
+  }
+
+  @override
+  Future<void> setJourneyNotNeeded(String tripId, List<String> ways) async =>
+      _saveTrip((await _tripInGroup(tripId)).copyWith(journeyNotNeeded: ways));
+
+  @override
+  Stream<bool> watchPlansLoaded(String id, {bool ofGroup = false}) =>
+      Stream.value(true);
+
+  @override
+  Stream<Map<String, OpenInvite>> watchOpenInvites(String tripId) =>
+      _watchCoordination(() => {...?_openInvites[tripId]});
+
+  @override
+  Future<void> inviteTraveler(PersonalInvite invite) async {
+    await cancelTravelerInvite(invite.tripId!, invite.travelerId!);
+    _personalInvites[invite.code] = invite;
+    (_openInvites[invite.tripId!] ??= {})[invite.travelerId!] =
+        OpenInvite(code: invite.code, createdAt: invite.createdAt);
+    _coordinationChanged.add(null);
+  }
+
+  @override
+  Future<void> cancelTravelerInvite(String tripId, String travelerId) async {
+    final open = _openInvites[tripId]?.remove(travelerId);
+    _personalInvites.remove(open?.code);
+    _coordinationChanged.add(null);
+  }
+
+  @override
+  Future<PersonalInvite?> getPersonalInvite(String code) async =>
+      _personalInvites[code.trim().toUpperCase()];
+
+  void _markUsed(PersonalInvite invite, String userId) =>
+      _personalInvites[invite.code] = PersonalInvite.fromMap(invite.code, {
+        ...invite.toMap(),
+        'createdAt': invite.createdAt.toIso8601String(),
+        'usedBy': userId,
+      });
+
+  @override
+  Future<bool> acceptTravelerInvite(String code, String userId) async {
+    final invite = await getPersonalInvite(code);
+    final trip = await getTripById(invite?.tripId ?? '');
+    if (invite == null || trip == null) return false;
+    if (trip.getRole(userId) != null && !trip.coordinatorIds.contains(userId)) {
+      return true;
+    }
+    final mayInvite = invite.createdBy == trip.ownerId ||
+        (_groups[trip.groupId]?.isCoordinator(invite.createdBy) ?? false);
+    if (!trip.isCoordinated ||
+        !mayInvite ||
+        userId == trip.ownerId ||
+        !invite.isUsable(DateTime.now())) {
+      return false;
+    }
+    _markUsed(invite, userId);
+    _openInvites[trip.id]?.remove(invite.travelerId);
+    _coordinationChanged.add(null);
+    _saveTrip(trip.copyWith(
+      members: {...trip.members, userId: invite.role},
+      coordinatorIds: [
+        for (final id in trip.coordinatorIds)
+          if (id != userId) id,
+      ],
+      travelerUserIds: {...trip.travelerUserIds, userId: invite.travelerId!},
+    ));
+    return true;
+  }
+
+  @override
+  Future<void> inviteCoordinator(PersonalInvite invite) async {
+    final group = _groups[invite.groupId];
+    ensureGroupIsActive(group);
+    final owner = group!.effectiveOwnerUserId;
+    if (!group.coordinators.containsKey(owner)) {
+      _storeGroup(group.copyWith(coordinators: {
+        ...group.coordinators,
+        owner: GroupCoordinator(
+          name: invite.coordinatorNames.firstOrNull ?? 'Owner',
+          joinedAt: DateTime.now(),
+        ),
+      }));
+    }
+    _personalInvites[invite.code] = invite;
+    _coordinationChanged.add(null);
+  }
+
+  @override
+  Stream<List<PersonalInvite>> watchCoordinatorInvites(
+          String groupId, String userId) =>
+      _watchCoordination(() => [
+            for (final invite in _personalInvites.values)
+              if (invite.isForCoordinator &&
+                  invite.groupId == groupId &&
+                  invite.createdBy == userId &&
+                  invite.usedBy == null)
+                invite,
+          ]);
+
+  @override
+  Future<void> cancelCoordinatorInvite(String code) async {
+    _personalInvites.remove(code);
+    _coordinationChanged.add(null);
+  }
+
+  @override
+  Future<bool> acceptCoordinatorInvite(
+    String code,
+    String userId, {
+    required String name,
+  }) async {
+    final invite = await getPersonalInvite(code);
+    final group = _groups[invite?.groupId];
+    if (invite == null || !invite.isForCoordinator || group == null) {
+      return false;
+    }
+    if (!group.isCoordinator(userId)) {
+      if (!invite.isUsable(DateTime.now()) ||
+          invite.createdBy != group.effectiveOwnerUserId) {
+        return false;
+      }
+      _markUsed(invite, userId);
+      _storeGroup(group
+          .copyWith(coordinators: {
+            ...group.coordinators,
+            userId: GroupCoordinator(name: name, joinedAt: DateTime.now()),
+          })
+          .withParties(group.partyTrips));
+    }
+    await syncCoordinators(group.id, userId);
+    return true;
+  }
+
+  @override
+  Future<void> syncCoordinators(String groupId, String userId) async {
+    final group = _groups[groupId];
+    if (group == null || group.isDissolved || !group.isCoordinator(userId)) {
+      return;
+    }
+    for (final id in group.partyTrips.keys) {
+      final trip = await getTripById(id);
+      if (trip == null || !trip.isCoordinated) continue;
+      if (trip.getRole(userId) == null) {
+        _saveTrip(trip.copyWith(
+          members: {...trip.members, userId: MemberRole.editor},
+          coordinatorIds: [...trip.coordinatorIds, userId],
+        ));
+      }
+    }
+  }
+
+  @override
+  Future<void> removeCoordinator(
+    String groupId,
+    String userId, {
+    String? newGroupCode,
+  }) async {
+    final group = _groups[groupId];
+    ensureGroupIsActive(group);
+    if (group!.isOwnedBy(userId)) {
+      throw StateError('Hand over the group first.');
+    }
     _storeGroup(group
-        .copyWith(ownerUserId: newOwnerUserId, updatedAt: DateTime.now())
+        .copyWith(coordinators: {...group.coordinators}..remove(userId))
         .withParties(group.partyTrips));
+    for (final id in group.partyTrips.keys) {
+      final trip = await getTripById(id);
+      if (trip == null || !trip.isCoordinated) continue;
+      if (newGroupCode != null) _cancelInvites(id);
+      if (trip.coordinatorIds.contains(userId)) {
+        await removeFromTrip(id, userId);
+      }
+    }
+    if (newGroupCode != null) await resetGroupInviteCode(group, newGroupCode);
   }
 
   bool _hasGroupItems(String groupId) =>
@@ -1397,6 +1693,11 @@ class MockTripRepository implements TripRepository {
     if (group != null && !group.isDissolved) return false;
     if (group != null) {
       for (final a in [...?_groupActivities[groupId]]) {
+        if (a.ownedByCoordinators && a.appliesToParty(tripId)) {
+          (_activities[tripId] ??= [])
+            ..removeWhere((p) => p.id == a.id)
+            ..add(a.copyWith(tripId: tripId, clearGroupItemFields: true));
+        }
         if (a.ownerTripId != tripId) continue;
         _activities[tripId]?.removeWhere((p) => p.id == a.id);
         await downgradeGroupActivity(
@@ -1406,6 +1707,11 @@ class MockTripRepository implements TripRepository {
         );
       }
       for (final s in [...?_groupStays[groupId]]) {
+        if (s.ownedByCoordinators && s.appliesToParty(tripId)) {
+          (_stays[tripId] ??= [])
+            ..removeWhere((p) => p.id == s.id)
+            ..add(s.copyWith(tripId: tripId, clearGroupItemFields: true));
+        }
         if (s.ownerTripId != tripId) continue;
         _stays[tripId]?.removeWhere((p) => p.id == s.id);
         await downgradeGroupStay(
@@ -1415,6 +1721,11 @@ class MockTripRepository implements TripRepository {
         );
       }
       for (final f in [...?_groupFlights[groupId]]) {
+        if (f.ownedByCoordinators && f.appliesToParty(tripId)) {
+          (_flights[tripId] ??= [])
+            ..removeWhere((p) => p.id == f.id)
+            ..add(f.copyWith(tripId: tripId, clearGroupItemFields: true));
+        }
         if (f.ownerTripId != tripId) continue;
         _flights[tripId]?.removeWhere((p) => p.id == f.id);
         await downgradeGroupFlight(
@@ -1428,6 +1739,7 @@ class MockTripRepository implements TripRepository {
       }
     }
     _takeBackPhotoAlbums(groupId, tripId);
+    _endInvitations(groupId, tripId);
     _unlinkParty(groupId, tripId);
     return true;
   }
@@ -1524,6 +1836,7 @@ class MockTripRepository implements TripRepository {
       );
     }
     _takeBackPhotoAlbums(groupId, tripId);
+    _endInvitations(groupId, tripId);
     _unlinkParty(groupId, tripId);
   }
 
@@ -1599,12 +1912,15 @@ class MockTripRepository implements TripRepository {
     required Activity activity,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     final promoted = activity.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: activity.tripId,
+      ownerTripId: ownedByCoordinators ? null : activity.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],
@@ -1631,13 +1947,16 @@ class MockTripRepository implements TripRepository {
     required Stay stay,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     // Linked check-in/out activities stay personal by design!
     final promoted = stay.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: stay.tripId,
+      ownerTripId: ownedByCoordinators ? null : stay.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],
@@ -1663,13 +1982,16 @@ class MockTripRepository implements TripRepository {
     required Flight flight,
     required String ownerPartyName,
     List<String>? participantTripIds,
+    bool ownedByCoordinators = false,
   }) async {
     final now = DateTime.now();
     // Linked airport transfers stay personal by design!
     final promoted = flight.copyWith(
+      tripId: ownedByCoordinators ? groupId : null,
       isVisibleToGroup: true,
       groupId: groupId,
-      ownerTripId: flight.tripId,
+      ownerTripId: ownedByCoordinators ? null : flight.tripId,
+      ownedByCoordinators: ownedByCoordinators,
       ownerPartyName: ownerPartyName,
       participantTripIds: participantTripIds,
       excludedTripIds: const [],

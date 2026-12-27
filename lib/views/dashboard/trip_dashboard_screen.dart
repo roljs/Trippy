@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/coordination.dart';
 import '../../services/offline/offline_sync_service.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/travel_wallet_providers.dart';
@@ -160,7 +161,14 @@ class _MyTrips extends ConsumerWidget {
       );
     }
 
-    final groups = tripsByTime(trips, ref.watch(currentTimeProvider));
+    final userId = ref.watch(currentUserIdProvider);
+    final groups = tripsByTime(
+        [...trips.where((t) => !t.isCoordinatedBy(userId))],
+        ref.watch(currentTimeProvider));
+    final coordinated = {
+      for (final trip in trips)
+        if (trip.isCoordinatedBy(userId)) trip.groupId!,
+    };
     void open(Trip trip) {
       ref.read(activeTripIdProvider.notifier).selectTrip(trip.id);
       onTripSelected?.call();
@@ -180,6 +188,11 @@ class _MyTrips extends ConsumerWidget {
           for (final trip in list)
             _TripCard(trip: trip, onOpen: () => open(trip)),
         ],
+      if (coordinated.isNotEmpty) ...[
+        const GroupTitle('Trips you coordinate'),
+        for (final groupId in coordinated)
+          _CoordinatedGroup(groupId: groupId, onOpen: open),
+      ],
     ];
     return LayoutBuilder(builder: (context, box) {
       if (box.maxWidth < 860 || now.isEmpty || rest.isEmpty) {
@@ -191,6 +204,66 @@ class _MyTrips extends ConsumerWidget {
         Expanded(child: PageList(maxWidth: 560, children: rest)),
       ]);
     });
+  }
+}
+
+/// The trips the user plans for others in one group, by traveler
+class _CoordinatedGroup extends ConsumerStatefulWidget {
+  final String groupId;
+  final ValueChanged<Trip> onOpen;
+  const _CoordinatedGroup({required this.groupId, required this.onOpen});
+
+  @override
+  ConsumerState<_CoordinatedGroup> createState() => _CoordinatedGroupState();
+}
+
+class _CoordinatedGroupState extends ConsumerState<_CoordinatedGroup> {
+  bool _open = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final userId = ref.watch(currentUserIdProvider);
+    final all = [
+      for (final t in ref.watch(userTripsProvider).value ?? const <Trip>[])
+        if (t.groupId == widget.groupId && t.isCoordinatedBy(userId)) t,
+    ];
+    final group = ref
+        .watch(userGroupTripsProvider)
+        .value
+        ?.where((g) => g.id == widget.groupId)
+        .firstOrNull;
+    final trips = group == null ? all : coordinatedTrips(group, all, userId);
+    final now = ref.watch(currentTimeProvider);
+    final active = ref.watch(activeTripProvider)?.id;
+    return RowBlock(children: [
+      RowEntry(
+        key: ValueKey('coordinated_group_${widget.groupId}'),
+        icon: Icons.groups_rounded,
+        title: group?.title ?? 'Group trip',
+        subtitle: [
+          trips.length == 1 ? '1 trip' : '${trips.length} trips',
+          if (group != null)
+            DateFormatters.tripDates(group.startDate, group.endDate, now: now),
+        ].join(' · '),
+        end: IconButton(
+          tooltip: _open ? 'Hide the trips' : 'Show the trips',
+          icon: Icon(
+              _open ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+          onPressed: () => setState(() => _open = !_open),
+        ),
+        onTap: () => GroupTripDetailScreen.open(context, widget.groupId),
+      ),
+      if (_open)
+        for (final trip in trips)
+          RowEntry(
+            key: ValueKey('trip_card_${trip.id}'),
+            leading: PersonMark(trip.travelerNames,
+                color: parsePartyColor(trip.groupPartyColor)),
+            title: trip.travelerNames,
+            subtitle: trip.id == active ? 'Open now' : null,
+            onTap: () => widget.onOpen(trip),
+          ),
+    ]);
   }
 }
 
@@ -275,9 +348,11 @@ class _TripCard extends ConsumerWidget {
         Text(facts, style: TideText.detail.copyWith(color: c.inkMuted)),
       ],
     );
-    final invite = TideChip('Invite',
+    final invite = TideChip(trip.isCoordinated ? 'People' : 'Invite',
         key: ValueKey('trip_invite_${trip.id}'),
-        icon: Icons.ios_share_rounded,
+        icon: trip.isCoordinated
+            ? Icons.people_outline_rounded
+            : Icons.ios_share_rounded,
         onTap: () => InvitePeopleSheet.show(context, trip));
     final menu = ActionsButton(
       key: ValueKey('trip_card_actions_${trip.id}'),

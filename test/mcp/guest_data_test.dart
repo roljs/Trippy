@@ -62,6 +62,9 @@ void main() {
         'title': 'Shared trip',
         'ownerId': 'kim',
         'members': {'kim': 'owner', 'guest': 'editor', 'ann': 'viewer'},
+        'isCoordinated': true,
+        'coordinatorIds': ['kim'],
+        'travelerUserIds': {'guest': 'p_1', 'lee': 'p_2'},
         'memberIds': ['kim', 'guest', 'ann'],
       })
       ..put('trips/other', {
@@ -75,6 +78,9 @@ void main() {
         'createdByUserId': 'kim',
         'ownerUserId': 'guest',
         'memberUserIds': ['kim', 'guest'],
+        'coordinators': {
+          'guest': {'name': 'Sam'},
+        },
         'partyTrips': {
           'kims': {'memberIds': ['kim'], 'displayName': 'Kim'},
           'own': {
@@ -100,6 +106,9 @@ void main() {
     expect(shared['members'], {'kim': 'owner', 'ann': 'editor'});
     expect(shared['memberIds'], ['kim', 'ann']);
     expect(shared['ownerId'], 'kim');
+    expect(shared['coordinatorIds'], ['kim']);
+    expect(shared['travelerUserIds'], {'ann': 'p_1', 'lee': 'p_2'});
+    expect(own.containsKey('travelerUserIds'), isFalse);
 
     final group = store.docs['trip_groups/lisbon']!.data;
     expect(group['memberUserIds'], ['kim', 'ann']);
@@ -107,6 +116,7 @@ void main() {
         {'memberIds': ['ann'], 'displayName': 'Sam', 'tripOwnerId': 'ann'});
     expect(group['createdByUserId'], 'kim');
     expect(group['ownerUserId'], 'ann');
+    expect(group['coordinators'], {'ann': {'name': 'Sam'}});
 
     expect(store.docs['trips/other']!.data['memberIds'], ['kim']);
   });
