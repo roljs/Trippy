@@ -4,10 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/attachment_upload_helper.dart';
 import '../../models/models.dart';
 import '../../services/offline/offline_sync_service.dart';
+import '../../state/travel_documents.dart';
 import '../../state/travel_wallet_providers.dart';
+import '../../state/trip_providers.dart';
 import '../ui/ui.dart';
 
 enum _Progress { waiting, saving, saved, failed }
+
+/// A file or travel document of the trip
+class _Item {
+  final String id, title, source;
+  final bool isSaved;
+  final Future<bool> Function() save;
+  const _Item(this.id,
+      {required this.title,
+      required this.source,
+      required this.isSaved,
+      required this.save});
+}
 
 /// Saves a trip on this device and shows how far it is. It starts by itself,
 /// can be paused, and tries single files again.
@@ -28,7 +42,7 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
   late final _container = ProviderScope.containerOf(context, listen: false);
 
   /// Null until the plans were read
-  List<OfflineFile>? _files;
+  List<_Item>? _files;
   final _progress = <String, _Progress>{};
   bool _failed = false;
   bool _paused = false;
@@ -43,12 +57,24 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
   Future<void> _start() async {
     setState(() => _failed = false);
     try {
-      final files = await _service.prepareTrip(widget.trip.id);
+      final files = [
+        for (final f in await _service.prepareTrip(widget.trip.id))
+          _Item(
+            f.attachment,
+            title: f.source == OfflineFile.tripPhoto
+                ? 'Trip photo'
+                : AttachmentUploadHelper.formatAttachmentLabel(f.attachment),
+            source: f.source == OfflineFile.tripPhoto ? 'Saved' : f.source,
+            isSaved: f.isSaved,
+            save: () => _service.saveFile(f),
+          ),
+        ...await _travelDocuments(),
+      ];
       if (!mounted) return;
       setState(() {
         _files = files;
         for (final file in files) {
-          _progress[file.attachment] =
+          _progress[file.id] =
               file.isSaved ? _Progress.saved : _Progress.waiting;
         }
       });
@@ -65,20 +91,46 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
     _running = true;
     for (final file in _files!) {
       if (!mounted || _paused) break;
-      if (_progress[file.attachment] == _Progress.waiting) await _save(file);
+      if (_progress[file.id] == _Progress.waiting) await _save(file);
     }
     _running = false;
     if (mounted) setState(() {});
   }
 
-  Future<void> _save(OfflineFile file) async {
-    setState(() => _progress[file.attachment] = _Progress.saving);
-    final saved = await _service.saveFile(file);
+  /// Those the user may open. Only on phones, where they are encrypted.
+  Future<List<_Item>> _travelDocuments() async {
+    final files = ref.read(travelDocumentFilesProvider);
+    if (!files.canSave) return const [];
+    final trip = widget.trip;
+    final me = ref.read(currentUserIdProvider);
+    final rights = documentRights(trip, me);
+    if (rights == DocumentRights.none) return const [];
+    final names = {for (final t in trip.documentTravelers) t.id: t.name};
+    final found = await files.data
+        .watchTrip(trip.id,
+            travelerId:
+                rights == DocumentRights.all ? null : trip.travelerIdOf(me))
+        .first;
+    return [
+      for (final d in found)
+        _Item(
+          'travel_document:${d.id}',
+          title: d.name,
+          source: names[d.travelerId] ?? 'Travel document',
+          isSaved: await files.isSaved(d),
+          save: () => files.save(d),
+        ),
+    ];
+  }
+
+  Future<void> _save(_Item file) async {
+    setState(() => _progress[file.id] = _Progress.saving);
+    final saved = await file.save();
     _container.invalidate(attachmentCachedProvider);
     _container.invalidate(attachmentThumbnailProvider);
     _container.invalidate(tripOfflineStatusProvider(widget.trip.id));
     if (!mounted) return;
-    setState(() => _progress[file.attachment] =
+    setState(() => _progress[file.id] =
         saved ? _Progress.saved : _Progress.failed);
   }
 
@@ -96,6 +148,7 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
         destructive: true);
     if (!agreed || !mounted) return;
     await _service.removeTripOfflineCache(widget.trip.id);
+    await ref.read(documentVaultProvider).remove(widget.trip.id);
     _container.invalidate(attachmentCachedProvider);
     _container.invalidate(attachmentThumbnailProvider);
     _container.invalidate(tripOfflineStatusProvider(widget.trip.id));
@@ -183,10 +236,9 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
     );
   }
 
-  Widget _row(OfflineFile file) {
+  Widget _row(_Item file) {
     final c = context.tide;
-    final photo = file.source == OfflineFile.tripPhoto;
-    final state = _progress[file.attachment]!;
+    final state = _progress[file.id]!;
     return RowEntry(
       leading: switch (state) {
         _Progress.saved =>
@@ -198,14 +250,12 @@ class _OfflineSyncDialogState extends ConsumerState<OfflineSyncDialog> {
         _Progress.failed =>
           Icon(Icons.warning_amber_rounded, size: 22, color: c.onWarningTint),
       },
-      title: photo
-          ? 'Trip photo'
-          : AttachmentUploadHelper.formatAttachmentLabel(file.attachment),
+      title: file.title,
       subtitle: switch (state) {
         _Progress.waiting => 'Waiting',
         _Progress.saving => 'Saving',
         _Progress.failed => 'Couldn\'t be downloaded',
-        _Progress.saved => photo ? 'Saved' : file.source,
+        _Progress.saved => file.source,
       },
       end: state != _Progress.failed
           ? null

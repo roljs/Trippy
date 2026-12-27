@@ -425,12 +425,25 @@ test('flow: items with every field filled in can be added, moved and edited in a
 test('flow: link a trip with 100 members and every field filled in', async () => {
   const crowd = Object.fromEntries(Array.from({ length: 98 }, (_, i) => [`p${i}`, 'viewer']));
   const big = { ...trip('x', 'xena', { xed: 'editor', ...crowd }), coverImageUrl: 'https://x.y', startLocation: 'x',
-    endLocation: 'x', notes: 'x', attachmentMeta: attachmentMeta(500) };
+    endLocation: 'x', notes: 'x', attachmentMeta: attachmentMeta(500),
+    dayCountries: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`day${i}`, ['KH', 'TH']])) };
   for (const uid of ['xena', 'xed']) {
     await seed();
     await admin(set('trips/x', big));
     await ok(commit(uid, ...joinWrites(big, { partyCount: 3 })));
   }
+});
+
+test('countries: Owners and Editors set them for a day, Viewers cannot', async () => {
+  await seed();
+  await admin(set('trips/solo', trip('solo', 'sam', { sue: 'viewer', ed: 'editor' })));
+  const day = (value) => update('trips/solo', [[['dayCountries', '2027-05-02'], value], [['updatedAt'], now]]);
+  for (const uid of ['sam', 'ed']) await ok(commit(uid, day(['KH', 'TH'])));
+  assert.deepEqual((await read('trips/solo')).dayCountries, { '2027-05-02': ['KH', 'TH'] });
+  for (const uid of ['sue', 'eve']) await denied(commit(uid, day(['VN'])));
+  await denied(commit('sam', update('trips/solo', [[['dayCountries'], 'Vietnam']])));
+  const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`day${i}`, ['KH']]));
+  await denied(commit('sam', update('trips/solo', [[['dayCountries'], many]])));
 });
 
 test('attachmentMeta: joining a trip keeps it, and cannot change it', async () => {

@@ -94,7 +94,10 @@ class _Store extends FirestoreRestClient {
   }
 
   @override
-  Future<void> removeFile(String path) async => files.remove(path);
+  Future<bool> removeFile(String path) async {
+    files.remove(path);
+    return true;
+  }
 
   @override
   Future<({Map<String, dynamic> data, String version})?> readDocument(

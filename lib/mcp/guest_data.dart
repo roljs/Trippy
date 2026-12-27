@@ -105,6 +105,15 @@ class GuestData {
           'travelerUserIds': ?swapKey(data['travelerUserIds']),
         };
       });
+      for (final doc
+          in await _store.listDocuments('${trip.path}/travel_documents')) {
+        if (doc.data['travelerId'] != guest) continue;
+        await _store.updateDocument(doc.path, {'travelerId': account});
+        await _store.updateDocument(
+            'travel_document_secrets/${doc.path.split('/').last}', {
+          'refs': [account]
+        });
+      }
       trips++;
     }
 

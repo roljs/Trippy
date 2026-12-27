@@ -8,8 +8,13 @@ import 'package:trippy/models/models.dart';
 import 'package:trippy/services/offline/attachment_cache_service.dart';
 import 'package:trippy/services/offline/attachment_storage/attachment_storage_platform.dart';
 import 'package:trippy/services/offline/attachment_storage/attachment_storage_memory.dart';
+import 'package:trippy/services/documents/document_vault.dart';
+import 'package:trippy/state/travel_documents.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/common/offline_sync_dialog.dart';
+
+import '../helpers/memory_firestore.dart';
+import '../helpers/travel_documents.dart';
 
 void main() {
   setUpAll(() {
@@ -55,6 +60,51 @@ void main() {
         createdAt: DateTime(2026, 1, 1),
         updatedAt: DateTime(2026, 1, 1),
       );
+    });
+
+    testWidgets('Travel documents are kept encrypted, only on phones', (tester) async {
+      final repo = MockTripRepository();
+      await repo.createTrip(testTrip);
+      final db = MemoryFirestore()
+        ..put('trips/trip_offline', testTrip.toMap());
+      final server = TestDocumentServer(db, 'user_current');
+      await tester.runAsync(() => server.addToTrip(
+          'trip_offline',
+          TravelDocumentKind.passport,
+          {'nationality': 'US', 'number': 'X1', 'validUntil': '2033-01-01'},
+          travelerId: 'user_current',
+          id: '0123456789abcdef'));
+      final vault = MemoryVault();
+      for (final keeps in [true, false]) {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(ProviderScope(
+          overrides: [
+            tripRepositoryProvider.overrideWithValue(repo),
+            currentUserIdProvider.overrideWithValue('user_current'),
+            travelDocumentServerProvider.overrideWithValue(server),
+            travelDocumentDataProvider
+                .overrideWithValue(TestDocumentData(server)),
+            documentVaultProvider
+                .overrideWithValue(keeps ? vault : const NoVault()),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () =>
+                      OfflineSyncDialog.show(context, trip: testTrip),
+                  child: const Text('Open Sync'),
+                ),
+              ),
+            ),
+          ),
+        ));
+        await tester.tap(find.text('Open Sync'));
+        await tester.pump();
+        await finish(tester);
+        expect(find.text('US passport'), keeps ? findsOneWidget : findsNothing);
+      }
+      expect(vault.kept.keys, ['trip_offline/0123456789abcdef']);
     });
 
     testWidgets('Saves the plans and files, and removes the files again', (tester) async {

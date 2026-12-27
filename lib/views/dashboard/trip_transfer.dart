@@ -49,7 +49,7 @@ Future<void> _export(BuildContext context,
   try {
     final (done, json) = await export();
     if (!context.mounted) return;
-    showMessage(context, done,
+    showMessage(context, '$done. Travel documents are not included.',
         action: 'Copy',
         onAction: () => Clipboard.setData(ClipboardData(text: json)));
   } catch (e) {

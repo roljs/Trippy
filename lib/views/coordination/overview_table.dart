@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/date_formatters.dart';
 import '../../models/models.dart';
+import '../../state/group_documents.dart';
 import '../../state/group_logistics.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/trip_providers.dart';
@@ -71,6 +72,7 @@ class OverviewTable extends ConsumerWidget {
       for (final t in ref.watch(userTripsProvider).value ?? const <Trip>[])
         t.id: t,
     };
+    final usesDocuments = ref.watch(usesDocumentsProvider(groupId));
     final line = BorderSide(color: context.tide.line);
     return PageList(maxWidth: 1160, children: [
       OverviewSummary(parties: parties, gaps: gaps),
@@ -92,6 +94,7 @@ class OverviewTable extends ConsumerWidget {
                 'Getting there',
                 'Stays',
                 'Going home',
+                'Documents',
                 'Bookings',
               ])
                 Padding(
@@ -102,7 +105,8 @@ class OverviewTable extends ConsumerWidget {
                 ),
             ]),
             for (final party in parties)
-              _row(context, party, gaps[party.tripId]!, trips[party.tripId]),
+              _row(context, party, gaps[party.tripId]!, trips[party.tripId],
+                  usesDocuments: usesDocuments),
           ],
         ),
       ),
@@ -110,7 +114,8 @@ class OverviewTable extends ConsumerWidget {
   }
 
   TableRow _row(BuildContext context, PartyPlans party,
-      List<LogisticsGap> gaps, Trip? trip) {
+      List<LogisticsGap> gaps, Trip? trip,
+      {required bool usesDocuments}) {
     LogisticsGap? gap(GapKind kind) =>
         gaps.where((g) => g.kind == kind).firstOrNull;
     final who = InkWell(
@@ -148,12 +153,13 @@ class OverviewTable extends ConsumerWidget {
               ? Icons.cloud_off_outlined
               : Icons.visibility_outlined,
         )),
-        for (var i = 0; i < 4; i++) const SizedBox.shrink(),
+        for (var i = 0; i < 5; i++) const SizedBox.shrink(),
       ]);
     }
     final journey = party.journey;
     final nights = nightsNeeded(party);
     final missing = gap(GapKind.nights);
+    final documents = gap(GapKind.documents);
     final reference = gap(GapKind.reference);
     final planned = gap(GapKind.notBooked);
     return TableRow(
@@ -177,6 +183,19 @@ class OverviewTable extends ConsumerWidget {
         ),
         _way(context, party, gap(GapKind.wayBack), journey.back.firstOrNull,
             (l) => l.departs),
+        _cell(
+          context,
+          documents != null
+              ? BadgeTone.warn
+              : usesDocuments
+                  ? BadgeTone.ok
+                  : BadgeTone.plain,
+          documents == null
+              ? (usesDocuments ? 'Nothing missing' : 'None added yet')
+              : '${documents.items.length} missing',
+          documents?.text,
+          documents == null ? null : () => onGap(party, documents),
+        ),
         _cell(
           context,
           reference != null

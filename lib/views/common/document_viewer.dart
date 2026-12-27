@@ -29,6 +29,9 @@ class ViewedDocument {
   String get name =>
       title ?? AttachmentUploadHelper.formatAttachmentLabel(attachment);
 
+  /// Neither saved nor given to other apps
+  bool get isPrivate => false;
+
   String get url => AttachmentUploadHelper.extractUrlOrPath(attachment);
   bool get isImage => AttachmentCacheService.isImage(url);
   bool get isPdf => AttachmentCacheService.isPdf(url);
@@ -403,7 +406,16 @@ class _DocumentPageState extends State<_DocumentPage> {
               Text(widget.document.name,
                   textAlign: TextAlign.center, style: TideText.heading),
               const SizedBox(height: TideSpace.s2),
-              if (_isSaved)
+              if (widget.document.isPrivate)
+                Text(
+                  _isSaved
+                      ? 'This kind of file can\'t be shown here.'
+                      : 'It couldn\'t be opened. Check your connection and '
+                          'try again.',
+                  textAlign: TextAlign.center,
+                  style: TideText.body.copyWith(color: c.inkMuted),
+                )
+              else if (_isSaved)
                 const StatusBadge('Saved on this device',
                     icon: Icons.check_rounded, tone: BadgeTone.ok)
               else
@@ -415,7 +427,7 @@ class _DocumentPageState extends State<_DocumentPage> {
                   textAlign: TextAlign.center,
                   style: TideText.body.copyWith(color: c.inkMuted),
                 ),
-              if (_isSaved || online) ...[
+              if (!widget.document.isPrivate && (_isSaved || online)) ...[
                 const SizedBox(height: TideSpace.s4),
                 SizedBox(
                   width: double.infinity,
@@ -426,7 +438,7 @@ class _DocumentPageState extends State<_DocumentPage> {
                   ),
                 ),
               ],
-              if (!_isSaved && online) ...[
+              if (!_isSaved && (online || widget.document.isPrivate)) ...[
                 const SizedBox(height: TideSpace.s1),
                 TextButton(
                     onPressed: _load, child: const Text('Try again')),

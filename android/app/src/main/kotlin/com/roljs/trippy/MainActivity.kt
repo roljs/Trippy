@@ -1,15 +1,21 @@
 package com.roljs.trippy
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
+import androidx.exifinterface.media.ExifInterface
 import com.android.installreferrer.api.InstallReferrerClient
 import com.android.installreferrer.api.InstallReferrerStateListener
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -71,6 +77,51 @@ class MainActivity : FlutterActivity() {
             "trippy/install",
         ).setMethodCallHandler { call, result ->
             if (call.method == "invite") inviteFromInstall(result) else result.notImplemented()
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "trippy/passport_text",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "lines") {
+                linesIn(call.arguments<ByteArray>() ?: ByteArray(0), result)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    /**
+     * The lines of text in a picture, turned either way it was taken. All of it
+     * happens on this phone, and nothing is written to a file.
+     */
+    private fun linesIn(bytes: ByteArray, result: MethodChannel.Result) {
+        copier.execute {
+            try {
+                val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+                val longest = maxOf(size.outWidth, size.outHeight)
+                require(longest > 0)
+                val bitmap = BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size,
+                    BitmapFactory.Options().apply {
+                        // Large enough for the small print, without running out of memory
+                        inSampleSize = maxOf(1, Integer.highestOneBit(longest / 2400))
+                    },
+                )!!
+                val turn = ExifInterface(ByteArrayInputStream(bytes)).rotationDegrees
+                val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                reader.process(InputImage.fromBitmap(bitmap, turn))
+                    .addOnSuccessListener { text ->
+                        result.success(text.textBlocks.flatMap { it.lines }.map { it.text })
+                    }
+                    .addOnFailureListener { result.error("unreadable", null, null) }
+                    .addOnCompleteListener {
+                        reader.close()
+                        bitmap.recycle()
+                    }
+            } catch (_: Throwable) {
+                runOnUiThread { result.error("unreadable", null, null) }
+            }
         }
     }
 

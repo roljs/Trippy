@@ -496,6 +496,7 @@ class FirestoreTripRepository implements TripRepository {
     'travelers',
     'travelerUserIds',
     'journeyNotNeeded',
+    'dayCountries',
   };
 
   /// Tells the group what it may know about the trip, as both are now.
@@ -793,6 +794,27 @@ class FirestoreTripRepository implements TripRepository {
       updatedAt: DateTime.now(),
     );
     await updateTrip(updated);
+  }
+
+  @override
+  Future<void> updateDayCountries(
+    String tripId,
+    Map<DateTime, List<String>> countries, {
+    Map<DateTime, List<String>> places = const {},
+  }) {
+    final now = DateTime.now().toIso8601String();
+    // Day by day, so that others can change other days at the same moment
+    return _tripDoc(tripId).update({
+      for (final MapEntry(:key, :value) in countries.entries)
+        FieldPath(['dayCountries', Trip.dateToKey(key)]):
+            value.isEmpty ? FieldValue.delete() : value,
+      for (final MapEntry(:key, :value) in places.entries)
+        FieldPath(['dayLocations', Trip.dateToKey(key)]):
+            value.isEmpty ? FieldValue.delete() : value,
+      FieldPath(['updatedAt']): now,
+      FieldPath(['lastModifiedAt']): now,
+      FieldPath(['lastModifiedSource']): 'ui',
+    });
   }
 
   // --- Stays ---

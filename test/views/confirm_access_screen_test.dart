@@ -10,6 +10,7 @@ import 'package:trippy/data/repositories/mock_trip_repository.dart';
 import 'package:trippy/models/access_request.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/state/confirm_providers.dart';
+import 'package:trippy/state/travel_documents.dart';
 import 'package:trippy/state/trip_providers.dart';
 import 'package:trippy/views/onboarding/confirm_access_screen.dart';
 
@@ -55,7 +56,26 @@ class _Repo extends MockTripRepository {
   final groups = <String, TripGroup>{};
 }
 
+class _Documents extends TravelDocumentServer {
+  final used = <String>[];
+  _Documents() : super('http://test', idToken: (() async => 'token'));
+
+  @override
+  Future<TravelDocument> use(String passportId, String tripId,
+      {required String travelerId, List<String>? countries}) async {
+    used.add('$passportId in $tripId for $travelerId: $countries');
+    return _passport;
+  }
+}
+
+final _passport = TravelDocument(
+    id: 'p',
+    kind: TravelDocumentKind.passport,
+    nationality: 'US',
+    updatedAt: DateTime(2027));
+
 void main() {
+  late _Documents documents;
   late _Repo repo;
   late AccessRequest? request;
   late List<Map<String, dynamic>> sent;
@@ -66,6 +86,7 @@ void main() {
     status = 200;
     sent = [];
     repo = _Repo();
+    documents = _Documents();
     // FakeUser is "ann", who coordinates this group with Ben
     repo.groups['g'] = TripGroup(
       id: 'g',
@@ -114,6 +135,8 @@ void main() {
       overrides: [
         pendingConfirmProvider.overrideWith(_Asked.new),
         tripRepositoryProvider.overrideWithValue(repo),
+        travelDocumentServerProvider.overrideWithValue(documents),
+        passportsProvider.overrideWith((ref) => Stream.value([_passport])),
         authServiceProvider.overrideWithValue(auth),
         authStateChangesProvider.overrideWith((ref) => const Stream.empty()),
         accessRequestServiceProvider.overrideWithValue(
@@ -175,6 +198,32 @@ void main() {
       expect(repo.done, [done]);
       expect(key('confirm_done'), findsOneWidget);
     }
+  });
+
+  testWidgets('a passport: names who can open it, and uses it as the user',
+      (tester) async {
+    const asked = AccessRequest(AccessAction.usePassport,
+        tripId: 't',
+        groupId: 'g',
+        documentId: 'p',
+        travelerId: 'p1',
+        countries: ['PT', 'ES']);
+    await open(tester, asked);
+    expect(find.text('Use your US passport in Leo · Lisbon offsite?'),
+        findsOneWidget);
+    expect(
+        find.textContaining('It is for Leo in Portugal & Spain. Leo can then '
+            'open it, with its number and picture.'),
+        findsOneWidget);
+    await tap(tester, 'confirm_yes');
+    expect(documents.used, ['p in t for p1: [PT, ES]']);
+    expect(find.text('The passport is in the trip now'), findsOneWidget);
+
+    // Not one of this account
+    documents.used.clear();
+    await open(tester, const AccessRequest(AccessAction.usePassport,
+        tripId: 't', documentId: 'other', travelerId: 'p1'));
+    expect(key('confirm_ended'), findsOneWidget);
   });
 
   testWidgets('leaving changes nothing', (tester) async {

@@ -105,7 +105,7 @@ final itineraryViewModeProvider =
 enum Destination { day, itinerary, plans, trips }
 
 /// The lists of [Destination.plans].
-enum PlansSection { flights, stays, activities }
+enum PlansSection { flights, stays, activities, docs }
 
 class NavigationNotifier extends Notifier<Destination> {
   @override

@@ -290,7 +290,11 @@ void main() {
 
   group('deleting an account', () {
     AccountDeletion deletion() => AccountDeletion(
-        trips: repo, removeFiles: (_) async {}, removeOwnData: (_) async {});
+        trips: repo,
+        removeFiles: (_) async {},
+        removeOwnData: (_) async {},
+        removeTravelDocuments: () async {},
+        tidyTravelDocuments: (_) async {});
 
     test('hands the group to the co-manager, and no trip is lost', () async {
       await seedCoordinated(repo, travelers: ['Leo', 'Kim'], coManager: true);

@@ -1,3 +1,4 @@
+import '../core/utils/countries.dart';
 import 'attachment_meta.dart';
 import 'group_trip.dart';
 import 'member_role.dart';
@@ -15,6 +16,10 @@ class Trip {
   final MemberRole defaultInviteRole; // Role assigned to users joining with inviteCode
   final Map<String, MemberRole> members; // userId -> MemberRole
   final Map<String, List<String>> dayLocations; // "YYYY-MM-DD" -> List of location names
+
+  /// "YYYY-MM-DD" -> codes of countries, the main one first. Days without an
+  /// entry follow from the plans; see `countriesByDay`.
+  final Map<String, List<String>> dayCountries;
   final String? startLocation; // e.g. "San Francisco" or origin city
   final String? endLocation; // e.g. "San Francisco" or return city
   final String? notes;
@@ -58,6 +63,7 @@ class Trip {
     this.defaultInviteRole = MemberRole.editor,
     required this.members,
     this.dayLocations = const {},
+    this.dayCountries = const {},
     this.startLocation,
     this.endLocation,
     this.notes,
@@ -117,6 +123,10 @@ class Trip {
     return null;
   }
 
+  /// Those that somebody chose for the day, the main one first
+  List<String> countriesOn(DateTime d) =>
+      dayCountries[dateToKey(d)] ?? const [];
+
   MemberRole? getRole(String userId) {
     if (userId == ownerId) return MemberRole.owner;
     return members[userId];
@@ -139,6 +149,7 @@ class Trip {
     MemberRole? defaultInviteRole,
     Map<String, MemberRole>? members,
     Map<String, List<String>>? dayLocations,
+    Map<String, List<String>>? dayCountries,
     String? startLocation,
     String? endLocation,
     String? notes,
@@ -173,6 +184,7 @@ class Trip {
       defaultInviteRole: defaultInviteRole ?? this.defaultInviteRole,
       members: members ?? this.members,
       dayLocations: dayLocations ?? this.dayLocations,
+      dayCountries: dayCountries ?? this.dayCountries,
       startLocation: startLocation ?? this.startLocation,
       endLocation: endLocation ?? this.endLocation,
       notes: notes ?? this.notes,
@@ -200,6 +212,19 @@ class Trip {
     );
   }
 
+  /// Leaves out what is no country, as from a file somebody changed
+  static Map<String, List<String>> _countriesFrom(Object? value) {
+    final days = <String, List<String>>{};
+    for (final MapEntry(:key, :value) in (value is Map ? value : {}).entries) {
+      final codes = {
+        for (final code in value is List ? value : const [])
+          ?Country.byCode('$code')?.code,
+      };
+      if (codes.isNotEmpty) days['$key'] = codes.toList();
+    }
+    return days;
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -214,6 +239,7 @@ class Trip {
       'members': members.map((key, value) => MapEntry(key, value.toJson())),
       'memberIds': <String>{ownerId, ...members.keys}.toList(),
       'dayLocations': dayLocations.map((k, v) => MapEntry(k, List<dynamic>.from(v))),
+      if (dayCountries.isNotEmpty) 'dayCountries': dayCountries,
       if (startLocation != null) 'startLocation': startLocation,
       if (endLocation != null) 'endLocation': endLocation,
       if (notes != null) 'notes': notes,
@@ -268,6 +294,7 @@ class Trip {
       defaultInviteRole: MemberRole.fromString(map['defaultInviteRole'] as String?),
       members: parsedMembers,
       dayLocations: parsedDayLocations,
+      dayCountries: _countriesFrom(map['dayCountries']),
       startLocation: map['startLocation'] as String?,
       endLocation: map['endLocation'] as String?,
       notes: map['notes'] as String?,

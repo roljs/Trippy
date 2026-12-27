@@ -8,10 +8,12 @@ import '../../services/offline/attachment_cache_service.dart';
 import '../../state/account_deletion.dart';
 import '../../state/display_providers.dart';
 import '../../state/onboarding_providers.dart';
+import '../../state/travel_documents.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
+import '../documents/passports_screen.dart';
 import '../onboarding/assistant_flow.dart';
 import '../onboarding/assistants.dart';
 import '../onboarding/guided_tour.dart';
@@ -53,6 +55,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!agreed || !context.mounted) return;
     await attempt(context, () async {
       await AttachmentCacheService().clearAll();
+      await ref.read(documentVaultProvider).clear();
       ref.invalidate(_offlineSizeProvider);
       ref.invalidate(attachmentCachedProvider);
       ref.invalidate(attachmentThumbnailProvider);
@@ -66,7 +69,8 @@ class SettingsScreen extends ConsumerWidget {
       text: 'Trips only you are in are deleted, with their documents. Trips '
           'you share stay with the others, and someone else owns the ones '
           'you own. Groups you started are deleted, and your assistants are '
-          'disconnected. This can\'t be undone.\n\n'
+          'disconnected. Your passports are removed, also from trips. This '
+          'can\'t be undone.\n\n'
           'You\'ll sign in once more to confirm it\'s you.',
       action: 'Delete account',
       destructive: true,
@@ -76,8 +80,10 @@ class SettingsScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final auth = ref.read(authServiceProvider);
     final deletion = ref.read(accountDeletionProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       await auth.deleteAccount(deletion.removeData);
+      await clearDevice(container);
       messenger.showSnackBar(
           const SnackBar(content: Text('Your account was deleted')));
     } catch (e) {
@@ -118,6 +124,13 @@ class SettingsScreen extends ConsumerWidget {
                   photoUrl: user.photoURL, size: 44),
               title: accountName(auth),
               subtitle: user.email,
+            ),
+            RowEntry(
+              key: const ValueKey('settings_passports'),
+              icon: Icons.badge_outlined,
+              title: 'Passports',
+              subtitle: 'For you and people you look after',
+              onTap: () => PassportsScreen.open(context),
             ),
           ])
         else

@@ -778,9 +778,9 @@ class GroupTools {
         };
     }
     final action = AccessAction.of(args['action']);
-    if (action == null) {
+    if (action == null || action == AccessAction.usePassport) {
       throw ToolProblem('"action" must be one of remove_co_manager, '
-          'end_coordination, ${AccessAction.values.map((a) => a.id).join(', ')}.');
+          'end_coordination, ${AccessAction.values.where((a) => a != AccessAction.usePassport).map((a) => a.id).join(', ')}.');
     }
     final request = await _prepared(action, args);
     final link = await AccessRequests(_db, now: store.now).prepare(_me, request);
@@ -832,6 +832,8 @@ class GroupTools {
           ].join(', ')}');
         }
         return AccessRequest(action, tripId: t.id, groupId: t.groupId, userId: to);
+      case AccessAction.usePassport:
+        throw StateError('prepared by DocumentTools');
     }
   }
 

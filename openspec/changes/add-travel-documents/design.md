@@ -19,9 +19,15 @@ A missing main country is worked out in this order:
 2. the country the traveler leaves, if the night is on a plane or train
 3. the country of the night before, on the last day
 4. a country name in the day's existing places
-5. the country of the trip's destination
+5. a town or airport in the day's existing places
+6. the country of the last arrival that was not a change of planes
+7. the country of the trip's destination
+
+The day on which the trip starts counts as the country the traveler leaves from.
 
 If none gives a country from the list, the day shows "Choose a country". Inferred countries are not saved until someone checks or changes them, so opening a trip as a Viewer or offline writes nothing. Names in `dayLocations` that are countries become countries on that first save.
+
+The app asks to check only trips that need it: several countries, or days without one. The question is above the itinerary.
 
 A layover is not a visit. It can be added by hand, for example for a transit visa.
 
@@ -52,7 +58,7 @@ What is stored is encrypted by Google, but that does not protect against the way
 
 - **Firebase makes a permanent link for a file whenever someone who may read it asks for one, and that link skips the rules.** A co-manager could keep it after being removed. So Storage rules refuse every direct read and write under `travel_documents/`, and the files have no link token.
 - **Firestore's offline copy stays after sign-out, and Google advises against relying on clearing it.** So number and birth date are not in documents that the app reads. They are in `travel_document_secrets/{id}`, which no client can read.
-- The existing server gets `/travel-documents/{id}`: read, add, replace and remove. It checks the Firebase sign-in, then the trip's current roles, and for coordinators also that they are still in the group's `coordinatorIds`. Answers are marked `no-store`.
+- The existing server gets `/travel-documents/{id}`: read, add, replace and remove. It checks the Firebase sign-in, then the trip's current roles, and for coordinators also that they still coordinate the group. Answers are marked `no-store`.
 - Accepted are JPEG, PNG, WebP, HEIC and PDF up to 25 MB, checked by content. Location and camera data are removed from pictures.
 - Logs hold who opened which document and when, never its content.
 - Adding, replacing and opening needs the server. If it cannot be reached, the app says so and offers to try again; a copy saved on the phone still opens.
@@ -74,7 +80,16 @@ The trip's own entry rule wins over the group's. The dates come from the trip's 
 
 The two lines at the bottom of a passport (MRZ, ICAO 9303) hold name, nationality, issuing country, number, birth date and end date, with check digits. On-device text recognition reads them; nothing is sent to a server. Details are filled in only if the check digits match, and the user confirms them. The issue date is not in these lines and is typed.
 
-Candidate: ML Kit text recognition, on Android and iOS. It has no web version, so on the web details are typed. Before deciding, check its current documentation, license and effect on app size. It is the last task group: everything works without it.
+Chosen: ML Kit text recognition v2 on Android (`com.google.mlkit:text-recognition:16.0.1`), checked on December 27, 2026:
+
+- **Privacy**: its terms say that input and output are processed on the device and not sent. It sends Google figures about its use (device model, app version, speed, size of the input, errors), which the Data safety form of Google Play must mention.
+- **Size**: the version with its model in the app adds about 4 MB per processor type, works at once and offline, and sends no device identifier. The smaller version (260 KB) downloads its model through Google Play services first.
+- **License**: use is free under the Google APIs Terms of Service.
+- **No Flutter package**: the available one only reads pictures from a file and would raise the requirements of the iOS app. A few lines in `MainActivity.kt` take the picture as bytes, so no copy of a passport is written for it.
+
+Not on iPhone or the web yet: details are typed there. iPhone needs its own native code, which can only be built and tried on a Mac.
+
+The `camera` package shows a frame for the page. Its copy of the picture is deleted at once, and nothing goes to the gallery.
 
 ## Decision 6: Assistants
 
@@ -95,6 +110,24 @@ Candidate: ML Kit text recognition, on Android and iOS. It has no web version, s
 - The server checks permissions itself, as described in `add-trip-coordinator`, Decision 9. Without that change, only group tools and views are missing.
 - Read-only connections cannot add or change anything.
 
+## Decision 7: What was decided while building
+
+- Clients never write travel documents. Everything goes through the server, which also checks who may see what when it reads. Entry rules are written by the app itself, under rules.
+- There is no list of people in an account (`travel_people`). A passport says whose it is with `personName`, empty for the user.
+- A document counts for `countries`, or for all with `isForWholeTrip`. A visa that an assistant adds names its countries, unless the trip has only one.
+- `knownUserIds` on a document holds who could open it when its traveler last looked. Docs tells the traveler when somebody was added.
+- `toCheck` on an entry rule maps what an assistant set to its source, until a person saves the rule.
+- `tidy` removes what has no place in a trip any more. The app asks for it after deleting a trip or removing somebody, and `bin/tidy_travel_documents.dart` does it for all trips once a day. It is safe to run at any time, and by default only reports. A trip that fails does not stop the others. The program is in the image of the MCP server and runs as a Cloud Run job, started by Cloud Scheduler.
+- Only files that Trippy stored for that trip can be moved to Docs. Others have to be added again.
+- An ETA or an entry letter also fulfills "Entry form".
+- Private documents open only inside Trippy, never in another app.
+- Overview, and "missing" for assistants, mention travel documents only once the group has some, or has said what a country needs. Otherwise every trip in one's own country would show a missing passport. Countries and Documents always show everything.
+- Overview counts each document once, also if several countries need it, and says what is wrong with it. Countries and Documents show the same total.
+- Messages about failures appear on top of an open form, not behind it. This also applies to other forms that use `attempt`.
+- `test/e2e/passport_reader_app.dart` checks reading, the camera and the encrypted copies on an Android phone or emulator, with the ICAO specimen.
+- After signing out on the web the page loads again, as the offline copy of the database can only be cleared then.
+- An assistant of a Viewer cannot change documents, also not the Viewer's own. The Viewer can in the app.
+
 ## Offline
 
 On phones, pictures, numbers and birth dates of saved trips are kept encrypted, with the key in Android Keystore or iOS Keychain, and are left out of Android and iCloud backups. Today Android backs up the app's files, including saved attachments, because the manifest does not say otherwise. On the web they are never kept on the device; Docs shows what exists and says that opening needs a connection.
@@ -104,7 +137,7 @@ Sign-out removes all saved files, which it does not do today, and clears Firesto
 ## Migration
 
 - No bulk migration. Existing attachments with the categories Visa or ID / Passport stay where they are. Docs offers to move them, which stores the file under the new path and deletes the old file with its link. Until then the old link works for everyone who has it, so Docs shows this offer first. The category picker of ordinary attachments leads to Docs for these two categories.
-- Account deletion also deletes `travel_people`, `passports`, their secrets and files, and in every trip the documents whose `sourceUserId` or `travelerUserId` is the user. The server does this, because the app cannot find them all. Deleting a trip deletes its documents, secrets and files.
+- Account deletion also deletes `passports`, their secrets and files, and in every trip the documents whose `sourceUserId` or `travelerUserId` is the user. The server does this, because the app cannot find them all. Deleting a trip deletes its documents, secrets and files.
 
 ## Risks
 

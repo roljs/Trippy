@@ -112,18 +112,18 @@ The system SHALL report a passport that ends before the last day in a country pl
 - **THEN** the passport is marked as ending too soon, with the date it must be valid until
 
 ### Requirement: Reading details from a picture
-On phones, the system SHALL fill in passport details from a picture of its photo page on the device, without sending the picture to a service for reading, and SHALL ask the user to check them before saving. Typing them SHALL always be possible.
+On Android phones, the system SHALL fill in passport details from a picture of its photo page on the device, without sending the picture to a service for reading, and SHALL ask the user to check them before saving. Typing them SHALL always be possible.
 
 #### Scenario: Clear picture
-- **WHEN** a user takes a clear picture of a passport's photo page on a phone
+- **WHEN** a user takes a clear picture of a passport's photo page on an Android phone
 - **THEN** name, nationality, issuing country, number, birth date and end date are filled in for checking
 
 #### Scenario: Unreadable picture
 - **WHEN** the lines at the bottom cannot be read or do not pass their check digits
 - **THEN** the picture is kept, no detail is guessed, and the user types them
 
-#### Scenario: Web
-- **WHEN** a user adds a passport on the web
+#### Scenario: Web and iPhone
+- **WHEN** a user adds a passport on the web or an iPhone
 - **THEN** they add a picture or PDF and type the details
 
 ### Requirement: Moving and removing travel documents

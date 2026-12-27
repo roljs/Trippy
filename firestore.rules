@@ -19,6 +19,7 @@ rules_version = '2';
 //   - members: map (required, <= 100 entries, userId -> 'owner' | 'editor' | 'viewer')
 //   - memberIds: list of strings (optional, <= 100 items) - indexed user UIDs for queries
 //   - dayLocations: map (optional, <= 500 entries, date string -> list of location strings)
+//   - dayCountries: map (optional, <= 500 entries, date string -> list of ISO 3166-1 codes)
 //   - startLocation: string (optional, <= 200 chars) - trip origin city
 //   - endLocation: string (optional, <= 200 chars) - trip return city
 //   - notes: string (optional, <= 5000 chars)
@@ -472,6 +473,34 @@ service cloud.firestore {
       return trip.get('travelerUserIds', {});
     }
 
+    // Who may see the travel documents of this traveler: Owner, Editors, coordinators
+    // who still are, and the traveler. As TravelDocumentStore in the server.
+    function maySeeDocumentsOf(trip, travelerId) {
+      let uid = request.auth.uid;
+      let isOwner = trip.ownerId == uid;
+      return isOwner ||
+             (trip.members.get(uid, '') in ['owner', 'editor'] &&
+              (!(uid in coordinatorIds(trip)) ||
+               isCoordinatorId(groupData(trip.groupId), uid))) ||
+             (uid in trip.members &&
+              travelerId == (trip.get('travelers', []).size() > 0
+                ? travelerUserIds(trip).get(uid, null)
+                : (uid in coordinatorIds(trip) ? null : uid)));
+    }
+
+    // What people set that a country asks for
+    function isValidEntryRule(data, country) {
+      return data.keys().hasOnly(['country', 'visa', 'visaOfTraveler', 'validMonths',
+               'otherDocuments', 'toCheck']) &&
+             data.country == country && country.matches('[A-Z]{2}') &&
+             data.visa is map && data.visa.size() <= 260 &&
+             data.visaOfTraveler is map && data.visaOfTraveler.size() <= 60 &&
+             data.toCheck is map && data.toCheck.size() <= 320 &&
+             (!('validMonths' in data) ||
+              (data.validMonths is int && data.validMonths >= 0 && data.validMonths <= 24)) &&
+             isValidStringList(data.get('otherDocuments', null), 20);
+    }
+
     function mayInviteTo(trip) {
       return isAuthenticated() &&
              (trip.ownerId == request.auth.uid ||
@@ -570,7 +599,7 @@ service cloud.firestore {
       let allowed = [
         'id', 'title', 'destination', 'startDate', 'endDate',
         'coverImageUrl', 'ownerId', 'inviteCode', 'defaultInviteRole',
-        'members', 'memberIds', 'dayLocations', 'startLocation',
+        'members', 'memberIds', 'dayLocations', 'dayCountries', 'startLocation',
         'endLocation', 'notes', 'links', 'attachments', 'attachmentMeta',
         'groupId', 'groupPartyName', 'groupPartyColor',
         'groupDefaultVisibility', 'groupMemberUserIds',
@@ -599,6 +628,7 @@ service cloud.firestore {
              isValidAttachmentMeta(data) &&
              isValidStringList(data.get('memberIds', null), 100) &&
              (!('dayLocations' in data) || data.dayLocations == null || (data.dayLocations is map && data.dayLocations.size() <= 500)) &&
+             data.get('dayCountries', {}) is map && data.get('dayCountries', {}).size() <= 500 &&
              isValidOptionalString(data, 'groupId', 100) &&
              isValidOptionalString(data, 'groupPartyName', 100) &&
              isValidOptionalString(data, 'groupPartyColor', 20) &&
@@ -1472,6 +1502,24 @@ service cloud.firestore {
       }
 
       // =============================================================
+      // Subcollection Rules: Travel Documents
+      // =============================================================
+      // Only the MCP server writes them. Their numbers, birth dates and files are in
+      // travel_document_secrets and in Storage, which only the server can read.
+      match /travel_documents/{documentId} {
+        allow read: if isAuthenticated() && maySeeDocumentsOf(
+          get(/databases/$(database)/documents/trips/$(tripId)).data,
+          resource.data.travelerId);
+      }
+
+      match /entry_rules/{country} {
+        allow read: if isParentTripMember(tripId);
+        allow create, update: if canEditParentTrip(tripId) &&
+                                 isValidEntryRule(request.resource.data, country);
+        allow delete: if canEditParentTrip(tripId);
+      }
+
+      // =============================================================
       // Subcollection Rules: Photo Albums (private to the trip)
       // =============================================================
       match /photo_albums/{albumId} {
@@ -1619,6 +1667,15 @@ service cloud.firestore {
 
       allow delete: if isOwner(groupOwnerId(resource.data));
 
+      // Without exceptions for single travelers, as all parties read this
+      match /entry_rules/{country} {
+        allow read: if isGroupMember(groupId);
+        allow create, update: if isGroupCoordinator(groupId) &&
+                                 isValidEntryRule(request.resource.data, country) &&
+                                 request.resource.data.visaOfTraveler.size() == 0;
+        allow delete: if isGroupCoordinator(groupId);
+      }
+
       // Emails that coordinators entered. No one else in the group sees them.
       match /private_contacts/{tripId} {
         allow read, delete: if isGroupCoordinator(groupId);
@@ -1759,6 +1816,12 @@ service cloud.firestore {
 
     match /mcp_connections/{connectionId} {
       allow read, delete: if isOwner(resource.data.userId);
+    }
+
+    // Passports of an account. Only the MCP server writes them. What is not here is in
+    // travel_document_secrets, which nobody but the server can read.
+    match /users/{userId}/passports/{passportId} {
+      allow read: if isOwner(userId);
     }
 
     // Default deny all other paths

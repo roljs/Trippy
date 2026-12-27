@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/logistics/group_logistics.dart';
 import '../models/models.dart';
+import 'group_documents.dart';
 import 'group_trip_providers.dart';
 import 'travel_wallet_providers.dart';
 import 'trip_providers.dart';
@@ -20,12 +21,12 @@ final _loaded = StreamProvider.autoDispose
         .watch(tripRepositoryProvider)
         .watchPlansLoaded(key.id, ofGroup: key.ofGroup));
 
-typedef _PartyKey = ({String groupId, String tripId});
+typedef PartyKey = ({String groupId, String tripId});
 
 /// One party. Apart from the others, so that a change to one trip of 50 does
 /// not work out all of them again.
-final _partyPlansProvider =
-    Provider.autoDispose.family<PartyPlans?, _PartyKey>((ref, key) {
+final partyPlansProvider =
+    Provider.autoDispose.family<PartyPlans?, PartyKey>((ref, key) {
   final (:groupId, :tripId) = key;
   final party = ref.watch(userGroupTripsProvider.select((groups) => groups.value
       ?.where((g) => g.id == groupId)
@@ -86,11 +87,13 @@ final _partyPlansProvider =
 });
 
 final _gapsProvider = Provider.autoDispose
-    .family<List<LogisticsGap>, _PartyKey>((ref, key) {
-  final party = ref.watch(_partyPlansProvider(key));
+    .family<List<LogisticsGap>, PartyKey>((ref, key) {
+  final party = ref.watch(partyPlansProvider(key));
   return party == null
       ? const []
-      : gapsOf(party, today: ref.watch(currentTimeProvider));
+      : gapsOf(party,
+          today: ref.watch(currentTimeProvider),
+          documents: ref.watch(documentsGapProvider(key)));
 });
 
 /// The parties of a group with their plans, in the order they joined. Empty
@@ -105,7 +108,7 @@ final groupLogisticsProvider =
   return [
     for (final party in group?.sortedParties ?? const <GroupPartySummary>[])
       ?ref.watch(
-          _partyPlansProvider((groupId: groupId, tripId: party.tripId))),
+          partyPlansProvider((groupId: groupId, tripId: party.tripId))),
   ];
 });
 
@@ -116,3 +119,14 @@ final groupGapsProvider = Provider.autoDispose
             party.tripId: ref.watch(
                 _gapsProvider((groupId: groupId, tripId: party.tripId))),
         });
+
+/// The trips of a group as one text, which changes only with them
+final partyIdsProvider = Provider.autoDispose.family<String, String>(
+    (ref, groupId) => ref.watch(userGroupTripsProvider.select((groups) =>
+        groups.value
+            ?.where((g) => g.id == groupId)
+            .firstOrNull
+            ?.partyTrips
+            .keys
+            .join(' ') ??
+        '')));

@@ -30,6 +30,20 @@ import 'package:trippy/models/access_request.dart';
 import 'package:trippy/models/models.dart';
 import 'package:trippy/services/export_import/trip_export_service.dart';
 import 'package:trippy/state/confirm_providers.dart';
+import 'package:trippy/state/travel_documents.dart';
+
+/// Other ports, with --dart-define, for emulators beside others
+const _firestorePort =
+    int.fromEnvironment('FIRESTORE_PORT', defaultValue: 8080);
+
+/// The server that holds travel documents. Run it for the emulators:
+///   TRIPPY_PROJECT_ID=demo-trippy TRIPPY_STORAGE_BUCKET=demo-trippy.appspot.com
+///   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
+///   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+///   FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199
+///   dart run bin/trippy_mcp_server.dart --port 8090
+const _documentServer = String.fromEnvironment('DOCUMENT_SERVER',
+    defaultValue: 'http://localhost:8090');
 
 const _options = FirebaseOptions(
   apiKey: 'demo',
@@ -57,7 +71,7 @@ Future<({FirebaseAuth auth, FirebaseFirestore db})> _connect(
   );
   // A browser allows six connections per host, and each user holds two open, so
   // every user gets their own name for this machine.
-  db.useFirestoreEmulator('$name.localhost', 8080);
+  db.useFirestoreEmulator('$name.localhost', _firestorePort);
   return (auth: auth, db: db);
 }
 
@@ -108,6 +122,9 @@ Future<void> main() async {
   }
   final confirms = query['confirm'];
   runApp(ProviderScope(overrides: [
+    travelDocumentServerProvider.overrideWithValue(TravelDocumentServer(
+        _documentServer,
+        idToken: () async => FirebaseAuth.instance.currentUser?.getIdToken())),
     if (confirms != null) ...[
       pendingConfirmProvider.overrideWith(_AskedToConfirm.new),
       accessRequestServiceProvider.overrideWithValue(_Prepared(confirms)),
@@ -640,6 +657,11 @@ Future<void> _seedCoordinated(Session user) async {
         inviteCode: _code('T'),
         members: {user.uid: MemberRole.owner},
         travelers: [for (final n in names) Traveler(id: 'p_$n', name: n)],
+        // One day across the border
+        dayCountries: {
+          for (var day = names.first == 'Leo' ? 9 : 8; day <= 15; day++)
+            Trip.dateToKey(on(day)): ['PT', if (day == 14) 'ES'],
+        },
         createdAt: now,
         updatedAt: now,
       ),

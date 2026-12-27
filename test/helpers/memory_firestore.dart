@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:trippy/mcp/firestore_rest_client.dart';
 import 'package:trippy/models/models.dart';
 
@@ -73,6 +75,34 @@ class MemoryFirestore extends FirestoreRestClient {
             for (final doc in await listDocuments(collection))
               if ((doc.data[field] as List? ?? const []).contains(value)) doc,
           ];
+
+  /// Files without a link, by their path
+  final files = <String, Uint8List>{};
+  bool areFilesFailing = false;
+
+  /// Such as the app has for its uploads
+  String linkFor(String path) =>
+      'https://firebasestorage.googleapis.com/v0/b/$projectId.firebasestorage.app/o/'
+      '${Uri.encodeComponent(path)}?alt=media&token=t';
+
+  @override
+  Future<bool> storePrivateFile(String path, List<int> bytes,
+      {required String mimeType}) async {
+    if (areFilesFailing) return false;
+    files[path] = Uint8List.fromList(bytes);
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> readStoredFile(String path) async =>
+      areFilesFailing ? null : files[path];
+
+  @override
+  Future<bool> removeFile(String path) async {
+    if (areFilesFailing) return false;
+    files.remove(path);
+    return true;
+  }
 
   @override
   Future<({String? name, bool isGuest})?> accountOf(String userId) async =>

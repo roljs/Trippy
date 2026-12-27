@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:trippy/mcp/access_requests.dart';
 import 'package:trippy/mcp/firestore_rest_client.dart';
 import 'package:trippy/mcp/guest_data.dart';
+import 'package:trippy/mcp/travel_document_endpoint.dart';
 import 'package:trippy/mcp/trippy_mcp_server.dart';
 import 'package:trippy/mcp/trippy_mcp_service.dart';
 import 'package:trippy/mcp/trippy_sign_in.dart';
@@ -108,6 +109,7 @@ Environment Variables:
           ),
     guestData: !isHttp || publicUrl == null ? null : GuestData(store),
     accessRequests: isHttp ? AccessRequests(store) : null,
+    travelDocuments: isHttp ? TravelDocumentEndpoint(store) : null,
   );
 
   if (port != null) {

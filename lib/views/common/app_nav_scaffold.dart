@@ -11,6 +11,7 @@ import '../../state/group_trip_providers.dart';
 import '../../state/onboarding_providers.dart';
 import '../../state/photo_hub_providers.dart';
 import '../../state/trip_invite_publisher.dart';
+import '../../state/travel_documents.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../../state/waiting_invite.dart';
@@ -19,6 +20,7 @@ import '../dashboard/trip_transfer.dart';
 import '../dashboard/trip_dashboard_screen.dart';
 import '../dashboard/trip_editor.dart';
 import '../day_planner/day_planner_view.dart';
+import '../documents/docs_view.dart';
 import '../logistics/logistics_view.dart';
 import '../onboarding/assistant_coach.dart';
 import '../onboarding/assistant_flow.dart';
@@ -147,6 +149,7 @@ class _AppNavScaffoldState extends ConsumerState<AppNavScaffold> {
   @override
   Widget build(BuildContext context) {
     ref.listen(tripInvitePublisherProvider, (_, _) {});
+    ref.listen(savedDocumentsCheckProvider, (_, _) {});
     // Keeps looking up a code typed without a connection
     ref.listen(waitingInviteProvider, (_, _) {});
     ref.listen(dissolvedGroupCleanupProvider, (previous, next) {
@@ -370,6 +373,12 @@ class AddButton extends ConsumerWidget {
             ? GroupTripDetailScreen.createAndOpen(context)
             : openTripEditor(context),
       );
+    }
+    if (place == Destination.plans &&
+        ref.watch(plansSectionProvider) == PlansSection.docs) {
+      return ref.watch(participantLensProvider).isPeek
+          ? const SizedBox.shrink()
+          : const AddDocumentButton();
     }
     if (ref.watch(activeTripProvider) == null ||
         !ref.watch(canEditActiveTripProvider) ||

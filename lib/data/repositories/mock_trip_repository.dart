@@ -878,6 +878,27 @@ class MockTripRepository implements TripRepository {
   }
 
   @override
+  Future<void> updateDayCountries(
+    String tripId,
+    Map<DateTime, List<String>> countries, {
+    Map<DateTime, List<String>> places = const {},
+  }) async {
+    final trip = _trips.where((t) => t.id == tripId).firstOrNull;
+    if (trip == null) return;
+    Map<String, List<String>> changed(
+            Map<String, List<String>> of, Map<DateTime, List<String>> by) =>
+        {
+          ...of,
+          for (final e in by.entries) Trip.dateToKey(e.key): e.value,
+        }..removeWhere((_, list) => list.isEmpty);
+    _saveTrip(trip.copyWith(
+      dayCountries: changed(trip.dayCountries, countries),
+      dayLocations: changed(trip.dayLocations, places),
+      updatedAt: DateTime.now(),
+    ));
+  }
+
+  @override
   Future<void> updateDayLocations(String tripId, DateTime date, List<String> locations) async {
     final idx = _trips.indexWhere((t) => t.id == tripId);
     if (idx != -1) {

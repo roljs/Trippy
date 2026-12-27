@@ -821,4 +821,95 @@ void main() {
     expect('${result['content']}', contains('could not be reached'));
     expect(StoreUnavailable(), isA<Exception>());
   });
+
+  describe('Countries of days', () {
+    late String leos;
+    setUp(() async {
+      leos = idOf(await lisbon(), 0);
+      join(leos, 'leo');
+    });
+
+    test('are set by name or code, for one or several days', () async {
+      final done = await call('leo', 'set_day_locations', {
+        'tripId': leos,
+        'date': '2027-05-14',
+        'untilDate': '2027-05-15',
+        'mainCountry': 'Spain',
+        'otherCountries': ['pt'],
+      });
+      expect(done['countries'], ['Spain', 'Portugal']);
+      expect(trip(leos).dayCountries, {
+        '2027-05-14': ['ES', 'PT'],
+        '2027-05-15': ['ES', 'PT'],
+      });
+      // As in calls from before countries: the main country stays
+      await call('maya', 'set_day_locations', {
+        'tripId': leos,
+        'date': '2027-05-14',
+        'locations': ['Badajoz'],
+      });
+      expect(trip(leos).dayCountries['2027-05-14'], ['ES', 'PT']);
+      expect(trip(leos).dayLocations['2027-05-14'], ['Badajoz']);
+      // Without a main country, the one that was worked out
+      await call('maya', 'set_day_locations', {
+        'tripId': leos,
+        'date': '2027-05-16',
+        'otherCountries': ['Morocco'],
+      });
+      expect(trip(leos).dayCountries['2027-05-16'], ['PT', 'MA']);
+
+      final details =
+          await call('leo', 'get_trip_details', {'tripId': leos});
+      expect(details['trip']['countries'], [
+        {
+          'code': 'PT',
+          'name': 'Portugal',
+          'dates': [
+            {'from': '2027-05-13', 'until': '2027-05-17'},
+          ],
+        },
+        {
+          'code': 'ES',
+          'name': 'Spain',
+          'dates': [
+            {'from': '2027-05-14', 'until': '2027-05-15'},
+          ],
+        },
+        {
+          'code': 'MA',
+          'name': 'Morocco',
+          'dates': [
+            {'from': '2027-05-16', 'until': '2027-05-16'},
+          ],
+        },
+      ]);
+    });
+
+    test('are only from the list, and only for who may change the trip',
+        () async {
+      Map<String, dynamic> spain([String name = 'Spain']) =>
+          {'tripId': leos, 'date': '2027-05-14', 'mainCountry': name};
+      expect(await refused('leo', 'set_day_locations', spain('Spian')),
+          allOf(contains('Did you mean'), contains('Spain')));
+      expect(
+          await refused('leo', 'set_day_locations', {
+            ...spain(),
+            'otherCountries': ['Atlantis'],
+          }),
+          contains('"Atlantis" is not a country'));
+      expect(
+          await refused('leo', 'set_day_locations',
+              {'tripId': leos, 'date': 'soon', 'mainCountry': 'ES'}),
+          contains('YYYY-MM-DD'));
+      expect(await refused('zoe', 'set_day_locations', spain()),
+          contains('not found'));
+      join(leos, 'zoe', role: 'viewer');
+      expect(await refused('zoe', 'set_day_locations', spain()),
+          contains('Viewer'));
+      final readOnly = await raw('leo', 'set_day_locations', spain(),
+          canChange: false);
+      expect(readOnly['isError'], isTrue);
+      expect(trip(leos).dayCountries, isEmpty);
+    });
+  });
 }

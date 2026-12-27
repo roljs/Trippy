@@ -12,7 +12,7 @@ A trip over several countries needs passports that are valid long enough, visas 
 - Whether a visa is needed is set by people, once per nationality and country. Trippy does not claim to know entry rules.
 - Logistics gets **Countries**, a table of countries and travelers, and **Documents**, a table of travel documents and booking documents.
 - **AI assistants can do all of this through MCP**: set countries, add and change passports, visas and other documents, choose the passport for a country, set what a country needs, and read Countries and Documents. They never get passport numbers, birth dates or files back.
-- On phones, the details of a passport are read from its picture, on the phone itself. This comes last and can be released later.
+- On Android phones, the details of a passport are read from its picture, on the phone itself. This comes last and can be released later.
 
 ## Decisions
 

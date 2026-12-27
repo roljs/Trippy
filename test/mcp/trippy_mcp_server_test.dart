@@ -45,7 +45,7 @@ void main() {
       final result = resp!.result as Map<String, dynamic>;
       final tools = result['tools'] as List<dynamic>;
 
-      expect(tools.length, 31);
+      expect(tools.length, 36);
       final toolNames = tools.map((t) => t['name'] as String).toList();
       expect(toolNames, contains('trippy_list_trips'));
       expect(toolNames, contains('trippy_get_trip_details'));

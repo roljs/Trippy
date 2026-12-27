@@ -10,7 +10,9 @@ import '../../state/trip_providers.dart';
 import '../common/open_editors.dart';
 import '../plans/plan_parts.dart';
 import '../ui/ui.dart';
+import '../documents/docs_view.dart';
 import 'add_to_trips_sheet.dart';
+import 'documents_tables.dart';
 import 'open_in_trip.dart';
 import 'overview_table.dart';
 import 'share_list_sheet.dart';
@@ -19,7 +21,9 @@ enum LogisticsView {
   overview('Overview'),
   travel('Travel'),
   stays('Stays'),
-  days('Days');
+  days('Days'),
+  countries('Countries'),
+  documents('Documents');
 
   final String label;
   const LogisticsView(this.label);
@@ -125,6 +129,14 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
                       onParty: _openTrip,
                     );
                   }
+                  if (_view == LogisticsView.countries) {
+                    return CountriesView(
+                        groupId: widget.groupId, notes: _notLoaded(parties));
+                  }
+                  if (_view == LogisticsView.documents) {
+                    return DocumentsView(
+                        groupId: widget.groupId, notes: _notLoaded(parties));
+                  }
                   return KeyedSubtree(
                     key: PageStorageKey('logistics_list_${_view.name}'),
                     child: PageList(children: [
@@ -133,7 +145,7 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
                         LogisticsView.overview => _overview(parties),
                         LogisticsView.travel => _travel(parties),
                         LogisticsView.stays => _stays(parties),
-                        LogisticsView.days => _days(parties),
+                        _ => _days(parties),
                       },
                     ]),
                   );
@@ -243,6 +255,13 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
               key: const ValueKey('gap_not_needed'),
               detail: '${party.name} doesn\'t need one'),
         ]);
+      case GapKind.documents:
+        final (traveler, country) = switch (gap.items.first.id.split(' ')) {
+          [final traveler, final country] => (traveler, country),
+          _ => throw StateError('documents without a country'),
+        };
+        await TripDocsScreen.open(context, party.tripId,
+            travelerId: traveler, country: country);
       case GapKind.nights:
         await here(() => openStayEditor(context,
             checkIn: gap.from, checkOut: gap.until));
@@ -598,9 +617,21 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
 
   /// Says whose plans may be incomplete, as nothing is shown for them
   List<Widget> _limits(List<PartyPlans> parties) {
+    final shared = parties.where((p) => !p.seesAll).toList();
+    return [
+      ..._notLoaded(parties),
+      if (shared.isNotEmpty)
+        NoteBanner(
+          key: const ValueKey('logistics_shared_only'),
+          icon: Icons.visibility_outlined,
+          title: 'Only shared plans of ${namesOf(shared)}',
+        ),
+    ];
+  }
+
+  List<Widget> _notLoaded(List<PartyPlans> parties) {
     final away =
         parties.where((p) => p.hasFailed || p.isLoading).toList();
-    final shared = parties.where((p) => !p.seesAll).toList();
     return [
       if (away.isNotEmpty)
         NoteBanner(
@@ -609,12 +640,6 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
           tone: NoteTone.warn,
           title: 'Not everything is loaded',
           text: 'Plans of ${namesOf(away)} may be missing here.',
-        ),
-      if (shared.isNotEmpty)
-        NoteBanner(
-          key: const ValueKey('logistics_shared_only'),
-          icon: Icons.visibility_outlined,
-          title: 'Only shared plans of ${namesOf(shared)}',
         ),
     ];
   }
@@ -628,6 +653,7 @@ class _LogisticsScreenState extends ConsumerState<LogisticsScreen> {
 IconData gapIcon(GapKind kind) => switch (kind) {
       GapKind.wayThere => Icons.flight_land_rounded,
       GapKind.wayBack => Icons.flight_takeoff_rounded,
+      GapKind.documents => Icons.badge_outlined,
       GapKind.nights => Icons.bed_outlined,
       GapKind.reference => Icons.confirmation_number_outlined,
       GapKind.notBooked => Icons.event_note_outlined,

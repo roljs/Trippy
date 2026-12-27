@@ -1,6 +1,8 @@
+import '../core/logistics/group_documents.dart';
 import '../core/logistics/group_logistics.dart';
 import '../core/utils/plan_text.dart';
 import '../models/models.dart';
+import 'document_tools.dart';
 import 'firestore_rest_client.dart';
 import 'group_store.dart';
 
@@ -45,6 +47,13 @@ class GroupPlanTools {
         _ => 'activity',
       };
 
+  static String idOf(Object item) => switch (item) {
+        final Flight f => f.id,
+        final Stay s => s.id,
+        final Activity a => a.id,
+        _ => throw ArgumentError.value(item),
+      };
+
   String _typeIn(Map<String, dynamic> args) {
     final type = args['type'];
     if (planCollections.containsKey(type)) return type as String;
@@ -60,14 +69,7 @@ class GroupPlanTools {
 
   /// The trips of [group] with their plans, as Logistics in the app has them
   Future<List<PartyPlans>> parties(TripGroup group, {List<String>? only}) async {
-    final shared = {
-      for (final MapEntry(key: type, value: collection) in planCollections.entries)
-        type: [
-          for (final doc
-              in await _db.listDocuments('trip_groups/${group.id}/$collection'))
-            _read(type, {'groupId': group.id, 'tripId': '', ...doc.data}),
-        ],
-    };
+    final shared = await _sharedPlans(group);
     final wanted = [
       for (final p in group.sortedParties)
         if (only == null || only.contains(p.tripId)) p,
@@ -79,6 +81,34 @@ class GroupPlanTools {
           [for (final p in wanted.skip(i).take(10)) _party(p, shared)]));
     }
     return loaded;
+  }
+
+  Future<Map<String, List<Object>>> _sharedPlans(TripGroup group) async => {
+        for (final MapEntry(key: type, value: collection)
+            in planCollections.entries)
+          type: [
+            for (final doc in await _db
+                .listDocuments('trip_groups/${group.id}/$collection'))
+              _read(type, {'groupId': group.id, 'tripId': '', ...doc.data}),
+          ],
+      };
+
+  /// The plans of one trip that the user is on, with the shared ones of its
+  /// [group]
+  Future<PartyPlans> plansOf(Trip trip, TripGroup? group) async {
+    final isLive = group != null && !group.isDissolved && group.hasMember(_me);
+    final plans = await _party(
+      group?.partyTrips[trip.id] ??
+          GroupPartySummary(
+              tripId: trip.id,
+              displayName: '',
+              colorHex: '',
+              memberIds: const [],
+              joinedAt: trip.createdAt),
+      isLive ? await _sharedPlans(group) : const {},
+    );
+    if (plans.hasFailed) throw StoreUnavailable();
+    return plans;
   }
 
   Future<PartyPlans> _party(
@@ -549,7 +579,7 @@ class GroupPlanTools {
   // --- Logistics ---
 
   static const _views = [
-    'missing', 'travel', 'stays', 'days', //
+    'missing', 'travel', 'stays', 'days', 'countries', 'documents', //
     'arrivals_list', 'rooms_list', 'days_list',
   ];
   static const _pageSize = 60;
@@ -565,6 +595,11 @@ class GroupPlanTools {
     final until = store.dayIn(args, 'to');
     final offset = switch (args['offset']) { final num n when n > 0 => n.toInt(), _ => 0 };
     final all = await parties(group, only: _tripsIn(args, 'tripIds', group));
+
+    final documents =
+        const {'missing', 'countries', 'documents'}.contains(view)
+            ? await DocumentTools(store).ofGroup(group, all)
+            : null;
 
     bool isIn(DateTime start, [DateTime? end]) =>
         (from == null || !dayOf(end ?? start).isBefore(from)) &&
@@ -587,8 +622,23 @@ class GroupPlanTools {
         for (final p in all)
           if (!p.seesAll && !p.hasFailed) _who(p),
       ],
+      if (documents != null)
+        'documentsNotKnown': [
+          for (final p in [...documents.hidden, ...documents.failed]) _who(p),
+        ],
       ...switch (view) {
-        'missing' => page('trips', _missing(all)),
+        'missing' => page('trips', _missing(all, {
+            if (documents!.isUsed)
+              for (final p in all)
+                p.tripId: ?documentsGap([
+                  for (final t in documents.travelers)
+                    if (t.party.tripId == p.tripId) t,
+                ]),
+          })),
+        'countries' =>
+          page('countries', DocumentTools.countryRows(documents!.travelers)),
+        'documents' => page('travelers',
+            DocumentTools.documentRows(documents!.travelers, store.now())),
         'travel' => page('travel', _travel(all, isIn)),
         'stays' => page('nights', _nights(all, from, until)),
         'days' => page('activities', _days(all, isIn)),
@@ -602,13 +652,15 @@ class GroupPlanTools {
   static Map<String, Object?> _who(PartyPlans p) =>
       {'tripId': p.tripId, 'name': p.name};
 
-  List<Map<String, Object?>> _missing(List<PartyPlans> all) {
+  List<Map<String, Object?>> _missing(
+      List<PartyPlans> all, Map<String, LogisticsGap> documents) {
     final known = [
       for (final p in all)
         if (p.isKnown) p,
     ];
     final gaps = {
-      for (final p in known) p.tripId: gapsOf(p, today: store.now()),
+      for (final p in known) p.tripId: gapsOf(p,
+            today: store.now(), documents: documents[p.tripId]),
     };
     return [
       for (final p in byUrgency(known, gaps))
@@ -622,7 +674,7 @@ class GroupPlanTools {
                 'detail': g.text,
                 if (g.from != null) 'checkInDate': dayText(g.from!),
                 if (g.until != null) 'checkOutDate': dayText(g.until!),
-                if (g.items.isNotEmpty)
+                if (g.items.isNotEmpty && g.kind != GapKind.documents)
                   'items': [
                     for (final i in g.items) {'itemId': i.id, 'name': i.name},
                   ],

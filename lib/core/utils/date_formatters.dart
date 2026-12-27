@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 class DateFormatters {
   static final DateFormat dayHeader = DateFormat('EEE, MMM d'); // e.g. Mon, Oct 12
   static final DateFormat shortDate = DateFormat('MMM d'); // e.g. Oct 12
+  static final DateFormat dateAndYear = DateFormat('MMM d, yyyy'); // e.g. Oct 12, 2026
   static final DateFormat fullDate = DateFormat('MMMM d, yyyy'); // e.g. October 12, 2026
   static final DateFormat monthYear = DateFormat('MMMM yyyy'); // e.g. October 2026
   static final DateFormat time12 = DateFormat('h:mm a'); // e.g. 3:30 PM

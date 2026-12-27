@@ -411,3 +411,87 @@ for (const part of Object.keys(tries)) {
     });
   }
 }
+
+// --- Travel documents ---
+
+const travelDoc = (id, travelerId, tripId = 'l') => ({ id, tripId, kind: 'visa', travelerId, countries: ['VN'] });
+const rule = (extra = {}) => ({ country: 'VN', visa: { US: true, CA: false }, visaOfTraveler: {},
+  validMonths: 6, otherDocuments: ['Entry form'], toCheck: { CA: 'a page' }, ...extra });
+
+/** Leo owns trip l, Vic joined it as Viewer t2, Ex was co-manager once. Pat has trip p. */
+async function withDocuments() {
+  const l = { ...coordinated('l', 'leo', { coordinators: ['alex', 'bea', 'ex'], joined: { leo: 't1', vic: 't2' } }),
+    travelers: [{ id: 't1', name: 'Leo' }, { id: 't2', name: 'Vic' }] };
+  l.members.vic = 'viewer';
+  const p = { ...trip('p', 'pat', { eve: 'viewer' }), ...linkFields('g', []) };
+  await given([l, p]);
+  for (const [id, t, at] of [['d1', 't1', 'l'], ['d2', 't2', 'l'], ['d3', 'eve', 'p'], ['d4', 'pat', 'p']]) {
+    await admin(set(`trips/${at}/travel_documents/${id}`, travelDoc(id, t, at)),
+      set(`travel_document_secrets/${id}`, { number: 'X1', path: 'x', refs: ['leo'] }));
+  }
+  await admin(set('users/leo/passports/a1', { id: 'a1', kind: 'passport' }));
+}
+
+test('travel documents: Owner, Editors, coordinators and the traveler read them', async () => {
+  await withDocuments();
+  for (const uid of ['leo', 'alex', 'bea']) {
+    for (const id of ['d1', 'd2']) await ok(get(uid, `trips/l/travel_documents/${id}`));
+    await ok(query(uid, 'trips/l/travel_documents'));
+  }
+  await ok(get('vic', 'trips/l/travel_documents/d2'));
+  await ok(query('vic', 'trips/l/travel_documents', ['travelerId', 'EQUAL', 't2']));
+  await denied(get('vic', 'trips/l/travel_documents/d1'));
+  await denied(query('vic', 'trips/l/travel_documents'));
+  // Without named travelers, the ID of the user is the traveler
+  await ok(get('eve', 'trips/p/travel_documents/d3'));
+  await ok(query('eve', 'trips/p/travel_documents', ['travelerId', 'EQUAL', 'eve']));
+  await denied(get('eve', 'trips/p/travel_documents/d4'));
+  await ok(query('pat', 'trips/p/travel_documents'));
+  // Peers of the group, the coordinators where nobody let them, and who coordinated once
+  for (const [uid, at, id] of [['pat', 'l', 'd1'], ['alex', 'p', 'd4'], ['leo', 'p', 'd4'],
+    ['ex', 'l', 'd1'], ['mallory', 'l', 'd1'], [null, 'l', 'd1']]) {
+    await denied(get(uid, `trips/${at}/travel_documents/${id}`));
+    await denied(query(uid, `trips/${at}/travel_documents`));
+  }
+});
+
+test('travel documents: nobody writes them, and secrets and accounts stay closed', async () => {
+  await withDocuments();
+  for (const uid of ['leo', 'alex', 'vic', 'mallory']) {
+    await denied(commit(uid, set('trips/l/travel_documents/n', travelDoc('n', 't1'))));
+    await denied(commit(uid, patch('trips/l/travel_documents/d2', { title: 'x' })));
+    await denied(commit(uid, del('trips/l/travel_documents/d2')));
+    await denied(get(uid, 'travel_document_secrets/d1'));
+    await denied(query(uid, 'travel_document_secrets', ['refs', 'ARRAY_CONTAINS', uid]));
+    await denied(commit(uid, set('travel_document_secrets/n', { path: 'x' })));
+    await denied(commit(uid, set(`users/${uid}/passports/n`, { id: 'n' })));
+    if (uid === 'leo') continue;
+    await denied(get(uid, 'users/leo/passports/a1'));
+    await denied(query(uid, 'users/leo/passports'));
+  }
+  await ok(query('leo', 'users/leo/passports'));
+  await denied(commit('leo', del('users/leo/passports/a1')));
+});
+
+test('entry rules: Editors for a trip, coordinators for the group', async () => {
+  await withDocuments();
+  const T = 'trips/l/entry_rules/VN';
+  const O = `${G}/entry_rules/VN`;
+  for (const uid of ['leo', 'alex']) await ok(commit(uid, set(T, rule({ visaOfTraveler: { t1: true } }))));
+  await ok(get('vic', T));
+  await denied(get('pat', T));
+  for (const uid of ['vic', 'pat']) await denied(commit(uid, set(T, rule())));
+  for (const uid of ['alex', 'bea']) await ok(commit(uid, set(O, rule())));
+  await denied(commit('alex', set(O, rule({ visaOfTraveler: { t1: true } }))));
+  for (const uid of ['leo', 'pat']) {
+    await ok(get(uid, O));
+    await denied(commit(uid, set(O, rule())));
+    await denied(commit(uid, del(O)));
+  }
+  await denied(get('mallory', O));
+  for (const bad of [{ country: 'KH' }, { validMonths: 99 }, { validMonths: 'six' }, { visa: 'yes' },
+    { otherDocuments: Array(21).fill('x') }, { more: 1 }]) {
+    await denied(commit('leo', set(T, rule(bad))));
+  }
+  await ok(commit('leo', del(T)));
+});

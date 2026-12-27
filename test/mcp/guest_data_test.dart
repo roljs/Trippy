@@ -26,6 +26,14 @@ class _Store extends FirestoreRestClient {
           ];
 
   @override
+  Future<List<({String path, Map<String, dynamic> data, String version})>>
+      listDocuments(String collection) async => [
+            for (final MapEntry(:key, value: doc) in docs.entries)
+              if (key.startsWith('$collection/'))
+                (path: key, data: doc.data, version: doc.version),
+          ];
+
+  @override
   Future<({Map<String, dynamic> data, String version})?> readDocument(
           String path) async =>
       docs[path];

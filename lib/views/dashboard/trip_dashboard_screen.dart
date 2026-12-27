@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import '../../models/models.dart';
 import '../../state/coordination.dart';
 import '../../services/offline/offline_sync_service.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/travel_documents.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
 import '../common/offline_sync_dialog.dart';
@@ -450,9 +453,11 @@ class _TripCard extends ConsumerWidget {
     final userId = ref.read(currentUserIdProvider);
     final wasOpen = ref.read(effectiveActiveTripIdProvider) == trip.id;
     final active = ref.read(activeTripIdProvider.notifier);
+    final documents = ref.read(travelDocumentServerProvider);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await repo.deleteTrip(trip.id);
+      unawaited(documents.tidy(trip.id));
       if (wasOpen) {
         final left = await repo.getTripsForUser(userId);
         active.selectTrip(left.firstOrNull?.id);

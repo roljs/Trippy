@@ -35,6 +35,14 @@ abstract class TripRepository {
   Future<Trip> resetTripInviteCode(Trip trip, String newCode);
   Future<void> updateDayLocations(String tripId, DateTime date, List<String> locations);
 
+  /// Sets the countries of days, the main one first, and the free [places] of
+  /// those given. Other days stay as they are.
+  Future<void> updateDayCountries(
+    String tripId,
+    Map<DateTime, List<String>> countries, {
+    Map<DateTime, List<String>> places = const {},
+  });
+
   // Stays
   Stream<List<Stay>> watchStays(String tripId);
   Future<List<Stay>> getStays(String tripId);

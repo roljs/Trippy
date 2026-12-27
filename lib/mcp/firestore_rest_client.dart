@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -115,6 +116,17 @@ class FirestoreRestClient {
       switch (Platform.environment['FIRESTORE_EMULATOR_HOST']) {
         final host? when host.isNotEmpty => 'http://$host',
         _ => 'https://firestore.googleapis.com',
+      };
+
+  static final _isIdentityEmulated =
+      (Platform.environment['FIREBASE_AUTH_EMULATOR_HOST'] ?? '').isNotEmpty;
+
+  /// Checks who is signed in. The emulator while testing.
+  static final _identity =
+      switch (Platform.environment['FIREBASE_AUTH_EMULATOR_HOST']) {
+        final host? when host.isNotEmpty =>
+          'http://$host/identitytoolkit.googleapis.com',
+        _ => 'https://identitytoolkit.googleapis.com',
       };
 
   String get _baseUrl =>
@@ -461,10 +473,84 @@ class FirestoreRestClient {
     }
   }
 
-  /// Removes a file that was stored but is not used.
-  Future<void> removeFile(String path) async {
+  /// Stores a file that has no link: only this server can read it. False if it
+  /// could not be stored.
+  Future<bool> storePrivateFile(
+    String path,
+    List<int> bytes, {
+    required String mimeType,
+  }) async {
     final token = await _resolveToken();
-    if (token == null) return;
+    if (token == null) return false;
+    try {
+      final req = await _client.postUrl(
+        Uri.parse('$_storage/upload/storage/v1/b/$_bucket/o').replace(
+          queryParameters: {
+            'uploadType': 'media',
+            'name': path,
+            'ifGenerationMatch': '0',
+          },
+        ),
+      );
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set(HttpHeaders.contentTypeHeader, mimeType);
+      req.add(bytes);
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      await resp.drain<void>();
+      if (resp.statusCode == HttpStatus.ok) return true;
+      stderr.writeln('A file was not stored (${resp.statusCode})');
+    } catch (e) {
+      stderr.writeln('A file was not stored: ${e.runtimeType}');
+    }
+    return false;
+  }
+
+  /// Null if there is none, or it could not be read.
+  Future<Uint8List?> readStoredFile(String path) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    try {
+      final req = await _client.getUrl(
+        Uri.parse(
+          '$_storage/storage/v1/b/$_bucket/o/${Uri.encodeComponent(path)}'
+          '?alt=media',
+        ),
+      );
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      if (resp.statusCode != HttpStatus.ok) {
+        await resp.drain<void>();
+        return null;
+      }
+      final bytes = BytesBuilder(copy: false);
+      await resp.forEach(bytes.add);
+      return bytes.takeBytes();
+    } catch (e) {
+      stderr.writeln('A file could not be read: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// Where the file behind a link of [storeFile] or of the app is stored. Null
+  /// for links to anywhere else.
+  String? storedPathOf(String link) {
+    final uri = Uri.tryParse(link.trim());
+    if (uri == null) return null;
+    final parts = uri.pathSegments;
+    return parts.length == 5 &&
+            parts[0] == 'v0' &&
+            parts[1] == 'b' &&
+            parts[2] == _bucket &&
+            parts[3] == 'o'
+        ? parts[4]
+        : null;
+  }
+
+  /// Removes a file. False if it may still be there.
+  Future<bool> removeFile(String path) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
     try {
       final req = await _client.deleteUrl(
         Uri.parse(
@@ -472,9 +558,12 @@ class FirestoreRestClient {
         ),
       );
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      await (await req.close()).drain<void>();
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      await resp.drain<void>();
+      return resp.statusCode < 300 || resp.statusCode == HttpStatus.notFound;
     } catch (e) {
-      stderr.writeln('An unused file was not removed: ${e.runtimeType}');
+      stderr.writeln('A file was not removed: ${e.runtimeType}');
+      return false;
     }
   }
 
@@ -1326,7 +1415,7 @@ class FirestoreRestClient {
 
     try {
       final uri = Uri.parse(
-        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
+        '$_identity/v1/projects/$projectId/accounts:lookup',
       );
       final req = await _client.postUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -1365,7 +1454,7 @@ class FirestoreRestClient {
     if (token == null) return null;
     try {
       final req = await _client.postUrl(Uri.parse(
-        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
+        '$_identity/v1/projects/$projectId/accounts:lookup',
       ));
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.headers.set('X-Goog-User-Project', projectId);
@@ -1398,12 +1487,15 @@ class FirestoreRestClient {
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse(
-        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
-      );
+      // The emulator checks tokens only for requests of apps, with a key
+      final uri = Uri.parse(_isIdentityEmulated
+          ? '$_identity/v1/accounts:lookup?key=emulator'
+          : '$_identity/v1/projects/$projectId/accounts:lookup');
       final req = await _client.postUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      req.headers.set('X-Goog-User-Project', projectId);
+      if (!_isIdentityEmulated) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        req.headers.set('X-Goog-User-Project', projectId);
+      }
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({'idToken': idToken.trim()}));
 

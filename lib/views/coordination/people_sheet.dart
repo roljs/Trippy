@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,7 @@ import '../../core/utils/traveler_list.dart';
 import '../../models/models.dart';
 import '../../state/coordination.dart';
 import '../../state/group_trip_providers.dart';
+import '../../state/travel_documents.dart';
 import '../../state/trip_providers.dart';
 import '../dashboard/group_trip_dialogs.dart';
 import '../plans/plan_parts.dart';
@@ -32,10 +35,13 @@ class TripPeopleSheet extends ConsumerWidget {
         !context.mounted) {
       return;
     }
-    await attempt(
+    final documents = ref.read(travelDocumentServerProvider);
+    if (await attempt(
         context,
         () => ref.read(tripRepositoryProvider).removeFromTrip(trip.id, userId),
-        failed: '$name couldn\'t be removed');
+        failed: '$name couldn\'t be removed')) {
+      unawaited(documents.tidy(trip.id));
+    }
   }
 
   Future<void> _leave(BuildContext context, WidgetRef ref, Trip trip,
@@ -55,8 +61,10 @@ class TripPeopleSheet extends ConsumerWidget {
     final repo = ref.read(tripRepositoryProvider);
     final active = ref.read(activeTripIdProvider.notifier);
     final me = ref.read(currentUserIdProvider);
+    final documents = ref.read(travelDocumentServerProvider);
     if (await attempt(context, () => repo.leaveTrip(trip.id, me),
         failed: 'You couldn\'t leave the trip')) {
+      unawaited(documents.tidy(trip.id));
       active.selectTrip(null);
       if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
     }

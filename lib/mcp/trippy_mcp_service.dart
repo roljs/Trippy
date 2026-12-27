@@ -6,8 +6,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/logistics/trip_countries.dart';
+import '../core/utils/countries.dart';
 import '../models/models.dart';
 import 'attachment_files.dart';
+import 'document_tools.dart';
 import 'firestore_rest_client.dart';
 import 'group_plan_tools.dart';
 import 'group_store.dart';
@@ -560,6 +563,11 @@ class TrippyMcpService {
         'trippy_set_group_sharing' => plans.setSharing(args),
         'trippy_get_logistics' => plans.logistics(args),
         'trippy_set_journey_part' => plans.setJourneyPart(args),
+        'trippy_list_travel_documents' => (await _documentTools()).list(args),
+        'trippy_save_travel_document' => (await _documentTools()).save(args),
+        'trippy_delete_travel_document' => (await _documentTools()).delete(args),
+        'trippy_use_passport' => (await _documentTools()).usePassport(args),
+        'trippy_set_entry_rules' => (await _documentTools()).setRules(args),
         _ => throw ToolProblem('Unknown tool: $name'),
       });
     } on ToolProblem catch (problem) {
@@ -567,8 +575,31 @@ class TrippyMcpService {
     } on StoreUnavailable {
       return _error('Trippy could not be reached right now, or too many '
           'changes were made at once. Read the group again before you retry.');
+    } catch (e, st) {
+      if (!TrippyMcpToolDefinitions.forDocuments.contains(name)) rethrow;
+      DocumentTools.logFailure(name, e, st);
+      return _error('A field has the wrong type. Nothing is known to have been '
+          'changed; read the documents again before you retry.');
     } finally {
       if (!TrippyMcpToolDefinitions.onlyRead.contains(name)) _forgetTrips();
+    }
+  }
+
+  Future<DocumentTools> _documentTools() async => DocumentTools(
+        GroupStore(_firestore, userId: _currentUserId),
+        isGuest: (await _firestore.accountOf(_currentUserId))?.isGuest ?? false,
+      );
+
+  /// Passports and visas, which are not stored like other files
+  Future<Map<String, dynamic>> _withDocuments(
+      Future<Map<String, Object?>> Function(DocumentTools tools) act) async {
+    await _ensureUserUidResolved();
+    try {
+      return _json(await act(await _documentTools()));
+    } on ToolProblem catch (problem) {
+      return _error(problem.text);
+    } on StoreUnavailable {
+      return _error('The file could not be stored. Try again in a moment.');
     }
   }
 
@@ -683,6 +714,8 @@ class TrippyMcpService {
       return null;
     }
     if (TrippyMcpToolDefinitions.forGroups.contains(name)) return null;
+    // It may be a passport of the account, without a trip
+    if (_isForDocument(name, args)) return null;
     await _ensureTripsLoaded();
     final unclear = _checkWhichTrip(args['tripId'] as String?);
     if (unclear != null) return unclear;
@@ -703,6 +736,11 @@ class TrippyMcpService {
     if (trip!.isCoordinatedBy(_currentUserId)) _coordinated = trip;
     return null;
   }
+
+  static bool _isForDocument(String name, Map<String, dynamic> args) =>
+      const {'trippy_upload_attachment', 'trippy_create_upload_link'}
+          .contains(name) &&
+      DocumentTools.isForFile(args);
 
   Map<String, dynamic> _tripsUnavailableError() => _error(
         'The trips could not be loaded right now. Try again in a moment, and '
@@ -993,6 +1031,25 @@ class TrippyMcpService {
         'startDate': trip.startDate.toIso8601String().split('T').first,
         'endDate': trip.endDate.toIso8601String().split('T').first,
         'dayLocations': trip.dayLocations,
+        'countries': [
+          for (final visit in visitsOf(countriesByDay(
+            trip,
+            stays: staysList,
+            flights: flightsList,
+            activities: _activitiesOf(trip),
+          )))
+            {
+              'code': visit.code,
+              'name': visit.name,
+              'dates': [
+                for (final p in visit.periods)
+                  {
+                    'from': Trip.dateToKey(p.from),
+                    'until': Trip.dateToKey(p.until),
+                  },
+              ],
+            },
+        ],
         'ownerId': trip.ownerId,
         'isInGroup': inGroup,
         if (inGroup) 'groupId': ?trip.groupId,
@@ -1175,40 +1232,122 @@ class TrippyMcpService {
     final trip = _trips[tripId];
     if (trip == null) return _error('Trip "$tripId" not found.');
 
-    final dateStr = args['date'] as String;
-    final locations = (args['locations'] as List<dynamic>).map((e) => e.toString()).toList();
+    final from = DateTime.tryParse('${args['date']}');
+    final until =
+        args['untilDate'] == null ? from : DateTime.tryParse('${args['untilDate']}');
+    if (from == null || until == null || until.isBefore(from)) {
+      return _error('"date" and "untilDate" must be dates as YYYY-MM-DD, the '
+          'earlier one first.');
+    }
+    final dates = [
+      for (var d = from; !d.isAfter(until); d = DateTime(d.year, d.month, d.day + 1))
+        Trip.dateToKey(d),
+    ];
+    if (dates.length > 366) return _error('These are too many days.');
+    final locations = (args['locations'] as List?)?.map((e) => '$e').toList();
+    final otherNames = (args['otherCountries'] as List?)?.map((e) => '$e').toList();
+    final mainName = args['mainCountry'] as String?;
+    if (locations == null && otherNames == null && mainName == null) {
+      return _error('Give "mainCountry", "otherCountries" or "locations".');
+    }
 
-    final newDayLocations = Map<String, List<String>>.from(trip.dayLocations);
-    if (locations.isEmpty) {
-      newDayLocations.remove(dateStr);
-    } else {
-      newDayLocations[dateStr] = locations;
+    final codes = <String, String>{};
+    for (final name in [?mainName, ...?otherNames]) {
+      final country = Country.byCode(name) ?? Country.byName(name);
+      if (country == null) {
+        final close = Country.similarTo(name).map((c) => c.name).join(', ');
+        return _error('"$name" is not a country of the list, so nothing was '
+            'changed. ${close.isEmpty ? 'Use its English name or its ISO 3166-1 code.' : 'Did you mean $close?'} '
+            'Other places go in "locations".');
+      }
+      codes[name] = country.code;
+    }
+
+    final dayLocations = {...trip.dayLocations};
+    final dayCountries = {...trip.dayCountries};
+    final worked = otherNames != null && mainName == null
+        ? countriesByDay(
+            trip,
+            stays: _staysOf(trip),
+            flights: _flightsOf(trip),
+            activities: _activitiesOf(trip),
+          )
+        : const <DayCountries>[];
+    for (final date in dates) {
+      if (locations != null) dayLocations[date] = locations;
+      if (locations?.isEmpty ?? false) dayLocations.remove(date);
+      if (codes.isEmpty && otherNames == null) continue;
+      final main = codes[mainName] ??
+          dayCountries[date]?.firstOrNull ??
+          worked
+              .where((d) => Trip.dateToKey(d.date) == date)
+              .firstOrNull
+              ?.main;
+      if (main == null) {
+        return _error('$date has no main country yet, so give "mainCountry" too. '
+            'Nothing was changed.');
+      }
+      dayCountries[date] = {
+        main,
+        ...otherNames?.map((name) => codes[name]!) ??
+            (dayCountries[date] ?? const []).skip(1),
+      }.toList();
     }
 
     final updated = trip.copyWith(
-      dayLocations: newDayLocations,
+      dayLocations: dayLocations,
+      dayCountries: dayCountries,
       updatedAt: DateTime.now(),
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: 'mcp',
     );
-    _trips[tripId] = updated;
-
     if (_isAuthenticated) {
+      var saved = false;
       try {
-        await _firestore.saveTrip(updated);
-      } catch (e) {
-        stderr.writeln('Warning: Failed to save day locations to Firestore: $e');
+        // Only these, so that nothing else goes back to what it was
+        saved = await _firestore.updateDocument('trips/$tripId', {
+          'dayLocations': updated.dayLocations,
+          'dayCountries': updated.dayCountries,
+          'updatedAt': updated.updatedAt.toIso8601String(),
+          'lastModifiedAt': updated.updatedAt.toIso8601String(),
+          'lastModifiedSource': 'mcp',
+        });
+      } on StoreUnavailable {
+        // Said below
+      }
+      if (!saved) {
+        return _error('The places could not be saved right now. Nothing was '
+            'changed. Try again in a moment.');
       }
     }
+    _trips[tripId] = updated;
 
+    final when = dates.length == 1 ? dates.first : '${dates.first} to ${dates.last}';
     return _json({
       'message': _isAuthenticated
-          ? 'Day locations updated via MCP for $dateStr and saved to Cloud Firestore.'
-          : 'Day locations updated in-memory for $dateStr (sample mode; not saved to Firestore).',
-      'date': dateStr,
-      'locations': locations,
+          ? 'Day locations updated via MCP for $when and saved to Cloud Firestore.'
+          : 'Day locations updated in-memory for $when (sample mode; not saved to Firestore).',
+      'date': dates.first,
+      if (dates.length > 1) 'untilDate': dates.last,
+      'locations': ?locations,
+      if (dayCountries[dates.first] case final set?)
+        'countries': [for (final code in set) Country.nameOf(code)],
     });
   }
+
+  // The plans of a trip with those shared ones it takes part in, as loaded
+  List<T> _withShared<T>(Trip trip, List<T>? own, Map<String, List<T>> shared,
+          bool Function(T) applies) =>
+      [
+        ...?own,
+        if (_isInLiveGroup(trip)) ...?shared[trip.groupId!]?.where(applies),
+      ];
+  List<Stay> _staysOf(Trip trip) => _withShared(trip, _stays[trip.id],
+      _groupStays, (s) => s.appliesToParty(trip.id));
+  List<Flight> _flightsOf(Trip trip) => _withShared(trip, _flights[trip.id],
+      _groupFlights, (f) => f.appliesToParty(trip.id));
+  List<Activity> _activitiesOf(Trip trip) => _withShared(trip,
+      _activities[trip.id], _groupActivities, (a) => a.appliesToParty(trip.id));
 
   Activity _activityFrom(Map<String, dynamic> args, String actId, String tripId,
       {required bool isVisible}) {
@@ -2995,8 +3134,16 @@ class TrippyMcpService {
       return _error('Give the file in exactly one way: "fileUrl", "file" or "data".');
     }
     // Before a large download, which would be for nothing
-    final (found, problem) = await _findTarget(args, forFile: true);
-    if (found == null) return problem!;
+    if (DocumentTools.isForFile(args)) {
+      final checked = await _withDocuments((tools) async {
+        await tools.fileTarget(args);
+        return const {};
+      });
+      if (checked['isError'] == true) return checked;
+    } else {
+      final (found, problem) = await _findTarget(args, forFile: true);
+      if (found == null) return problem!;
+    }
 
     final url = Uri.tryParse((address ?? passed?['download_url'] ?? '').toString().trim());
     if (data == null && url == null) return _error('The address of the file is not valid.');
@@ -3021,6 +3168,10 @@ class TrippyMcpService {
     String? name,
     bool wasWritten = false,
   }) async {
+    if (DocumentTools.isForFile(args)) {
+      return _withDocuments((tools) =>
+          tools.saveFile(args, bytes, name: name, wasWritten: wasWritten));
+    }
     final label = (args['label'] as String? ?? '')
         .replaceAll(RegExp(r'[|\s]+'), ' ')
         .trim();
@@ -3089,8 +3240,35 @@ class TrippyMcpService {
     if (server == null) {
       return _error('This server has no public address for uploads. Use trippy_upload_attachment.');
     }
-    final (found, problem) = await _findTarget(args, forFile: true);
-    if (found == null) return problem!;
+    final Map<String, Object?> target;
+    final String targetName;
+    if (DocumentTools.isForFile(args)) {
+      String? name;
+      final checked = await _withDocuments((tools) async {
+        name = (await tools.fileTarget(args)).name;
+        return const {};
+      });
+      if (name == null) return checked;
+      targetName = name!;
+      target = {
+        for (final key in [
+          'tripId', 'targetType', 'targetId', 'travelerId', 'countries', //
+          'alsoInTrips', 'category', 'fileName',
+        ])
+          key: ?args[key],
+      };
+    } else {
+      final (found, problem) = await _findTarget(args, forFile: true);
+      if (found == null) return problem!;
+      targetName = found.name;
+      target = {
+        'tripId': _resolveTripId(args['tripId'] as String?),
+        'targetType': found.type,
+        'targetId': found.id,
+        for (final key in ['fileName', 'label', 'category', 'isPinned'])
+          key: ?args[key],
+      };
+    }
 
     final random = Random.secure();
     final token = base64Url
@@ -3099,13 +3277,7 @@ class TrippyMcpService {
     final ends = DateTime.now().add(uploadLinkLasts);
     await _firestore.createDocument(_uploadPath(token), {
       'userId': _currentUserId,
-      'target': {
-        'tripId': _resolveTripId(args['tripId'] as String?),
-        'targetType': found.type,
-        'targetId': found.id,
-        for (final key in ['fileName', 'label', 'category', 'isPinned'])
-          key: ?args[key],
-      },
+      'target': target,
       'expiresAt': ends.toUtc().toIso8601String(),
       'deleteAt': FirestoreTime(ends.add(const Duration(days: 1))),
     });
@@ -3117,7 +3289,7 @@ class TrippyMcpService {
       'command': "curl -T 'FILE' '$url'",
       'maxBytes': maxFileBytes - 1,
       'expiresAt': ends.toUtc().toIso8601String(),
-      'targetName': found.name,
+      'targetName': targetName,
     });
   }
 

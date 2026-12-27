@@ -43,6 +43,8 @@
 	<!-- file_picker can open these; the App Store asks why for each -->
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Trippy opens a file you choose from your music library to add it to your trip.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Trippy takes pictures of passports and visas that you add to your trips.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Trippy adds photos and documents you choose, such as tickets and booking confirmations, to your trips.</string>
 	<key>LSRequiresIPhoneOS</key>

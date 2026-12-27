@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/repositories/trip_repository.dart';
 import '../models/models.dart';
+import 'travel_documents.dart';
 import 'trip_providers.dart';
 
 /// Takes out what belongs to a user whose account is being deleted, as the
@@ -26,13 +27,25 @@ class AccountDeletion {
   /// Removes connected assistants, keys and other files of the user
   final Future<void> Function(String userId) removeOwnData;
 
+  /// Removes passports, and travel documents that are for the user in any
+  /// trip. If it fails, nothing else is deleted, so that no passport stays
+  /// behind without anybody who can remove it.
+  final Future<void> Function() removeTravelDocuments;
+
+  /// Removes the travel documents of a trip that is gone or was left. The
+  /// server does it by itself within a day if this fails.
+  final Future<void> Function(String tripId) tidyTravelDocuments;
+
   AccountDeletion({
     required this.trips,
     required this.removeFiles,
     required this.removeOwnData,
+    required this.removeTravelDocuments,
+    required this.tidyTravelDocuments,
   });
 
   Future<void> removeData(String userId) async {
+    await removeTravelDocuments();
     final groups = await trips.watchGroupsForUser(userId).first;
     for (final group in groups) {
       if (!group.isOwnedBy(userId)) {
@@ -67,6 +80,7 @@ class AccountDeletion {
         // Before the trip, while storage still lets its owner delete them
         await removeFiles(await _documentsOf(trip));
         await trips.deleteTrip(trip.id);
+        await tidyTravelDocuments(trip.id);
       } else if (trip.getRole(userId) != null) {
         await trips.leaveTrip(trip.id, userId);
       }
@@ -141,4 +155,7 @@ final accountDeletionProvider = Provider<AccountDeletion>((ref) =>
       trips: ref.watch(tripRepositoryProvider),
       removeFiles: _removeStoredFiles,
       removeOwnData: _removeOwnData,
+      removeTravelDocuments:
+          ref.watch(travelDocumentServerProvider).removeAccount,
+      tidyTravelDocuments: ref.watch(travelDocumentServerProvider).tidy,
     ));

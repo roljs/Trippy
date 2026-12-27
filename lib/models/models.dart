@@ -8,3 +8,4 @@ export 'trip.dart';
 export 'trip_bundle.dart';
 export 'trip_coordination.dart';
 export 'photo_album.dart';
+export 'travel_document.dart';

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/countries.dart';
 import '../../models/access_request.dart';
 import '../../models/models.dart';
 import '../../state/confirm_providers.dart';
 import '../../state/dissolved_group_cleanup.dart';
+import '../../state/travel_documents.dart';
 import '../../state/trip_providers.dart';
 import '../auth/sign_in_screen.dart';
 import '../coordination/co_managers_screen.dart';
@@ -166,7 +168,7 @@ class _ConfirmAccessScreenState extends ConsumerState<ConfirmAccessScreen> {
 
   /// Null if the user can't do this, or not any more
   _Question? _questionOf(AskedChange change, String me) {
-    final (:request, :group, :trip) = change;
+    final (:request, :group, :trip, :passport) = change;
     bool mayGroup(GroupAction action) =>
         group != null && !group.isDissolved && group.can(me, action);
     bool mayTrip(TripAction action) => trip != null && trip.can(me, action);
@@ -249,6 +251,30 @@ class _ConfirmAccessScreenState extends ConsumerState<ConfirmAccessScreen> {
           destructive: true,
           done: '${trip.titleFor(me)} was deleted',
         );
+      case AccessAction.usePassport:
+        final person = trip?.documentTravelers
+            .where((t) => t.id == request.travelerId)
+            .firstOrNull;
+        if (!mayTrip(TripAction.editPlans) ||
+            passport == null ||
+            person == null) {
+          return null;
+        }
+        final others = trip!.namesOf(
+            trip.documentReaders(person.id).where((id) => id != me), group);
+        final where = switch (request.countries) {
+          null => 'the whole trip',
+          final codes => joinNames([for (final c in codes) Country.nameOf(c)]),
+        };
+        return (
+          title: 'Use your ${passport.name} in ${trip.titleFor(me)}?',
+          text: 'It is for ${person.name} in $where. '
+              '${others.isEmpty ? 'Only you can open it there' : '${joinNames(others)} can then open it, with its number and picture'}. '
+              'You can remove it from the trip at any time.',
+          action: 'Use passport',
+          destructive: false,
+          done: 'The passport is in the trip now',
+        );
     }
   }
 
@@ -258,7 +284,7 @@ class _ConfirmAccessScreenState extends ConsumerState<ConfirmAccessScreen> {
       _problem = null;
     });
     final repo = ref.read(tripRepositoryProvider);
-    final (:request, :group, :trip) = change;
+    final (:request, :group, :trip, :passport) = change;
     try {
       if (!_isUsed) {
         final idToken =
@@ -294,6 +320,10 @@ class _ConfirmAccessScreenState extends ConsumerState<ConfirmAccessScreen> {
           await repo.makeTravelerOwner(trip!.id, request.userId!);
         case AccessAction.deleteTrip:
           await repo.deleteTrip(trip!.id);
+        case AccessAction.usePassport:
+          await ref.read(travelDocumentServerProvider).use(
+              passport!.id, trip!.id,
+              travelerId: request.travelerId!, countries: request.countries);
       }
       if (mounted) setState(() => _done = question.done);
     } catch (e) {

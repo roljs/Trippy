@@ -263,9 +263,12 @@ const groupTools = [
     description: 'See the plans of all trips in a group together, for its '
         'coordinators. "missing" lists what each trip still needs, the most '
         'urgent first. "travel", "stays" and "days" show who flies, sleeps '
-        'and does what. The lists are texts to share, without booking codes. '
+        'and does what. "countries" shows which passport, visa or other '
+        'document each traveler has or misses in each country, and '
+        '"documents" the same by kind with the files of bookings. The lists are texts to share, without booking codes. '
         'Nothing is known about trips in "notLoaded" and '
-        '"onlySharedPlansKnown", so say so.',
+        '"onlySharedPlansKnown", or about the documents of those in '
+        '"documentsNotKnown", so say so.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -273,7 +276,7 @@ const groupTools = [
         'view': {
           'type': 'string',
           'enum': [
-            'missing', 'travel', 'stays', 'days', //
+            'missing', 'travel', 'stays', 'days', 'countries', 'documents', //
             'arrivals_list', 'rooms_list', 'days_list',
           ],
         },

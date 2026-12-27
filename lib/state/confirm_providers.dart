@@ -8,6 +8,7 @@ import '../models/access_request.dart';
 import '../models/models.dart';
 import '../services/deep_links/url_bar.dart';
 import 'onboarding_providers.dart';
+import 'travel_documents.dart';
 import 'trip_providers.dart';
 
 /// The token in a `/confirm/<token>` address, or null for any other address.
@@ -67,7 +68,14 @@ final accessRequestServiceProvider =
 
 /// What the user is asked, with the trip and the group as they are now. Null
 /// if there is nothing to confirm.
-typedef AskedChange = ({AccessRequest request, TripGroup? group, Trip? trip});
+typedef AskedChange = ({
+  AccessRequest request,
+  TripGroup? group,
+  Trip? trip,
+
+  /// Of the user's own account
+  TravelDocument? passport,
+});
 
 final askedChangeProvider =
     FutureProvider.autoDispose<AskedChange?>((ref) async {
@@ -81,11 +89,17 @@ final askedChangeProvider =
   final repo = ref.watch(tripRepositoryProvider);
   final groupId = request.groupId;
   final tripId = request.tripId;
+  final documentId = request.documentId;
   return (
     request: request,
     group: groupId == null ? null : await repo.getTripGroup(groupId),
     trip: tripId == null
         ? null
         : await repo.getTripById(tripId),
+    passport: documentId == null
+        ? null
+        : (await ref.watch(passportsProvider.future))
+            .where((p) => p.id == documentId)
+            .firstOrNull,
   );
 }, retry: (_, _) => null);

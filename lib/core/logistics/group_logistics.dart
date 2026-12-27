@@ -176,12 +176,7 @@ WorldCity? _townOf(String text) {
       if (WorldCity.byAirport(word) case final city?) return city;
     }
   }
-  for (var length = 3; length > 0; length--) {
-    for (var i = 0; i + length <= words.length; i++) {
-      final city = WorldCity.byName(words.sublist(i, i + length).join(' '));
-      if (city != null) return city;
-    }
-  }
+  if (WorldCity.named(text) case final city?) return city;
   final code = AirportTimezoneHelper.extractIataCode(text);
   return code == null ? null : WorldCity.byAirport(code);
 }
@@ -282,7 +277,7 @@ class Journey {
 
 // --- What is missing ---
 
-enum GapKind { wayThere, wayBack, nights, reference, notBooked }
+enum GapKind { wayThere, wayBack, nights, documents, reference, notBooked }
 
 /// Something a trip still needs
 class LogisticsGap {
@@ -303,6 +298,9 @@ class LogisticsGap {
         GapKind.wayThere => 'No way there yet',
         GapKind.wayBack => 'No way home yet',
         GapKind.nights => 'No stay for ${nightsText(nights)}',
+        GapKind.documents => items.length == 1
+            ? '1 travel document isn\'t ready'
+            : '${items.length} travel documents aren\'t ready',
         GapKind.reference => 'No booking reference',
         GapKind.notBooked => items.length == 1
             ? '1 activity is only planned'
@@ -313,6 +311,7 @@ class LogisticsGap {
         GapKind.wayThere => 'No flight or other travel at the start',
         GapKind.wayBack => 'No flight or other travel at the end',
         GapKind.nights => DateFormatters.tripDates(from!, until!),
+        GapKind.documents => items.map((i) => i.name).join('; '),
         _ => items.map((i) => i.name).join(', '),
       };
 }
@@ -356,7 +355,8 @@ bool _blank(String? text) => text?.trim().isEmpty ?? true;
 
 /// What [party] still needs, the most important first. Nothing for a trip that
 /// is over or not completely known.
-List<LogisticsGap> gapsOf(PartyPlans party, {required DateTime today}) {
+List<LogisticsGap> gapsOf(PartyPlans party,
+    {required DateTime today, LogisticsGap? documents}) {
   final now = dayOf(today);
   if (!party.isKnown || dayOf(party.end!).isBefore(now)) return const [];
   final start = dayOf(party.start!);
@@ -385,6 +385,8 @@ List<LogisticsGap> gapsOf(PartyPlans party, {required DateTime today}) {
     until = _plusDays(night, 1);
   }
   close();
+
+  if (documents != null) gaps.add(documents);
 
   // The reference of a shared plan may be in the details each party keeps
   final withoutReference = [

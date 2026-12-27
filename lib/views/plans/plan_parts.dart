@@ -21,16 +21,22 @@ export '../../core/utils/plan_text.dart';
 Future<bool> attempt(BuildContext context, Future<void> Function() action,
     {required String failed, String? done}) async {
   final messenger = ScaffoldMessenger.of(context);
-  void say(String text) => messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
   try {
     await action();
-    if (done != null) say(done);
+    if (done != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(done)));
+    }
     return true;
   } catch (e) {
     debugPrint('$failed: $e');
-    say('$failed. Check your connection and try again.');
+    // It may have closed meanwhile
+    showFailure(
+        // ignore: use_build_context_synchronously
+        context,
+        messenger,
+        '$failed. Check your connection and try again.');
     return false;
   }
 }

@@ -97,4 +97,8 @@ flutter {
 dependencies {
     // Carries an invite through the install from Google Play
     implementation("com.android.installreferrer:installreferrer:2.2")
+    // Reads the two lines at the bottom of a passport, on the phone. With its
+    // model in the app, so that it works at once and without a connection.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
 }
