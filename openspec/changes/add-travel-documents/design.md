@@ -82,8 +82,8 @@ The two lines at the bottom of a passport (MRZ, ICAO 9303) hold name, nationalit
 
 Chosen: ML Kit text recognition v2 on Android (`com.google.mlkit:text-recognition:16.0.1`), checked on December 27, 2026:
 
-- **Privacy**: its terms say that input and output are processed on the device and not sent. It sends Google figures about its use (device model, app version, speed, size of the input, errors), which the Data safety form of Google Play must mention.
-- **Size**: the version with its model in the app adds about 4 MB per processor type, works at once and offline, and sends no device identifier. The smaller version (260 KB) downloads its model through Google Play services first.
+- **Privacy**: its terms say that input and output are processed on the device and not sent. It sends Google figures about its use (device model, app version, speed, size of the input, errors, and an identifier of the installation), which the Data safety form of Google Play must mention.
+- **Size**: the version with its model in the app adds about 4 MB per processor type, works at once and offline, and sends no identifier of the device, only one of the installation. The smaller version (260 KB) downloads its model through Google Play services first.
 - **License**: use is free under the Google APIs Terms of Service.
 - **No Flutter package**: the available one only reads pictures from a file and would raise the requirements of the iOS app. A few lines in `MainActivity.kt` take the picture as bytes, so no copy of a passport is written for it.
 
@@ -130,7 +130,7 @@ The `camera` package shows a frame for the page. Its copy of the picture is dele
 
 ## Offline
 
-On phones, pictures, numbers and birth dates of saved trips are kept encrypted, with the key in Android Keystore or iOS Keychain, and are left out of Android and iCloud backups. Today Android backs up the app's files, including saved attachments, because the manifest does not say otherwise. On the web they are never kept on the device; Docs shows what exists and says that opening needs a connection.
+On phones, pictures, numbers and birth dates of saved trips are kept encrypted, with the key in Android Keystore or iOS Keychain, (AES-256-GCM; on iPhone by Apple's CryptoKit, so that the app needs no encryption papers) and are left out of Android and iCloud backups. Today Android backs up the app's files, including saved attachments, because the manifest does not say otherwise. On the web they are never kept on the device; Docs shows what exists and says that opening needs a connection.
 
 Sign-out removes all saved files, which it does not do today, and clears Firestore's offline copy. If changes were not sent yet, it warns first. When access to a trip ended, its saved documents are removed the next time the app is online.
 

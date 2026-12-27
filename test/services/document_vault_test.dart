@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trippy/models/models.dart';
+import 'package:trippy/services/documents/document_cipher.dart';
 import 'package:trippy/services/documents/document_vault_io.dart';
 import 'package:trippy/state/travel_documents.dart';
 
@@ -52,6 +54,15 @@ void main() {
       expect(stored, isNot(contains(text)));
     }
     expect(files().single.path, isNot(contains('X12345678')));
+  });
+
+  test('a copy stays if the phone could not try to open it', () async {
+    await vault.save(passport('p1'), content);
+    final broken = EncryptedVault(
+        folder: () async => Directory('${folder.path}/docs'),
+        cipher: _BrokenCipher());
+    expect(await broken.read('t1', 'p1'), isNull);
+    expect((await vault.read('t1', 'p1'))!.file, secret);
   });
 
   test('a changed document takes the place of its old copy', () async {
@@ -173,4 +184,10 @@ void main() {
       expect(kept.kept, isEmpty);
     });
   });
+}
+
+class _BrokenCipher extends DartCipher {
+  @override
+  Future<Uint8List?> open(Uint8List sealed, Uint8List key, Uint8List about) =>
+      throw PlatformException(code: 'arguments');
 }

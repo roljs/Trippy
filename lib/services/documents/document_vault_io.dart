@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../models/models.dart';
+import 'document_cipher.dart';
 import 'document_vault.dart';
 
 DocumentVault createVault() => Platform.isAndroid || Platform.isIOS
@@ -25,9 +25,14 @@ class EncryptedVault implements DocumentVault {
 
   final Future<Directory> Function() _folder;
   final FlutterSecureStorage _keys;
+  final DocumentCipher _cipher;
 
-  EncryptedVault({Future<Directory> Function()? folder, FlutterSecureStorage? keys})
+  EncryptedVault(
+      {Future<Directory> Function()? folder,
+      FlutterSecureStorage? keys,
+      DocumentCipher? cipher})
       : _folder = folder ?? _defaultFolder,
+        _cipher = cipher ?? DocumentCipher.ofDevice(),
         _keys = keys ??
             const FlutterSecureStorage(
               iOptions: IOSOptions(
@@ -72,12 +77,11 @@ class EncryptedVault implements DocumentVault {
     return found;
   }
 
-  Future<List<int>?> _key({bool create = false}) async {
+  Future<Uint8List?> _key({bool create = false}) async {
     final kept = await _keys.read(key: _keyName);
     if (kept != null) return base64.decode(kept);
     if (!create) return null;
-    final key =
-        await (await AesGcm.with256bits().newSecretKey()).extractBytes();
+    final key = DocumentCipher.newKey();
     await _keys.write(key: _keyName, value: base64.encode(key));
     return key;
   }
@@ -89,11 +93,7 @@ class EncryptedVault implements DocumentVault {
     final plain = DocumentVault.encode(document, content);
     // Its place is part of it, so that files cannot be swapped
     final about = utf8.encode('$tripId~${document.id}');
-    final sealed = await Isolate.run(() async {
-      final box = await AesGcm.with256bits()
-          .encrypt(plain, secretKey: SecretKey(key), aad: about);
-      return box.concatenation();
-    });
+    final sealed = await _cipher.seal(plain, key, about);
     final folder = await _folder();
     await folder.create(recursive: true);
     final name = '$tripId~${document.id}~'
@@ -115,13 +115,13 @@ class EncryptedVault implements DocumentVault {
     final sealed = await found.file.readAsBytes();
     final about = utf8.encode('$tripId~$id');
     try {
-      final plain = await Isolate.run(() async => Uint8List.fromList(
-          await AesGcm.with256bits().decrypt(
-              SecretBox.fromConcatenation(sealed,
-                  nonceLength: 12, macLength: 16),
-              secretKey: SecretKey(key),
-              aad: about)));
+      final plain = await _cipher.open(sealed, key, about);
+      if (plain == null) throw const FormatException();
       return DocumentVault.decode(plain);
+    } on PlatformException catch (e) {
+      // Says nothing about the copy, so that stays
+      debugPrint('A saved document was not opened: ${e.code}');
+      return null;
     } catch (e) {
       debugPrint('A saved document cannot be read: ${e.runtimeType}');
       await found.file.delete();
