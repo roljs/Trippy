@@ -1,14 +1,16 @@
 # Builds the Android app and uploads it to Google Play. Setup: docs/android-release.md
 #
-# Only by hand (Actions → Android → Run workflow, once this file is on main), or
-# on pushing a tag that starts with android-, which releases to internal testing.
+# Only by hand: Actions → Android → Run workflow.
 name: Android
+run-name: Android${{ inputs.dry_run && ' dry run' || '' }} - ${{ inputs.version }}
 
 on:
-  push:
-    tags: ['android-*']
   workflow_dispatch:
     inputs:
+      version:
+        description: Version and build number as in pubspec.yaml, such as 1.2.2 (39)
+        type: string
+        required: true
       track:
         description: Who gets it
         type: choice
@@ -36,6 +38,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: tool/check_release_version.sh "$VERSION"
 
       - uses: actions/setup-java@v4
         with:
@@ -76,8 +83,8 @@ jobs:
         env:
           # Read by the Gradle plugin itself; never written to disk
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_KEY }}
-          TRACK: ${{ inputs.track || 'internal' }}
-          DRY_RUN: ${{ inputs.dry_run || false }}
+          TRACK: ${{ inputs.track }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           [[ -n "$ANDROID_PUBLISHER_CREDENTIALS" ]] ||

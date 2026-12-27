@@ -1,6 +1,6 @@
 # Publishing the website
 
-[`.github/workflows/web.yml`](../.github/workflows/web.yml) builds the website on GitHub and publishes it on Firebase Hosting: **Actions → Web → Run workflow**, or push a tag such as `web-1.2.1-38`. The button works only once the workflow is on `main`. It is live for everyone at once.
+[`.github/workflows/web.yml`](../.github/workflows/web.yml) builds the website on GitHub and publishes it on Firebase Hosting with **Actions → Web → Run workflow**. Enter the version as in `pubspec.yaml`, such as `1.2.2 (39)`: it is the title of the run, which stops if it does not match. The website is live for everyone at once.
 
 From a computer it works as before, see [`deployment commands.md`](../deployment%20commands.md).
 

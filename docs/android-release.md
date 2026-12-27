@@ -57,7 +57,7 @@ The app is signed as before, with `android/key.properties` and `android/upload-k
 
 ## From GitHub
 
-[`.github/workflows/android.yml`](../.github/workflows/android.yml) does the same on GitHub, without a computer of your own: **Actions → Android → Run workflow**, where you choose the track or a dry run, or push a tag such as `android-1.2.1-38` for internal testing. The button works only once the workflow is on `main`. It does not offer production: promote a tested release in Play Console.
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) does the same on GitHub, without a computer of your own: **Actions → Android → Run workflow**. Enter the version as in `pubspec.yaml`, such as `1.2.2 (39)`: it is the title of the run, which stops if it does not match. You also choose the track, or a dry run. It does not offer production: promote a tested release in Play Console.
 
 It needs these secrets, under **Settings → Secrets and variables → Actions**:
 

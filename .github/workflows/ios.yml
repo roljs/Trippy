@@ -2,37 +2,37 @@
 #
 # - Every push to main and every pull request: an unsigned release build, to
 #   catch iOS build breaks early. Needs no secrets.
-# - Run by hand (Actions → iOS → Run workflow), or on pushing a tag that starts
-#   with ios-: a signed build, uploaded to App Store Connect, where it shows up
-#   in TestFlight. A tag works from any branch; the button only once this file
-#   is on main.
+# - Run by hand (Actions → iOS → Run workflow): a signed build, uploaded to App
+#   Store Connect, where it shows up in TestFlight.
 name: iOS
+run-name: >-
+  ${{ inputs.upload && format('iOS - {0}', inputs.version)
+  || format('iOS test build - {0}', github.head_ref || github.ref_name) }}
 
 on:
   push:
     branches: [main]
-    tags: ['ios-*']
   pull_request:
   workflow_dispatch:
     inputs:
+      version:
+        description: Version and build number as in pubspec.yaml, such as 1.2.2 (39)
+        type: string
+        required: true
       upload:
         description: Sign and upload to App Store Connect (TestFlight)
         type: boolean
         default: true
-      build_number:
-        description: Build number (empty = the one after + in pubspec.yaml)
-        type: string
-        required: false
 
 concurrency:
-  group: ios-${{ github.ref }}
-  # Never stops an upload halfway
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
+  # Releases do not wait for test builds, and are never stopped halfway
+  group: ${{ inputs.upload && 'ios-release' || format('ios-{0}', github.ref) }}
+  cancel-in-progress: ${{ !inputs.upload }}
 
 env:
   # Same Flutter as local builds; raise both together.
   FLUTTER_VERSION: 3.47.6
-  UPLOAD: ${{ github.ref_type == 'tag' && github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.upload }}
+  UPLOAD: ${{ inputs.upload || false }}
 
 jobs:
   build:
@@ -43,6 +43,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the version
+        if: env.UPLOAD == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: tool/check_release_version.sh "$VERSION"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -64,7 +70,6 @@ jobs:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
           for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
@@ -80,9 +85,7 @@ jobs:
                 -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 
           # Without --no-codesign, Flutter looks for a certificate here.
-          build_args=(--release --config-only --no-codesign)
-          [[ -n "$BUILD_NUMBER" ]] && build_args+=(--build-number "$BUILD_NUMBER")
-          flutter build ios "${build_args[@]}"
+          flutter build ios --release --config-only --no-codesign
 
           archive="$RUNNER_TEMP/Runner.xcarchive"
           # Archived unsigned: the export below signs it with the team's

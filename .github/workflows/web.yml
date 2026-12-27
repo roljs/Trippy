@@ -1,13 +1,16 @@
 # Builds the website and publishes it on Firebase Hosting. Setup: docs/web-release.md
 #
-# Only by hand (Actions → Web → Run workflow, once this file is on main), or on
-# pushing a tag that starts with web-. It is live for everyone at once.
+# Only by hand: Actions → Web → Run workflow. It is live for everyone at once.
 name: Web
+run-name: Web - ${{ inputs.version }}
 
 on:
-  push:
-    tags: ['web-*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version and build number as in pubspec.yaml, such as 1.2.2 (39)
+        type: string
+        required: true
 
 concurrency:
   # One at a time, and never stopped halfway
@@ -27,6 +30,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: tool/check_release_version.sh "$VERSION"
 
       - uses: subosito/flutter-action@v2
         with:
