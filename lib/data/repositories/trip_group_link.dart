@@ -29,10 +29,10 @@ class TripGroupLink {
       tripId: trip.id,
       displayName: name.isEmpty ? fallbackPartyName : name,
       colorHex: partyColorHex ?? kGroupPartyColorPalette.first,
-      memberIds: <String>{trip.ownerId, ...trip.members.keys}.toList(),
+      memberIds: const [],
       defaultVisibility: defaultVisibility,
       joinedAt: now,
-    );
+    ).describing(trip);
     final linkedGroup = group
         .withParties({...group.partyTrips, trip.id: party})
         .copyWith(updatedAt: now);

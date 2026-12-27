@@ -224,11 +224,12 @@ class GroupTripDetailScreen extends ConsumerWidget {
       GroupPartySummary party,
       Trip? mine,
       bool Function(Trip) canEdit) {
-    final trip = mine ?? ref.watch(peerTripProvider(party.tripId)).value;
-    final dates = trip == null
+    final title = mine?.title ?? party.tripTitle;
+    final start = mine?.startDate ?? party.tripStartDate;
+    final end = mine?.endDate ?? party.tripEndDate;
+    final dates = title == null || start == null || end == null
         ? null
-        : '${trip.title}, '
-            '${DateFormatters.tripDates(trip.startDate, trip.endDate)}';
+        : '$title, ${DateFormatters.tripDates(start, end)}';
     return RowEntry(
       key: ValueKey('group_party_${party.tripId}'),
       leading: PersonMark(party.displayName,

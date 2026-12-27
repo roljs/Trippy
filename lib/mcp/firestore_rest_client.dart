@@ -241,6 +241,14 @@ class FirestoreRestClient {
     );
   }
 
+  /// When the document was first saved. Null if there is none.
+  Future<DateTime?> documentCreatedAt(String path) async {
+    final found = await _ask('GET', '$_baseUrl/$path');
+    if (found.status == HttpStatus.notFound) return null;
+    if (found.status != HttpStatus.ok) throw StoreUnavailable();
+    return DateTime.parse(found.body['createTime'] as String);
+  }
+
   Future<void> createDocument(String path, Map<String, Object?> data) async {
     final done = await _commit(
       {
@@ -1108,11 +1116,52 @@ class FirestoreRestClient {
   });
 
   /// Update trip in Firestore (e.g. dayLocations, metadata)
-  Future<bool> saveTrip(Trip trip) => _saveDocument(
-    'trips/${trip.id}',
-    trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
-    keepOtherFields: true,
-  );
+  Future<bool> saveTrip(Trip trip) async {
+    final saved = await _saveDocument(
+      'trips/${trip.id}',
+      trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
+      keepOtherFields: true,
+    );
+    if (saved && trip.isInGroup) {
+      try {
+        await describeTripInGroup(trip.id);
+      } on StoreUnavailable {
+        // The trip is saved. The group gets it with the next change.
+      }
+    }
+    return saved;
+  }
+
+  /// Tells the group of a trip what its members may know about it, as both are
+  /// now. They cannot read the trip itself. False if there was nothing to do.
+  Future<bool> describeTripInGroup(String tripId) async {
+    for (var tries = 0; tries < 5; tries++) {
+      final trip = (await readDocument('trips/$tripId'))?.data;
+      final groupId = trip?['groupId'];
+      if (trip == null || groupId is! String || groupId.isEmpty) return false;
+      final path = 'trip_groups/$groupId';
+      final group = await readDocument(path);
+      final parties = group?.data['partyTrips'];
+      final party = parties is Map ? parties[tripId] : null;
+      if (group == null || party is! Map) return false;
+      final now = {
+        'tripTitle': trip['title'],
+        'tripStartDate': trip['startDate'],
+        'tripEndDate': trip['endDate'],
+        'tripOwnerId': trip['ownerId'],
+      };
+      if (now.entries.every((e) => party[e.key] == e.value)) return false;
+      if (await updateDocument(path, {
+        'partyTrips': {
+          ...parties as Map<String, dynamic>,
+          tripId: {...party, ...now},
+        },
+      }, ifUnchangedSince: group.version)) {
+        return true;
+      }
+    }
+    throw StoreUnavailable();
+  }
 
   /// Makes the code of [trip] work for joining, like the app does.
   Future<bool> saveTripInvite(Trip trip) {

@@ -41,7 +41,7 @@ void main() {
       tripsWhenFilesWent = [];
       // Only the user is in Italy; Japan is shared.
       final italy = (await repo.getTripById('trip_italy_2026'))!;
-      await repo.updateTrip(
+      await repo.createTrip(
         italy.copyWith(
           members: {me: MemberRole.owner},
           attachments: ['https://firebasestorage.googleapis.com/v0/b/x/o/a.pdf'],
@@ -75,7 +75,7 @@ void main() {
 
     test('leaves trips others own', () async {
       final japan = (await repo.getTripById('trip_japan_2026'))!;
-      await repo.updateTrip(
+      await repo.createTrip(
         japan.copyWith(
           ownerId: 'user_alex',
           members: {

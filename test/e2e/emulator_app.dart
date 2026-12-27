@@ -6,6 +6,7 @@
 //
 //   http://localhost:5055/?user=alex   the app, signed in as a test user
 //   http://localhost:5055/?user=kim&seed=wallet   with a trip in progress
+//   http://localhost:5055/?user=lee&seed=group   in a group of somebody else
 //   http://localhost:5055/join/DEMO-TRIP?user=none&seed=invite   a new invitee
 //   http://localhost:5055/?run=uploads   who may add and open attachments
 //   http://localhost:5055/?run=flows   every Group Trip flow, with many users
@@ -91,6 +92,7 @@ Future<void> main() async {
   } else {
     final session = await signIn(query['user'] ?? 'alex', app: app);
     if (query['seed'] == 'wallet') await _seedWallet(session);
+    if (query['seed'] == 'group') await _seedGroup(session);
   }
   runApp(const ProviderScope(child: TrippyApp()));
 }
@@ -100,6 +102,14 @@ Future<void> _seedInvite() async {
   final host = await _as('host');
   if (await host.repo.getGroupInviteByCode('DEMO-TRIP') != null) return;
   await _newGroup(host, trip: await _newTrip(host), code: 'DEMO-TRIP');
+}
+
+/// A trip of the user in a group with somebody else's trip.
+Future<void> _seedGroup(Session user) async {
+  if ((await user.repo.getTripsForUser(user.uid)).isNotEmpty) return;
+  final host = await _as('host');
+  final group = await _newGroup(host, trip: await _newTrip(host));
+  await _join(user, group, await _newTrip(user));
 }
 
 /// A trip that is under way, with a document on every kind of item.
@@ -464,6 +474,33 @@ final _flows = <String, Future<void> Function()>{
         (await p.maya.repo.getTripById(p.mayaTrip.id))!);
     _check((await p.maya.repo.getTripGroup(p.group.id))!.partyTrips.length == 2,
         'Maya can come back with the code');
+  },
+  'the group knows title and dates of a trip, not the trip': () async {
+    final p = await _twoParties();
+    await _throws(p.alex.repo.getTripById(p.mayaTrip.id), 'reading the trip');
+    final copy = (await p.maya.repo.getTripById(p.mayaTrip.id))!;
+
+    final mia = await _as('mia');
+    await mia.repo.joinTripWithCode(copy.inviteCode, mia.uid);
+    final withMia = (await p.maya.repo.getTripById(p.mayaTrip.id))!;
+    // Saved from a copy that is from before Mia joined
+    await p.maya.repo.updateTrip(
+        copy.copyWith(title: 'Longer trip', endDate: DateTime(2027, 6)));
+    var party =
+        (await p.alex.repo.getTripGroup(p.group.id))!.partyTrips[p.mayaTrip.id]!;
+    _check(party.tripTitle == 'Longer trip', 'the new title');
+    _check(party.tripEndDate == DateTime(2027, 6), 'the new dates');
+    _check(party.tripOwnerId == p.maya.uid, 'the owner');
+    _check(party.memberIds.contains(mia.uid), 'Mia stays in the party');
+    _check((await mia.repo.getTripById(p.mayaTrip.id)) != null, 'and trip');
+
+    await mia.repo.leaveTrip(p.mayaTrip.id, mia.uid);
+    await p.maya.repo.updateTrip(withMia.copyWith(title: 'Final'));
+    await _throws(mia.repo.getTripById(p.mayaTrip.id), 'Mia reading it again');
+    final group = (await p.alex.repo.getTripGroup(p.group.id))!;
+    party = group.partyTrips[p.mayaTrip.id]!;
+    _check(party.tripTitle == 'Final', 'the last title');
+    _check(!group.hasMember(mia.uid), 'Mia left the group too');
   },
   'the invite counts parties and names the first as host': () async {
     final alex = await _as('alex');

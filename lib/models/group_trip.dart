@@ -1,3 +1,4 @@
+import 'trip.dart';
 import 'attachment_meta.dart';
 
 enum GroupVisibilityDefault {
@@ -95,6 +96,13 @@ class GroupPartySummary {
   final GroupVisibilityDefault defaultVisibility;
   final DateTime joinedAt;
 
+  /// What the rest of the group may know about the trip, which they cannot
+  /// read. Null in entries that were last saved by an older version.
+  final String? tripTitle;
+  final DateTime? tripStartDate;
+  final DateTime? tripEndDate;
+  final String? tripOwnerId;
+
   const GroupPartySummary({
     required this.tripId,
     required this.displayName,
@@ -102,7 +110,20 @@ class GroupPartySummary {
     required this.memberIds,
     this.defaultVisibility = GroupVisibilityDefault.shared,
     required this.joinedAt,
+    this.tripTitle,
+    this.tripStartDate,
+    this.tripEndDate,
+    this.tripOwnerId,
   });
+
+  /// The same party, with what [trip] says now
+  GroupPartySummary describing(Trip trip) => copyWith(
+        memberIds: <String>{trip.ownerId, ...trip.members.keys}.toList(),
+        tripTitle: trip.title,
+        tripStartDate: trip.startDate,
+        tripEndDate: trip.endDate,
+        tripOwnerId: trip.ownerId,
+      );
 
   String get initials {
     final trimmed = displayName.trim();
@@ -124,6 +145,10 @@ class GroupPartySummary {
     List<String>? memberIds,
     GroupVisibilityDefault? defaultVisibility,
     DateTime? joinedAt,
+    String? tripTitle,
+    DateTime? tripStartDate,
+    DateTime? tripEndDate,
+    String? tripOwnerId,
   }) {
     return GroupPartySummary(
       tripId: tripId ?? this.tripId,
@@ -132,6 +157,10 @@ class GroupPartySummary {
       memberIds: memberIds ?? this.memberIds,
       defaultVisibility: defaultVisibility ?? this.defaultVisibility,
       joinedAt: joinedAt ?? this.joinedAt,
+      tripTitle: tripTitle ?? this.tripTitle,
+      tripStartDate: tripStartDate ?? this.tripStartDate,
+      tripEndDate: tripEndDate ?? this.tripEndDate,
+      tripOwnerId: tripOwnerId ?? this.tripOwnerId,
     );
   }
 
@@ -143,6 +172,10 @@ class GroupPartySummary {
       'memberIds': memberIds,
       'defaultVisibility': defaultVisibility.toJson(),
       'joinedAt': joinedAt.toIso8601String(),
+      'tripTitle': ?tripTitle,
+      'tripStartDate': ?tripStartDate?.toIso8601String(),
+      'tripEndDate': ?tripEndDate?.toIso8601String(),
+      'tripOwnerId': ?tripOwnerId,
     };
   }
 
@@ -160,6 +193,10 @@ class GroupPartySummary {
       joinedAt: map['joinedAt'] != null
           ? (DateTime.tryParse(map['joinedAt'].toString()) ?? DateTime.now())
           : DateTime.now(),
+      tripTitle: map['tripTitle'] as String?,
+      tripStartDate: DateTime.tryParse('${map['tripStartDate']}'),
+      tripEndDate: DateTime.tryParse('${map['tripEndDate']}'),
+      tripOwnerId: map['tripOwnerId'] as String?,
     );
   }
 }

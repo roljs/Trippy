@@ -919,17 +919,12 @@ class _TransferGroupOwnershipDialogState
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
-    // The new owner is whoever owns the party's trip, so load those trips.
-    final owners = <String, String>{};
-    var loading = false;
-    for (final party in group.sortedParties) {
-      final trip = ref.watch(peerTripProvider(party.tripId));
-      loading |= trip.isLoading;
-      final owner = trip.value?.ownerId;
-      if (owner != null && !group.isOwnedBy(owner)) {
-        owners[party.tripId] = owner;
-      }
-    }
+    // The new owner is whoever owns the party's trip.
+    final owners = {
+      for (final party in group.sortedParties)
+        if (party.tripOwnerId case final owner? when !group.isOwnedBy(owner))
+          party.tripId: owner,
+    };
     final parties = [
       for (final party in group.sortedParties)
         if (owners.containsKey(party.tripId)) party,
@@ -947,9 +942,7 @@ class _TransferGroupOwnershipDialogState
               onPressed: owner == null ? null : () => _transfer(owner),
             ),
       children: [
-        if (parties.isEmpty && loading)
-          const Center(child: CircularProgressIndicator())
-        else if (parties.isEmpty)
+        if (parties.isEmpty)
           const Text(
             'You can hand the group to a party that has a trip in it. Invite '
             'someone to link their trip first.',

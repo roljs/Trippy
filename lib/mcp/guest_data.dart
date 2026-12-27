@@ -108,13 +108,18 @@ class GuestData {
         );
         for (final MapEntry(:key, :value) in parties.entries.toList()) {
           if (value is Map) {
-            parties[key] = {...value, 'memberIds': swapAll(value['memberIds'])};
+            parties[key] = {
+              ...value,
+              'memberIds': swapAll(value['memberIds']),
+              if (value['tripOwnerId'] == guest) 'tripOwnerId': account,
+            };
           }
         }
         return {
           'memberUserIds': swapAll(data['memberUserIds']),
           'partyTrips': parties,
           if (data['createdByUserId'] == guest) 'createdByUserId': account,
+          if (data['ownerUserId'] == guest) 'ownerUserId': account,
         };
       });
       groups++;

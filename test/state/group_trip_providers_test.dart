@@ -180,7 +180,6 @@ void main() {
       container.listen(activeGroupProvider, (_, _) {});
       container.listen(activeTripActivitiesProvider, (_, _) {});
       container.listen(peerVisibleActivitiesProvider(tripB.id), (_, _) {});
-      container.listen(peerTripProvider(tripB.id), (_, _) {});
       container.listen(groupActivitiesProvider('grp_jp'), (_, _) {});
 
       container.read(activeTripIdProvider.notifier).selectTrip(tripA.id);

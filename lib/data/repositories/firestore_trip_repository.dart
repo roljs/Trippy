@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../../models/models.dart';
 import 'trip_group_link.dart';
 import 'trip_repository.dart';
@@ -459,40 +460,79 @@ class FirestoreTripRepository implements TripRepository {
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: trip.lastModifiedSource ?? 'ui',
     );
-    // Without the code: an old copy of the trip would bring a replaced one back.
-    final data = _tripToFirestore(stamped)..remove('inviteCode');
+    // Without what has its own way to change: an old copy of the trip would
+    // bring back a replaced code, someone who left or a former group.
+    final data = _tripToFirestore(stamped)
+      ..removeWhere((field, _) => _changedElsewhere.contains(field));
     await _tripDoc(trip.id).set(data, SetOptions(merge: true));
     if (stamped.isInGroup) {
-      await _syncTripMembersToGroup(stamped);
+      try {
+        await _syncTripToGroup(trip.id);
+      } on FirebaseException catch (e) {
+        // Saved, and the group gets it with the next change
+        debugPrint('Could not update the group of a trip: ${e.code}');
+      }
     }
   }
 
-  Future<void> _syncTripMembersToGroup(Trip trip) async {
-    final groupId = trip.groupId;
-    if (groupId == null) return;
-    final group = await getTripGroup(groupId);
-    if (group == null || group.isDissolved) return;
-    final existingParty = group.partyTrips[trip.id];
-    if (existingParty == null) return;
-    final newMembers = <String>{trip.ownerId, ...trip.members.keys}.toList();
-    final updatedParty = existingParty.copyWith(memberIds: newMembers);
-    final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
-      ..[trip.id] = updatedParty;
-    final updatedGroup = group
-        .withParties(updatedParties)
-        .copyWith(updatedAt: DateTime.now());
-    final batch = _firestore.batch();
-    batch.set(
-      _groupDoc(groupId),
-      _cleanMap(updatedGroup.toMap()),
-      SetOptions(merge: true),
+  static const _changedElsewhere = {
+    'ownerId',
+    'members',
+    'memberIds',
+    'inviteCode',
+    'groupId',
+    'groupPartyName',
+    'groupPartyColor',
+    'groupDefaultVisibility',
+    'groupMemberUserIds',
+  };
+
+  /// Tells the group what it may know about the trip, as both are now.
+  Future<void> _syncTripToGroup(String tripId) =>
+      _firestore.runTransaction((tx) async {
+        final trip = _tripFromSnapshot(await tx.get(_tripDoc(tripId)));
+        final groupId = trip?.groupId ?? '';
+        if (groupId.isEmpty) return;
+        final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
+        final change = _partyChange(group, trip!);
+        if (change != null) tx.update(_groupDoc(groupId), change);
+      });
+
+  /// What to change in [group] so that it describes [trip], or null if
+  /// nothing.
+  Map<Object, Object?>? _partyChange(TripGroup? group, Trip trip) {
+    final old = group?.partyTrips[trip.id];
+    if (group == null || old == null || group.isDissolved) return null;
+    final party = old.describing(trip);
+    final before = old.toMap();
+    final after = _cleanMap(party.toMap());
+    final sameMembers = setEquals(
+      old.memberIds.toSet(),
+      party.memberIds.toSet(),
     );
-    batch.set(
-      _groupInvitesCollection.doc(updatedGroup.inviteCode.toUpperCase()),
-      _cleanMap(updatedGroup.toInvitePreview().toMap()),
-      SetOptions(merge: true),
-    );
-    await batch.commit();
+    if (sameMembers) after['memberIds'] = old.memberIds;
+    if (sameMembers &&
+        after.entries.every(
+          (e) => e.key == 'memberIds' || before[e.key] == e.value,
+        )) {
+      return null;
+    }
+    final members = group
+        .withParties({...group.partyTrips, trip.id: party})
+        .memberUserIds;
+    final joining = members.toSet().difference(group.memberUserIds.toSet());
+    final leaving = group.memberUserIds.toSet().difference(members.toSet());
+    return {
+      FieldPath(['partyTrips', trip.id]): after,
+      // Not the whole list if possible, as in linkTripToGroup.
+      if (joining.isNotEmpty && leaving.isNotEmpty)
+        'memberUserIds': members
+      else if (joining.isNotEmpty)
+        'memberUserIds': FieldValue.arrayUnion([...joining])
+      else if (leaving.isNotEmpty)
+        'memberUserIds': FieldValue.arrayRemove([...leaving]),
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
   }
 
   Future<void> _deleteSubcollection(
@@ -548,7 +588,20 @@ class FirestoreTripRepository implements TripRepository {
           members[next] = MemberRole.owner.name;
           change['ownerId'] = next;
         }
+        // The group learns of it too, so that they are not in it any more
+        final groupId = data['groupId'] as String? ?? '';
+        final mayTellGroup = isOwner ||
+            MemberRole.fromString(data['members']?[userId] as String?).canEdit;
+        Map<Object, Object?>? groupChange;
+        if (groupId.isNotEmpty && mayTellGroup) {
+          final group = _groupFromSnapshot(await tx.get(_groupDoc(groupId)));
+          groupChange = _partyChange(
+            group,
+            Trip.fromMap({...data, ...change, 'id': tripId}),
+          );
+        }
         tx.update(_tripDoc(tripId), change);
+        if (groupChange != null) tx.update(_groupDoc(groupId), groupChange);
       });
 
   @override
@@ -1298,7 +1351,14 @@ class FirestoreTripRepository implements TripRepository {
     if (dissolved == null) return;
     final ownerId = dissolved.effectiveOwnerUserId;
     for (final tripId in dissolved.partyTrips.keys) {
-      final trip = await getTripById(tripId);
+      final Trip? trip;
+      try {
+        trip = await getTripById(tripId);
+      } on FirebaseException catch (e) {
+        // Another party's trip. They clean up when they open the app.
+        if (_isRefused(e)) continue;
+        rethrow;
+      }
       if (trip == null) {
         // That party deleted its trip, so nobody else can ever clean it up.
         await _unlinkParty(groupId, tripId);

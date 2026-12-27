@@ -73,10 +73,15 @@ void main() {
       ..put('trip_groups/lisbon', {
         'title': 'Lisbon in May',
         'createdByUserId': 'kim',
+        'ownerUserId': 'guest',
         'memberUserIds': ['kim', 'guest'],
         'partyTrips': {
           'kims': {'memberIds': ['kim'], 'displayName': 'Kim'},
-          'own': {'memberIds': ['guest'], 'displayName': 'Sam'},
+          'own': {
+            'memberIds': ['guest'],
+            'displayName': 'Sam',
+            'tripOwnerId': 'guest',
+          },
         },
       });
   });
@@ -99,8 +104,9 @@ void main() {
     final group = store.docs['trip_groups/lisbon']!.data;
     expect(group['memberUserIds'], ['kim', 'ann']);
     expect((group['partyTrips'] as Map)['own'],
-        {'memberIds': ['ann'], 'displayName': 'Sam'});
+        {'memberIds': ['ann'], 'displayName': 'Sam', 'tripOwnerId': 'ann'});
     expect(group['createdByUserId'], 'kim');
+    expect(group['ownerUserId'], 'ann');
 
     expect(store.docs['trips/other']!.data['memberIds'], ['kim']);
   });

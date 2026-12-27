@@ -456,17 +456,14 @@ service cloud.firestore {
              isGroupMember(get(/databases/$(database)/documents/trips/$(tripId)).data.groupId);
     }
 
-    // Read-only peer check for /trips/{tripId} document get
-    function isDocTripPeerGroupMember(tripData) {
-      return isAuthenticated() &&
-             'groupId' in tripData &&
-             tripData.groupId is string &&
-             tripData.groupId.size() > 0 && (
-               isGroupMember(tripData.groupId) ||
-               ('groupMemberUserIds' in tripData &&
-                tripData.groupMemberUserIds is list &&
-                request.auth.uid in tripData.groupMemberUserIds)
-             );
+    // An Editor cannot give or take access through memberIds, which also lets its
+    // users read the trip. Older apps write it anew from members, in any order.
+    function isMemberIdsKept(oldTrip, newTrip) {
+      let oldIds = oldTrip.get('memberIds', []);
+      let newIds = newTrip.get('memberIds', []);
+      let members = oldTrip.members.keys();
+      return newIds.removeAll(oldIds).removeAll(members).size() == 0 &&
+             members.removeAll(newIds).removeAll(members.removeAll(oldIds)).size() == 0;
     }
 
     // ===============================================================
@@ -1043,13 +1040,12 @@ service cloud.firestore {
     // ===============================================================
 
     match /trips/{tripId} {
-      // Members can read their trips.
-      // Peer group members can read linked Party Trip documents read-only.
+      // Members can read their trips. Other members of its group cannot: the trip holds
+      // its invite code and links to files. What they may know is in the group.
       // Anyone else needs the invite code, and finds the trip through trip_invites.
       allow get: if isAuthenticated() && (
         resource == null ||
-        isDocTripMember(resource.data) ||
-        isDocTripPeerGroupMember(resource.data)
+        isDocTripMember(resource.data)
       );
 
       // Must stay provable for the app's memberIds and ownerId queries
@@ -1086,7 +1082,8 @@ service cloud.firestore {
             request.resource.data.ownerId == resource.data.ownerId &&
             request.resource.data.inviteCode == resource.data.inviteCode &&
             request.resource.data.defaultInviteRole == resource.data.defaultInviteRole &&
-            request.resource.data.members == resource.data.members
+            request.resource.data.members == resource.data.members &&
+            isMemberIdsKept(resource.data, request.resource.data)
           ) ||
           // Case 3: Co-traveler joining with invite code
           isJoiningTripWithCode(resource.data, request.resource.data) ||

@@ -47,6 +47,59 @@ void main() {
     });
   });
 
+  group_('what the group knows about a trip', () {
+    test('title, dates and owner come with linking and stay up to date',
+        () async {
+      await repo.createTripGroup(group: buildGroup('g'));
+      final trip = await repo.link('g', buildTrip('m', maya), 'Maya');
+      var party = (await group('g')).partyTrips['m']!;
+      expect(party.tripTitle, 'Trip m');
+      expect(party.tripStartDate, DateTime(2027, 5, 2));
+      expect(party.tripOwnerId, maya);
+
+      await repo.updateTrip(
+        trip.copyWith(title: 'Longer', endDate: DateTime(2027, 5, 9)),
+      );
+      party = (await group('g')).partyTrips['m']!;
+      expect(party.tripTitle, 'Longer');
+      expect(party.tripEndDate, DateTime(2027, 5, 9));
+      expect(party.displayName, 'Maya');
+      expect(
+        GroupPartySummary.fromMap(party.toMap()).toMap(),
+        party.toMap(),
+      );
+    });
+
+    test('an entry from an older version says nothing', () {
+      final party = GroupPartySummary.fromMap({'tripId': 'm'});
+      expect(party.tripTitle, isNull);
+      expect(party.tripStartDate, isNull);
+      expect(party.toMap().containsKey('tripTitle'), isFalse);
+    });
+  });
+
+  test('an old copy of a trip brings back neither people, code nor group',
+      () async {
+    await repo.createTripGroup(group: buildGroup('g'));
+    final old = await repo.link(
+      'g',
+      buildTrip('m', maya, others: {leo: MemberRole.editor}),
+      'Maya',
+    );
+    await repo.leaveTrip('m', leo);
+    await repo.resetTripInviteCode(
+        (await repo.getTripById('m'))!, 'TRIP-NEW');
+    await repo.leaveTripGroup(groupId: 'g', tripId: 'm');
+
+    await repo.updateTrip(old.copyWith(title: 'Edited offline'));
+
+    final now = (await repo.getTripById('m'))!;
+    expect(now.title, 'Edited offline');
+    expect(now.members.keys, [maya]);
+    expect(now.inviteCode, 'TRIP-NEW');
+    expect(now.isInGroup, isFalse);
+  });
+
   group_('watchGroupsForUser', () {
     test('lists only the user\'s groups by start date, then title', () async {
       await repo.createTripGroup(

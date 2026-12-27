@@ -277,12 +277,6 @@ final peerVisibleFlightsProvider =
   return ref.watch(tripRepositoryProvider).watchPeerVisibleFlights(tripId);
 });
 
-// Peer trip metadata lookup (for union date range and dayLocations)
-final peerTripProvider = FutureProvider.family<Trip?, String>((ref, tripId) {
-  if (tripId.isEmpty) return Future.value(null);
-  return ref.watch(tripRepositoryProvider).getTripById(tripId);
-});
-
 // Convenience providers for active trip's group items
 final activeGroupActivitiesProvider = Provider<List<Activity>>((ref) {
   final trip = ref.watch(activeTripProvider);
@@ -618,11 +612,9 @@ final lensEffectiveDateWindowProvider = Provider<EffectiveDateWindow?>((ref) {
   final selectedIds = ref.watch(effectiveLensTripIdsProvider);
   for (final tid in selectedIds) {
     if (tid == activeTrip.id) continue;
-    final peerTrip = ref.watch(peerTripProvider(tid)).value;
-    if (peerTrip != null) {
-      includeDate(peerTrip.startDate);
-      includeDate(peerTrip.endDate);
-    }
+    final party = ref.watch(activeGroupProvider).value?.partyTrips[tid];
+    if (party?.tripStartDate case final start?) includeDate(start);
+    if (party?.tripEndDate case final end?) includeDate(end);
   }
 
   // Expand dates for any active Group Items or visible peer items in current lens

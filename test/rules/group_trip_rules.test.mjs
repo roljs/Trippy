@@ -624,7 +624,7 @@ const tripInvite = (t, extra = {}) =>
   ({ inviteCode: codeOf(t), tripId: t.id, defaultInviteRole: t.defaultInviteRole, updatedAt: now, ...extra });
 const TI = (t) => `trip_invites/${codeOf(t)}`;
 
-test('trips: only members and group peers can read one, by ID or by query', async () => {
+test('trips: only members can read one, by ID or by query', async () => {
   await seed();
   await admin(set('trips/solo', trip('solo', 'sam', { sue: 'viewer' })));
   for (const uid of ['sam', 'sue']) {
@@ -633,7 +633,12 @@ test('trips: only members and group peers can read one, by ID or by query', asyn
     assert.equal(rows.filter((r) => r.document).length, 1);
   }
   await ok(query('sam', 'trips', ['ownerId', 'EQUAL', 'sam']));
-  await ok(get('leo', 'trips/m'));
+  // The trip has its invite code and links to files. The group says the rest.
+  for (const uid of ['leo', 'alex', 'eve']) await denied(get(uid, 'trips/m'));
+  await admin(set('trips/m/stays/shared', stay('shared', 'm')),
+    set('trips/m/stays/private', stay('private', 'm', { isVisibleToGroup: false })));
+  await ok(get('leo', 'trips/m/stays/shared'));
+  await denied(get('leo', 'trips/m/stays/private'));
   assert.equal((await get('mallory', 'trips/none')).status, 404);
   for (const uid of ['mallory', 'maya', null]) {
     await denied(get(uid, 'trips/solo'));
@@ -673,6 +678,46 @@ test('trip invites: only the owner writes one, and it must match the trip', asyn
   await ok(commit('sam', patch('trips/s', { defaultInviteRole: 'viewer' }),
     set(TI(s), tripInvite(s, { defaultInviteRole: 'viewer' }))));
   await ok(commit('sam', del(TI(s)), del('trips/s')));
+});
+
+test('trips: an editor gives and takes no access through memberIds', async () => {
+  await seed();
+  const ids = (memberIds) => commit('eve', patch('trips/a', { memberIds, title: 'New', updatedAt: now }));
+  await denied(ids(['alex', 'eve', 'vic', 'mallory']));
+  await denied(ids(['alex', 'eve']));
+  await denied(ids(['eve', 'vic', 'alex', 'leo']));
+  await denied(commit('eve', update('trips/a', [[['memberIds'], undefined]])));
+  // Older apps write the list anew with every change, in the order of members.
+  await ok(ids(['vic', 'alex', 'eve']));
+  await ok(commit('eve', patch('trips/a', { title: 'Newer', updatedAt: now })));
+  // Trips from before memberIds, or with someone missing, can be repaired.
+  await admin(update('trips/a', [[['memberIds'], undefined]]));
+  await ok(commit('eve', patch('trips/a', { title: 'Newest', updatedAt: now })));
+  await ok(ids(['alex', 'eve', 'vic']));
+  await denied(get('mallory', 'trips/a'));
+});
+
+test('flow: an editor keeps what the group knows about the trip up to date', async () => {
+  await seed();
+  const about = { tripTitle: 'New', tripStartDate: now, tripEndDate: now, tripOwnerId: 'maya' };
+  const write = (uid, tripId) => commit(uid, update(G,
+    [[['partyTrips', tripId], { ...FULL.partyTrips[tripId], ...about }], [['updatedAt'], now]]));
+  await ok(write('max', 'm'));
+  await ok(get('leo', G));
+  about.tripTitle = 'Changed';
+  await denied(write('leo', 'm'));
+  await denied(write('vic', 'a'));
+  await denied(write('mallory', 'm'));
+});
+
+test('flow: an editor leaves the trip and the group in one commit', async () => {
+  await seed();
+  await ok(commit('max',
+    patch('trips/m', { members: { maya: 'owner' }, memberIds: ['maya'], updatedAt: now }),
+    { ...update(G, [[['partyTrips', 'm'], { ...FULL.partyTrips.m, memberIds: ['maya'], tripOwnerId: 'maya' }], [['updatedAt'], now]]),
+      updateTransforms: [{ fieldPath: 'memberUserIds', removeAllFromArray: { values: [enc('max')] } }] }));
+  await denied(get('max', G));
+  await denied(get('max', 'trips/m'));
 });
 
 test('join by code: needs the code, and adds only the joiner', async () => {

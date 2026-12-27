@@ -674,6 +674,26 @@ class MockTripRepository implements TripRepository {
 
   @override
   Future<void> updateTrip(Trip trip) async {
+    final saved = _trips.where((t) => t.id == trip.id).firstOrNull;
+    if (saved == null) return;
+    // An old copy of the trip changes nobody's access, as in Firestore
+    _saveTrip(trip
+        .copyWith(
+          ownerId: saved.ownerId,
+          members: saved.members,
+          inviteCode: saved.inviteCode,
+          groupMemberUserIds: saved.groupMemberUserIds,
+          clearGroup: !saved.isInGroup,
+        )
+        .copyWith(
+          groupId: saved.groupId,
+          groupPartyName: saved.groupPartyName,
+          groupPartyColor: saved.groupPartyColor,
+          groupDefaultVisibility: saved.groupDefaultVisibility,
+        ));
+  }
+
+  void _saveTrip(Trip trip) {
     final stamped = trip.copyWith(
       lastModifiedAt: DateTime.now(),
       lastModifiedSource: trip.lastModifiedSource ?? 'ui',
@@ -682,21 +702,18 @@ class MockTripRepository implements TripRepository {
     if (idx != -1) {
       _trips[idx] = stamped;
       _tripsController.add(List.unmodifiable(_trips));
-      if (stamped.isInGroup) {
-        _syncTripMembersToGroup(stamped);
-      }
+      if (stamped.isInGroup) _syncTripToGroup(stamped);
     }
   }
 
-  void _syncTripMembersToGroup(Trip trip) {
+  void _syncTripToGroup(Trip trip) {
     final groupId = trip.groupId;
     if (groupId == null) return;
     final group = _groups[groupId];
     if (group == null || group.isDissolved) return;
     final existingParty = group.partyTrips[trip.id];
     if (existingParty == null) return;
-    final newMembers = <String>{trip.ownerId, ...trip.members.keys}.toList();
-    final updatedParty = existingParty.copyWith(memberIds: newMembers);
+    final updatedParty = existingParty.describing(trip);
     final updatedParties = Map<String, GroupPartySummary>.from(group.partyTrips)
       ..[trip.id] = updatedParty;
     _storeGroup(
@@ -831,7 +848,7 @@ class MockTripRepository implements TripRepository {
   @override
   Future<Trip> resetTripInviteCode(Trip trip, String newCode) async {
     final updated = trip.copyWith(inviteCode: newCode.trim().toUpperCase());
-    await updateTrip(updated);
+    _saveTrip(updated);
     return updated;
   }
 
@@ -857,7 +874,7 @@ class MockTripRepository implements TripRepository {
     updatedMembers[userId] = trip.defaultInviteRole;
 
     final updatedTrip = trip.copyWith(members: updatedMembers, updatedAt: DateTime.now());
-    await updateTrip(updatedTrip);
+    _saveTrip(updatedTrip);
     return true;
   }
 
