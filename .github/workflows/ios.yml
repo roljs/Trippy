@@ -50,6 +50,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: tool/check_release_version.sh "$VERSION"
 
+      - name: Check the encryption of saved documents
+        run: |
+          swiftc ios/Runner/DocumentCipher.swift tool/ios_cipher/main.swift -o "$RUNNER_TEMP/cipher"
+          "$RUNNER_TEMP/cipher"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
