@@ -223,6 +223,12 @@ void main() {
       // Route stops count reflects all 3 locations + 1 wake up + 1 sleep at = 5 locations
       expect(find.byTooltip('Directions for the day, 5 stops'),
           findsOneWidget);
+      // A count would cover the icon
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('header_map_button')),
+              matching: find.byType(Badge)),
+          findsNothing);
     });
 
     // -------------------------------------------------------------------------
