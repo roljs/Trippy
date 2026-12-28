@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/auth/auth_service.dart';
 import '../../services/offline/attachment_cache_service.dart';
@@ -40,6 +41,16 @@ String _sizeText(int bytes) {
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
+
+  Future<void> _openPrivacyPolicy(BuildContext context) => attempt(
+        context,
+        () async {
+          final opened = await launchUrl(Uri.parse('$appWebOrigin/privacy'),
+              mode: LaunchMode.externalApplication);
+          if (!opened) throw StateError('No app opened the page');
+        },
+        failed: 'The page could not be opened',
+      );
 
   Future<void> _clearFiles(
       BuildContext context, WidgetRef ref, int bytes) async {
@@ -230,6 +241,12 @@ class SettingsScreen extends ConsumerWidget {
             icon: Icons.explore_outlined,
             title: 'Show me around',
             onTap: () => GuidedTour.start(context, ref),
+          ),
+          RowEntry(
+            key: const ValueKey('settings_privacy_policy'),
+            icon: Icons.privacy_tip_outlined,
+            title: 'Privacy policy',
+            onTap: () => _openPrivacyPolicy(context),
           ),
           RowEntry(
             key: const ValueKey('settings_app_info_card'),
