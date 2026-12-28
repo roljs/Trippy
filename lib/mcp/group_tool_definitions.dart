@@ -76,7 +76,9 @@ const groupTools = [
     description: 'Create a group trip. With "coordinated", the user plans the '
         'trips for the travelers, which can be created right away from '
         '"trips". With "self", everybody plans their own trip and joins with '
-        'a code. Nobody is contacted.',
+        'a code. Ask whether the user travels too: if so, send "tripId" for '
+        'a trip they have, or "newTripForUser". Don\'t list them in "trips". '
+        'Nobody is contacted.',
     inputSchema: {
       'type': 'object',
       'properties': {
@@ -92,6 +94,11 @@ const groupTools = [
         'tripId': {
           'type': 'string',
           'description': 'Optional: a trip of the user to put in the group.',
+        },
+        'newTripForUser': {
+          'type': 'boolean',
+          'description': 'True to put a new trip of the user in the group, '
+              'with its destination and dates.',
         },
         'yourName': {
           'type': 'string',

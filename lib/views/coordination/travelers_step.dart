@@ -25,6 +25,10 @@ class TravelersStep extends ConsumerStatefulWidget {
   /// How many trips the group has already
   final int existing;
 
+  /// The coordinator of a new group, if they travel too. Without a trip, they
+  /// get a new one together with the group.
+  final ({String name, Trip? trip})? own;
+
   /// The group the trips go to. Called again when creating is tried again.
   final Future<TripGroup> Function() group;
 
@@ -38,6 +42,7 @@ class TravelersStep extends ConsumerStatefulWidget {
       required this.start,
       required this.end,
       this.existing = 0,
+      this.own,
       required this.group,
       this.onBack});
 
@@ -77,8 +82,11 @@ class _TravelersStepState extends ConsumerState<TravelersStep> {
     super.dispose();
   }
 
+  /// Trips in the group that are not of the travelers added here
+  int get _others => widget.existing + (widget.own == null ? 0 : 1);
+
   int get _room =>
-      maxTripsPerGroup - widget.existing - _drafts.length - _created.length;
+      maxTripsPerGroup - _others - _drafts.length - _created.length;
 
   /// Adds what is typed. False if there is something wrong with it.
   bool _add() {
@@ -184,6 +192,9 @@ class _TravelersStepState extends ConsumerState<TravelersStep> {
             '$who ${one ? 'has' : 'each have'} a trip in ${widget.title}. '
             'They don\'t know about it yet.',
             textAlign: TextAlign.center),
+        if (widget.own != null)
+          const Text('Your own trip is in the group too.',
+              key: ValueKey('own_trip_ready'), textAlign: TextAlign.center),
       ],
     );
   }
@@ -244,14 +255,23 @@ class _TravelersStepState extends ConsumerState<TravelersStep> {
                 : '${_trips(done)} of ${done + _drafts.length} exist already. '
                     'Trying again creates only the others.',
           ),
-        if (_drafts.isNotEmpty)
+        if (widget.own != null || _drafts.isNotEmpty)
           RowBlock(children: [
+            if (widget.own case final own?)
+              RowEntry(
+                key: const ValueKey('own_trip_row'),
+                leading: PersonMark(own.name,
+                    color: parsePartyColor(kGroupPartyColorPalette.first)),
+                title: own.name,
+                subtitle: 'You, with ${own.trip?.title ?? 'a new trip'}',
+                end: const SizedBox.shrink(),
+              ),
             for (final (i, draft) in _drafts.indexed)
               RowEntry(
                 key: ValueKey('traveler_draft_$i'),
                 leading: PersonMark(draft.name,
                     color: parsePartyColor(kGroupPartyColorPalette[
-                        (widget.existing + done + i) %
+                        (_others + done + i) %
                             kGroupPartyColorPalette.length])),
                 title: draft.name,
                 subtitle: [

@@ -224,6 +224,40 @@ void main() {
       expect(group('$id').partyTrips, hasLength(3));
     });
 
+    test('the user travels too, on a new trip of their own', () async {
+      final args = {
+        'title': 'Oslo', 'destination': 'Oslo', 'mode': 'coordinated', //
+        'startDate': '2027-05-13', 'endDate': '2027-05-17',
+        'newTripForUser': true, 'requestId': 'oslo',
+        'trips': [
+          {'travelers': ['Leo']},
+        ],
+      };
+      final made = await call('maya', 'create_group', args);
+      final count = db.docs.length;
+      await call('maya', 'create_group', args);
+      expect(db.docs, hasLength(count));
+
+      final g = group('${made['groupId']}');
+      expect(g.partyTrips, hasLength(2));
+      final own =
+          g.partyTrips.values.singleWhere((p) => p.displayName == 'Maya');
+      final mine = trip(own.tripId);
+      expect(mine.ownerId, 'maya');
+      expect(mine.isCoordinated, isFalse);
+      expect(mine.groupId, g.id);
+      expect(mine.title, 'Oslo');
+    });
+
+    test('a new trip and an existing one cannot both be asked for', () async {
+      final why = await refused('maya', 'create_group', {
+        'title': 'Oslo', 'destination': 'Oslo', 'mode': 'coordinated', //
+        'startDate': '2027-05-13', 'endDate': '2027-05-17',
+        'newTripForUser': true, 'tripId': 'any',
+      });
+      expect(why, contains('either'));
+    });
+
     test('guests cannot plan for others', () async {
       final why = await refused('guest', 'create_group', {
         'title': 'A', 'destination': 'B', 'mode': 'coordinated', //

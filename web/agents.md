@@ -60,7 +60,7 @@ For a **test trip**, use exactly the name the user gives, do not ask questions, 
 
 A user can be the **Trip Coordinator** of a group: they plan the trips of others, such as a team or a family. Each trip belongs to one traveler or to people who travel together.
 
-1. Ask who travels together before you create trips. "Kim and Jo" can be one trip or two.
+1. Ask who travels together before you create trips. "Kim and Jo" can be one trip or two. Ask also whether the user travels: then add `tripId` for a trip they have, or `newTripForUser: true`, and leave them out of `trips`.
 2. `trippy_create_group` with `mode: "coordinated"` creates the group and its trips from names. Emails are optional. Send a `requestId`, and the same one again if you repeat the request. Look at `failed` in the answer.
 3. `trippy_get_logistics` says what is missing for whom, and shows who arrives, sleeps and does what. For trips in `notLoaded` or `onlySharedPlansKnown`, say that you don't know, not that nothing is missing.
 4. `trippy_add_to_trips` adds one plan to several trips. Use `copies` for bookings, as each has its own code and seat, and `shared` for one plan that everybody has together. Tell the user about `haveOtherPlansThen`.

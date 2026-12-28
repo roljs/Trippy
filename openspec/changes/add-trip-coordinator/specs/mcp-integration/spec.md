@@ -9,6 +9,10 @@ The system SHALL let an MCP client with write access list the user's groups, rea
 - **WHEN** a user asks their assistant to create `Lisbon in May` for Kim & Jo, Maya and Leo, planned by the user
 - **THEN** the group and three trips that the user coordinates are created, nobody is contacted, and the answer lists the ID of the group and of each trip
 
+#### Scenario: The user travels too
+- **WHEN** the assistant creates a group with a new trip for the user, or with one they have
+- **THEN** that trip is in the group and stays the user's own, and repeating the request adds no second one
+
 #### Scenario: Request is repeated
 - **WHEN** the assistant sends the same request again because it got no answer
 - **THEN** no second group, traveler or trip is created
