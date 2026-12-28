@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/ui.dart';
+import '../coordination/whose_trip.dart';
 import 'notes_view.dart';
 
 enum ItemTab { details, notes, docs }
@@ -168,7 +169,7 @@ class ItemSheetState extends State<ItemSheet> {
     final edit = widget.canEdit ? _editNotes : null;
     return SheetFrame(
       title: widget.title,
-      note: widget.note,
+      note: WhoseTrip(note: widget.note),
       actions: widget.actions,
       tabs: ItemTabs(
           selected: _tab,

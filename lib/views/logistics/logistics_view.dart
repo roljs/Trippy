@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/city_color_helper.dart';
+import '../../core/utils/countries.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/location_inference_helper.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/travel_wallet_providers.dart';
+import '../../state/trip_countries.dart';
 import '../../state/trip_providers.dart';
 import '../common/day_list.dart';
 import '../common/open_editors.dart';
@@ -18,6 +20,7 @@ import '../onboarding/no_trip_view.dart';
 import '../plans/plan_parts.dart';
 import '../ui/ui.dart';
 import 'widgets/calendar_itinerary_view.dart';
+import 'widgets/check_countries_sheet.dart';
 import 'widgets/compact_itinerary_view.dart';
 import 'widgets/day_column_widget.dart';
 import 'widgets/manage_day_locations_dialog.dart';
@@ -214,7 +217,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
       ),
       bar: !hasBar
           ? null
-          : Material(
+          : _withCheck(Material(
               color: context.tide.background,
               shape: Border(bottom: BorderSide(color: context.tide.line)),
               child: Padding(
@@ -244,10 +247,20 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
                   ),
                 ]),
               ),
-            ),
+            )),
       body: body,
     );
   }
+
+  Widget _withCheck(Widget bar) => !ref.watch(countriesNeedCheckProvider)
+      ? bar
+      : Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: CheckCountriesNote(),
+          ),
+          bar,
+        ]);
 
   Widget _board({
     required Trip trip,
@@ -262,6 +275,7 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
   }) {
     final home = ref.watch(userHomeLocationProvider);
     final allActivities = [for (final list in activitiesByDay.values) ...list];
+    final countries = ref.watch(tripCountriesProvider);
     String? place(String? of) => of == null || of.trim().isEmpty
         ? null
         : HomeLocationHelper.formatForDisplay(of, home);
@@ -282,18 +296,20 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
         final stay = stayOnNight(stays, date);
         final city =
             stay == null ? null : CityColorHelper.extractCityForStay(stay);
-        final places = trip.getCustomLocationsForDate(date) ??
-            [
-              if (city != null && city.isNotEmpty)
-                city
-              else
-                LocationInferenceHelper.inferTargetCountryForDay(
-                  date: date,
-                  flights: flights,
-                  activities: allActivities,
-                  tripDestination: trip.destination,
-                ),
-            ];
+        final known = countries.where((d) => isSameDay(d.date, date)).firstOrNull;
+        final shown = [
+          ...?known?.names,
+          if (known?.places.isEmpty ?? true)
+            if (city != null && city.isNotEmpty)
+              city
+            else if (known?.main == null)
+              LocationInferenceHelper.inferTargetCountryForDay(
+                date: date,
+                flights: flights,
+                activities: allActivities,
+                tripDestination: trip.destination,
+              ),
+        ];
         final activities = activitiesByDay[date] ?? const <Activity>[];
         return DayColumnWidget(
           date: date,
@@ -303,7 +319,8 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
             for (final flight in flights)
               if (isSameDay(flight.departureTime, date)) flight,
           ],
-          locations: places,
+          // A town may have the name of its country
+          locations: shown.toSet().toList(),
           canEdit: canEdit,
           isToday: isSameDay(date, now),
           isExpandedGroupDate: groupDays.contains(Trip.dateToKey(date)),
@@ -311,26 +328,55 @@ class _LogisticsViewState extends ConsumerState<LogisticsView> {
           onActivityTap: _openActivity,
           onFlightTap: _openFlight,
           onPlanDay: () => _openDay(date),
-          onManageLocations: canEdit
+          onManageLocations: canEdit && known != null
               ? () => showDialog(
                     context: context,
                     builder: (_) => ManageDayLocationsDialog(
-                      date: date,
-                      currentLocations: places,
+                      day: known,
+                      visits: visitsOf(countries),
+                      canUseForNextDays: countries
+                          .skip(countries.indexOf(known) + 1)
+                          .take(1)
+                          .any((d) => d.main == known.main),
                       suggestions:
                           _placesOf(trip, date, activities, stays, flights),
-                      onSave: (places) => attempt(
-                          context,
-                          () => ref
-                              .read(tripRepositoryProvider)
-                              .updateDayLocations(trip.id, date, places),
-                          failed: 'The places could not be saved'),
+                      onSave: (result) => _savePlaces(trip, countries, date, result),
                     ),
                   )
               : null,
         );
       },
     );
+  }
+
+  Future<void> _savePlaces(Trip trip, List<DayCountries> countries,
+      DateTime date, DayPlacesResult result) {
+    final changed = result.main == null
+        ? const <DateTime, List<String>>{}
+        : countriesToSave(countries,
+            date: date,
+            main: result.main!,
+            others: result.others,
+            nextDays: result.nextDays);
+    return attempt(
+        context,
+        () => ref.read(tripRepositoryProvider).updateDayCountries(
+          trip.id,
+          changed,
+          places: {
+            // Names of countries among the places became countries
+            for (final day in countries)
+              if (changed.containsKey(day.date)) day.date: day.places,
+            date: [
+              // Without a main country, others are only names
+              if (result.main == null)
+                for (final code in result.others) Country.nameOf(code),
+              ...result.places,
+            ],
+          },
+        ),
+        failed: 'The places could not be saved',
+      );
   }
 
   /// The cities that the plans of a day are in

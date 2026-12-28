@@ -42,6 +42,23 @@
         "demo-trippy"
       ],
       "port": 5000
+    },
+    {
+      "name": "trippy-emulator-8180",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-hostname",
+        "localhost",
+        "--web-port",
+        "5055",
+        "-t",
+        "test/e2e/emulator_app.dart",
+        "--dart-define=FIRESTORE_PORT=8180"
+      ],
+      "port": 5055
     }
   ]
 }

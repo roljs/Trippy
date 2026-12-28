@@ -17,6 +17,7 @@ import '../../state/trip_providers.dart';
 import '../../state/waiting_invite.dart';
 import '../auth/sign_in_screen.dart';
 import '../common/user_account_button.dart';
+import '../coordination/personal_invite_screen.dart';
 import '../ui/ui.dart';
 import 'group_trip_dialogs.dart';
 
@@ -48,7 +49,7 @@ Future<void> _export(BuildContext context,
   try {
     final (done, json) = await export();
     if (!context.mounted) return;
-    showMessage(context, done,
+    showMessage(context, '$done. Travel documents are not included.',
         action: 'Copy',
         onAction: () => Clipboard.setData(ClipboardData(text: json)));
   } catch (e) {
@@ -75,11 +76,15 @@ class JoinTripSheet extends ConsumerStatefulWidget {
   static Future<void> show(BuildContext context,
       {String? code, bool goesOn = false}) async {
     final navigator = Navigator.of(context);
-    final group = await showEditor<String>(
+    final found = await showEditor<InviteLookup>(
         context, (_) => JoinTripSheet(code: code, goesOn: goesOn));
-    if (group == null || !navigator.mounted) return;
+    if (found == null || !navigator.mounted) return;
+    if (found.personal case final personal?) {
+      await PersonalInviteScreen.open(navigator.context, personal);
+      return;
+    }
     await JoinGroupTripDialog.show(navigator.context,
-        initialInviteCode: group, choosing: true);
+        initialInviteCode: found.code, choosing: true);
   }
 
   @override
@@ -191,8 +196,8 @@ class _JoinTripSheetState extends ConsumerState<JoinTripSheet> {
       return;
     }
     if (!mounted) return;
-    if (found.group != null) {
-      Navigator.pop(context, found.code);
+    if (found.group != null || found.personal != null) {
+      Navigator.pop(context, found);
       return;
     }
     await _joinTrip(found.code);
@@ -238,6 +243,7 @@ class _JoinTripSheetState extends ConsumerState<JoinTripSheet> {
   Widget build(BuildContext context) {
     final found = _found;
     final group = found?.group;
+    final personal = found?.personal;
     final offline = _offline;
     final guest = _guest;
     return SheetFrame(
@@ -303,6 +309,24 @@ class _JoinTripSheetState extends ConsumerState<JoinTripSheet> {
                   ' · ${group.partyCount == 1 ? '1 party' : '${group.partyCount} parties'}'
                   ' · by ${group.hostPartyName}',
               subtitleLines: 3,
+            ),
+          ])
+        else if (personal != null)
+          RowBlock(children: [
+            RowEntry(
+              key: const ValueKey('join_found_personal'),
+              icon: personal.isForCoordinator
+                  ? Icons.groups_outlined
+                  : Icons.luggage_outlined,
+              title: personal.title,
+              subtitle: [
+                if (personal.isForCoordinator)
+                  'Help coordinate this group'
+                else
+                  'A trip planned for ${personal.travelerName}',
+                if (personal.coordinatorNames.isNotEmpty)
+                  'by ${personal.coordinatorNames.first}',
+              ].join(' · '),
             ),
           ])
         else if (found != null)

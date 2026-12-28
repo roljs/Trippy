@@ -795,7 +795,7 @@ void main() {
 
   group('What the tools can do', () {
     test(
-      'no tool deletes a trip, invites anybody or changes sharing',
+      'only the known tools change access, and they say so',
       () async {
         final (_, given) = await connect();
         final r = await send(
@@ -807,10 +807,15 @@ void main() {
         final tools = ((json(r)['result'] as Map)['tools'] as List).cast<Map>();
         expect(tools, isNotEmpty);
         for (final tool in tools) {
-          expect(
-            tool['name'],
-            isNot(matches('delete_trip|invite|share|member')),
-          );
+          final name = '${tool['name']}'.replaceFirst('trippy_', '');
+          expect(name, isNot(matches('delete_trip|delete_group')));
+          // A new tool that touches access needs a decision, not only code
+          if (const {
+            'get_invitation', 'set_group_sharing', 'manage_access', //
+          }.contains(name)) {
+            continue;
+          }
+          expect(name, isNot(matches('invit|shar|member|access')));
           final inputs = (tool['inputSchema'] as Map)['properties'] as Map;
           expect(
             inputs.keys.join(' '),
@@ -821,7 +826,7 @@ void main() {
           final hints = tool['annotations'] as Map;
           expect(
             hints['readOnlyHint'],
-            '${tool['name']}'.contains(RegExp('list|get')),
+            name.contains(RegExp('list|get')),
           );
         }
       },

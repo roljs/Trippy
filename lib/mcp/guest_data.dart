@@ -67,6 +67,15 @@ class GuestData {
     String swap(Object? id) => id == guest ? account : '$id';
     List<String> swapAll(Object? ids) =>
         {for (final id in ids is List ? ids : const []) swap(id)}.toList();
+    // What the account has already stays
+    Map<String, Object?>? swapKey(Object? map) =>
+        map is Map && map.containsKey(guest)
+            ? {
+                account: map[guest],
+                for (final e in map.entries)
+                  if (e.key != guest) '${e.key}': e.value,
+              }
+            : null;
 
     var trips = 0;
     for (final trip in await _store.findDocuments(
@@ -91,8 +100,20 @@ class GuestData {
           'members': members,
           'memberIds': swapAll(data['memberIds']),
           if (data['ownerId'] == guest) 'ownerId': account,
+          if (data['coordinatorIds'] case final List ids)
+            'coordinatorIds': swapAll(ids),
+          'travelerUserIds': ?swapKey(data['travelerUserIds']),
         };
       });
+      for (final doc
+          in await _store.listDocuments('${trip.path}/travel_documents')) {
+        if (doc.data['travelerId'] != guest) continue;
+        await _store.updateDocument(doc.path, {'travelerId': account});
+        await _store.updateDocument(
+            'travel_document_secrets/${doc.path.split('/').last}', {
+          'refs': [account]
+        });
+      }
       trips++;
     }
 
@@ -108,13 +129,19 @@ class GuestData {
         );
         for (final MapEntry(:key, :value) in parties.entries.toList()) {
           if (value is Map) {
-            parties[key] = {...value, 'memberIds': swapAll(value['memberIds'])};
+            parties[key] = {
+              ...value,
+              'memberIds': swapAll(value['memberIds']),
+              if (value['tripOwnerId'] == guest) 'tripOwnerId': account,
+            };
           }
         }
         return {
           'memberUserIds': swapAll(data['memberUserIds']),
           'partyTrips': parties,
           if (data['createdByUserId'] == guest) 'createdByUserId': account,
+          if (data['ownerUserId'] == guest) 'ownerUserId': account,
+          'coordinators': ?swapKey(data['coordinators']),
         };
       });
       groups++;

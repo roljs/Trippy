@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/app_update/app_updater.dart';
 import '../../services/auth/auth_service.dart';
 import '../../state/guided_tour_providers.dart';
+import '../../state/travel_documents.dart';
 import '../../state/trip_providers.dart';
+import '../documents/passports_screen.dart';
 import '../settings/assistants_screen.dart';
 import '../onboarding/guided_tour.dart';
 import '../settings/settings_screen.dart';
@@ -90,7 +92,8 @@ Future<bool> _signIn(
   }
 }
 
-/// Asks guests first, because they would lose their trips.
+/// Asks guests first, because they would lose their trips, and everybody whose
+/// last changes would be lost. Nothing of the user stays on the device.
 Future<void> signOut(BuildContext context, WidgetRef ref) async {
   final auth = ref.read(authServiceProvider);
   if ((auth.currentUser?.isAnonymous ?? false) &&
@@ -106,7 +109,25 @@ Future<void> signOut(BuildContext context, WidgetRef ref) async {
       )) {
     return;
   }
+  if (!context.mounted) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (!await ref.read(changesSentProvider)()) {
+    if (!context.mounted ||
+        !await confirm(
+          context,
+          title: 'Some changes aren\'t saved yet',
+          text:
+              'Trippy couldn\'t reach the internet since you made them. If '
+              'you leave now, they are lost.',
+          action: 'Leave anyway',
+          destructive: true,
+          prefersCancel: true,
+        )) {
+      return;
+    }
+  }
   await auth.signOut();
+  await clearDevice(container);
 }
 
 void openSettings(BuildContext context) =>
@@ -199,6 +220,10 @@ Future<void> showUserAccountMenu(BuildContext context, WidgetRef ref) {
             return null;
           }),
         ),
+      if (user != null)
+        MenuAction(Icons.badge_outlined, 'Passports', () {
+          if (context.mounted) PassportsScreen.open(context);
+        }, key: const ValueKey('menu_passports')),
       MenuAction(Icons.settings_outlined, 'Settings', () {
         if (context.mounted) openSettings(context);
       }),

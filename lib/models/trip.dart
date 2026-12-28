@@ -1,6 +1,8 @@
+import '../core/utils/countries.dart';
 import 'attachment_meta.dart';
 import 'group_trip.dart';
 import 'member_role.dart';
+import 'trip_coordination.dart';
 
 class Trip {
   final String id;
@@ -14,6 +16,10 @@ class Trip {
   final MemberRole defaultInviteRole; // Role assigned to users joining with inviteCode
   final Map<String, MemberRole> members; // userId -> MemberRole
   final Map<String, List<String>> dayLocations; // "YYYY-MM-DD" -> List of location names
+
+  /// "YYYY-MM-DD" -> codes of countries, the main one first. Days without an
+  /// entry follow from the plans; see `countriesByDay`.
+  final Map<String, List<String>> dayCountries;
   final String? startLocation; // e.g. "San Francisco" or origin city
   final String? endLocation; // e.g. "San Francisco" or return city
   final String? notes;
@@ -25,6 +31,21 @@ class Trip {
   final String? groupPartyColor;
   final GroupVisibilityDefault groupDefaultVisibility;
   final List<String> groupMemberUserIds;
+
+  /// Its owner lets the coordinators of the group manage it
+  final bool isCoordinated;
+
+  /// Members who are here as coordinators, not to travel
+  final List<String> coordinatorIds;
+
+  /// Whom the trip is for, if somebody else plans it
+  final List<Traveler> travelers;
+
+  /// Who joined as which of [travelers]: user ID to the ID of the traveler
+  final Map<String, String> travelerUserIds;
+
+  /// Ways that this trip does without: `there` or `back`
+  final List<String> journeyNotNeeded;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? lastModifiedAt;
@@ -42,6 +63,7 @@ class Trip {
     this.defaultInviteRole = MemberRole.editor,
     required this.members,
     this.dayLocations = const {},
+    this.dayCountries = const {},
     this.startLocation,
     this.endLocation,
     this.notes,
@@ -53,6 +75,11 @@ class Trip {
     this.groupPartyColor,
     this.groupDefaultVisibility = GroupVisibilityDefault.shared,
     this.groupMemberUserIds = const [],
+    this.isCoordinated = false,
+    this.coordinatorIds = const [],
+    this.travelers = const [],
+    this.travelerUserIds = const {},
+    this.journeyNotNeeded = const [],
     required this.createdAt,
     required this.updatedAt,
     this.lastModifiedAt,
@@ -96,6 +123,10 @@ class Trip {
     return null;
   }
 
+  /// Those that somebody chose for the day, the main one first
+  List<String> countriesOn(DateTime d) =>
+      dayCountries[dateToKey(d)] ?? const [];
+
   MemberRole? getRole(String userId) {
     if (userId == ownerId) return MemberRole.owner;
     return members[userId];
@@ -118,6 +149,7 @@ class Trip {
     MemberRole? defaultInviteRole,
     Map<String, MemberRole>? members,
     Map<String, List<String>>? dayLocations,
+    Map<String, List<String>>? dayCountries,
     String? startLocation,
     String? endLocation,
     String? notes,
@@ -130,6 +162,11 @@ class Trip {
     GroupVisibilityDefault? groupDefaultVisibility,
     List<String>? groupMemberUserIds,
     bool clearGroup = false,
+    bool? isCoordinated,
+    List<String>? coordinatorIds,
+    List<Traveler>? travelers,
+    Map<String, String>? travelerUserIds,
+    List<String>? journeyNotNeeded,
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? lastModifiedAt,
@@ -147,6 +184,7 @@ class Trip {
       defaultInviteRole: defaultInviteRole ?? this.defaultInviteRole,
       members: members ?? this.members,
       dayLocations: dayLocations ?? this.dayLocations,
+      dayCountries: dayCountries ?? this.dayCountries,
       startLocation: startLocation ?? this.startLocation,
       endLocation: endLocation ?? this.endLocation,
       notes: notes ?? this.notes,
@@ -162,11 +200,29 @@ class Trip {
       groupMemberUserIds: clearGroup
           ? const []
           : (groupMemberUserIds ?? this.groupMemberUserIds),
+      isCoordinated: isCoordinated ?? this.isCoordinated,
+      coordinatorIds: coordinatorIds ?? this.coordinatorIds,
+      travelers: travelers ?? this.travelers,
+      travelerUserIds: travelerUserIds ?? this.travelerUserIds,
+      journeyNotNeeded: journeyNotNeeded ?? this.journeyNotNeeded,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       lastModifiedSource: lastModifiedSource ?? this.lastModifiedSource,
     );
+  }
+
+  /// Leaves out what is no country, as from a file somebody changed
+  static Map<String, List<String>> _countriesFrom(Object? value) {
+    final days = <String, List<String>>{};
+    for (final MapEntry(:key, :value) in (value is Map ? value : {}).entries) {
+      final codes = {
+        for (final code in value is List ? value : const [])
+          ?Country.byCode('$code')?.code,
+      };
+      if (codes.isNotEmpty) days['$key'] = codes.toList();
+    }
+    return days;
   }
 
   Map<String, dynamic> toMap() {
@@ -183,6 +239,7 @@ class Trip {
       'members': members.map((key, value) => MapEntry(key, value.toJson())),
       'memberIds': <String>{ownerId, ...members.keys}.toList(),
       'dayLocations': dayLocations.map((k, v) => MapEntry(k, List<dynamic>.from(v))),
+      if (dayCountries.isNotEmpty) 'dayCountries': dayCountries,
       if (startLocation != null) 'startLocation': startLocation,
       if (endLocation != null) 'endLocation': endLocation,
       if (notes != null) 'notes': notes,
@@ -195,6 +252,12 @@ class Trip {
       if (groupPartyColor != null) 'groupPartyColor': groupPartyColor,
       if (groupId != null) 'groupDefaultVisibility': groupDefaultVisibility.toJson(),
       if (groupMemberUserIds.isNotEmpty) 'groupMemberUserIds': groupMemberUserIds,
+      if (isCoordinated) 'isCoordinated': true,
+      if (coordinatorIds.isNotEmpty) 'coordinatorIds': coordinatorIds,
+      if (travelers.isNotEmpty)
+        'travelers': [for (final t in travelers) t.toMap()],
+      if (travelerUserIds.isNotEmpty) 'travelerUserIds': travelerUserIds,
+      if (journeyNotNeeded.isNotEmpty) 'journeyNotNeeded': journeyNotNeeded,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
       if (lastModifiedAt != null) 'lastModifiedAt': lastModifiedAt!.toIso8601String(),
@@ -231,6 +294,7 @@ class Trip {
       defaultInviteRole: MemberRole.fromString(map['defaultInviteRole'] as String?),
       members: parsedMembers,
       dayLocations: parsedDayLocations,
+      dayCountries: _countriesFrom(map['dayCountries']),
       startLocation: map['startLocation'] as String?,
       endLocation: map['endLocation'] as String?,
       notes: map['notes'] as String?,
@@ -246,6 +310,18 @@ class Trip {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      isCoordinated: map['isCoordinated'] == true,
+      coordinatorIds: [
+        for (final id in map['coordinatorIds'] as List? ?? const []) '$id',
+      ],
+      travelers: Traveler.listFrom(map['travelers']),
+      travelerUserIds: {
+        for (final e in (map['travelerUserIds'] as Map? ?? const {}).entries)
+          '${e.key}': '${e.value}',
+      },
+      journeyNotNeeded: [
+        for (final way in map['journeyNotNeeded'] as List? ?? const []) '$way',
+      ],
       createdAt: DateTime.parse(map['createdAt'] as String),
       updatedAt: DateTime.parse(map['updatedAt'] as String),
       lastModifiedAt: map['lastModifiedAt'] != null

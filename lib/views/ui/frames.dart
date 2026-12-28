@@ -302,6 +302,37 @@ void showMessage(
     );
 }
 
+/// Says that something did not work, where the user looks: a message at the
+/// bottom would be behind an open sheet or dialog. [messenger] is for when
+/// [context] has closed meanwhile.
+void showFailure(
+  BuildContext context,
+  ScaffoldMessengerState messenger,
+  String text,
+) {
+  if (context.mounted) {
+    final route = ModalRoute.of(context);
+    if (route is PopupRoute && route.isCurrent) {
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          content: Text(text),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+  }
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
+
 /// One entry of a menu
 class MenuAction {
   final Key? key;

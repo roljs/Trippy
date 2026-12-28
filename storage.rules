@@ -50,6 +50,10 @@ service firebase.storage {
       allow delete: if isAuthenticated() && canEditTrip(tripData(tripId));
     }
 
+    // Nothing here for travel_documents/: passports and visas are only given out by
+    // the MCP server, which checks who asks. Rules that let anybody read them would
+    // also let them make a link that works for everyone, forever.
+
     // Private files of one user
     match /users/{userId}/attachments/{fileName} {
       allow read, delete: if isUser(userId);

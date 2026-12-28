@@ -80,7 +80,11 @@ final effectiveActiveTripIdProvider = Provider<String?>((ref) {
   if (explicitTripId != null && trips.any((t) => t.id == explicitTripId)) {
     return explicitTripId;
   }
-  return trips.first.id;
+  // Those the user plans for others open only when chosen.
+  final userId = ref.watch(currentUserIdProvider);
+  return (trips.where((t) => !t.isCoordinatedBy(userId)).firstOrNull ??
+          trips.first)
+      .id;
 });
 
 // Itinerary View Mode: Full View vs Compact View vs Map View vs Calendar View
@@ -101,17 +105,22 @@ final itineraryViewModeProvider =
 enum Destination { day, itinerary, plans, trips }
 
 /// The lists of [Destination.plans].
-enum PlansSection { flights, stays, activities }
+enum PlansSection { flights, stays, activities, docs }
 
 class NavigationNotifier extends Notifier<Destination> {
   @override
   Destination build() => Destination.day;
+
+  /// How often a plan or day was asked for, which screens on top of the main
+  /// ones have to make way for
+  int visits = 0;
 
   void open(Destination destination) => state = destination;
 
   /// Opens the day that was open last if [date] is null.
   void openDay([DateTime? date]) {
     if (date != null) ref.read(focusedTripDateProvider.notifier).setDate(date);
+    visits++;
     state = Destination.day;
   }
 

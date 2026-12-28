@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -13,6 +14,72 @@ class StoreUnavailable implements Exception {}
 class FirestoreTime {
   final DateTime time;
   const FirestoreTime(this.time);
+}
+
+/// One of several changes that are saved together, or none of them
+class StoreWrite {
+  final String path;
+  final Map<String, Object?>? _data;
+  final bool _onlyFields;
+
+  /// The version it must still have. Without one, it must exist for
+  /// [StoreWrite.update] and must not for [StoreWrite.create].
+  final String? version;
+  final bool? _exists;
+
+  const StoreWrite.create(this.path, Map<String, Object?> this._data)
+      : _onlyFields = false,
+        version = null,
+        _exists = false;
+
+  /// Replaces the document, or makes a new one
+  const StoreWrite.set(this.path, Map<String, Object?> this._data)
+      : _onlyFields = false,
+        version = null,
+        _exists = null;
+
+  /// Changes only the fields in the data. A field that is null is removed.
+  const StoreWrite.update(this.path, Map<String, Object?> this._data,
+      {this.version})
+      : _onlyFields = true,
+        _exists = version == null ? true : null;
+
+  const StoreWrite.delete(this.path, {this.version})
+      : _data = null,
+        _onlyFields = false,
+        _exists = null;
+
+  Map<String, Object?> _toMap(String Function(String path) nameOf) => {
+        if (_data == null)
+          'delete': nameOf(path)
+        else
+          'update': {
+            'name': nameOf(path),
+            'fields': FirestoreRestClient.encodeFields(withoutNulls(_data)),
+          },
+        if (_onlyFields) 'updateMask': {'fieldPaths': _data!.keys.toList()},
+        if (version != null)
+          'currentDocument': {'updateTime': version}
+        else if (_exists != null)
+          'currentDocument': {'exists': _exists},
+      };
+
+  /// What the document holds afterwards, for tests without a database
+  Map<String, Object?>? appliedTo(Map<String, Object?>? before) =>
+      _data == null
+          ? null
+          : withoutNulls({if (_onlyFields) ...?before, ..._data});
+
+  bool fits(String? currentVersion) => version != null
+      ? version == currentVersion
+      : _exists == null || _exists == (currentVersion != null);
+
+  /// The app stores no nulls either
+  static Map<String, Object?> withoutNulls(Map<String, Object?> map) => {
+        for (final MapEntry(:key, :value) in map.entries)
+          if (value != null)
+            key: value is Map<String, Object?> ? withoutNulls(value) : value,
+      };
 }
 
 /// Lightweight Firestore REST API client for Cloud Run & MCP server.
@@ -49,6 +116,17 @@ class FirestoreRestClient {
       switch (Platform.environment['FIRESTORE_EMULATOR_HOST']) {
         final host? when host.isNotEmpty => 'http://$host',
         _ => 'https://firestore.googleapis.com',
+      };
+
+  static final _isIdentityEmulated =
+      (Platform.environment['FIREBASE_AUTH_EMULATOR_HOST'] ?? '').isNotEmpty;
+
+  /// Checks who is signed in. The emulator while testing.
+  static final _identity =
+      switch (Platform.environment['FIREBASE_AUTH_EMULATOR_HOST']) {
+        final host? when host.isNotEmpty =>
+          'http://$host/identitytoolkit.googleapis.com',
+        _ => 'https://identitytoolkit.googleapis.com',
       };
 
   String get _baseUrl =>
@@ -241,6 +319,14 @@ class FirestoreRestClient {
     );
   }
 
+  /// When the document was first saved. Null if there is none.
+  Future<DateTime?> documentCreatedAt(String path) async {
+    final found = await _ask('GET', '$_baseUrl/$path');
+    if (found.status == HttpStatus.notFound) return null;
+    if (found.status != HttpStatus.ok) throw StoreUnavailable();
+    return DateTime.parse(found.body['createTime'] as String);
+  }
+
   Future<void> createDocument(String path, Map<String, Object?> data) async {
     final done = await _commit(
       {
@@ -269,6 +355,41 @@ class FirestoreRestClient {
         'updateTime': ifUnchangedSince,
     },
   );
+
+  /// Saves all [writes] or none. False if one of the documents is not as its
+  /// write expects, so that the caller can read them again.
+  Future<bool> commitAll(List<StoreWrite> writes) async {
+    final done = await _ask('POST', '$_baseUrl:commit', {
+      'writes': [for (final w in writes) w._toMap(_name)],
+    });
+    return done.status == HttpStatus.ok;
+  }
+
+  /// All documents directly in [collection], such as `trips/t1/flights`
+  Future<List<({String path, Map<String, dynamic> data, String version})>>
+      listDocuments(String collection) async {
+    final found = <({String path, Map<String, dynamic> data, String version})>[];
+    String? next;
+    do {
+      final page = await _ask(
+          'GET',
+          '${Uri.parse('$_baseUrl/$collection').replace(queryParameters: {
+                'pageSize': '300',
+                'pageToken': ?next,
+              })}');
+      if (page.status != HttpStatus.ok) throw StoreUnavailable();
+      for (final doc in page.body['documents'] as List<dynamic>? ?? const []) {
+        final name = (doc as Map<String, dynamic>)['name'] as String;
+        found.add((
+          path: name.substring(_name('').length),
+          data: decodeFields(doc['fields'] as Map<String, dynamic>?),
+          version: doc['updateTime'] as String,
+        ));
+      }
+      next = page.body['nextPageToken'] as String?;
+    } while (next != null && next.isNotEmpty);
+    return found;
+  }
 
   Future<void> deleteDocument(String path) async {
     if (!await _commit({'delete': _name(path)})) throw StoreUnavailable();
@@ -352,10 +473,84 @@ class FirestoreRestClient {
     }
   }
 
-  /// Removes a file that was stored but is not used.
-  Future<void> removeFile(String path) async {
+  /// Stores a file that has no link: only this server can read it. False if it
+  /// could not be stored.
+  Future<bool> storePrivateFile(
+    String path,
+    List<int> bytes, {
+    required String mimeType,
+  }) async {
     final token = await _resolveToken();
-    if (token == null) return;
+    if (token == null) return false;
+    try {
+      final req = await _client.postUrl(
+        Uri.parse('$_storage/upload/storage/v1/b/$_bucket/o').replace(
+          queryParameters: {
+            'uploadType': 'media',
+            'name': path,
+            'ifGenerationMatch': '0',
+          },
+        ),
+      );
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set(HttpHeaders.contentTypeHeader, mimeType);
+      req.add(bytes);
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      await resp.drain<void>();
+      if (resp.statusCode == HttpStatus.ok) return true;
+      stderr.writeln('A file was not stored (${resp.statusCode})');
+    } catch (e) {
+      stderr.writeln('A file was not stored: ${e.runtimeType}');
+    }
+    return false;
+  }
+
+  /// Null if there is none, or it could not be read.
+  Future<Uint8List?> readStoredFile(String path) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    try {
+      final req = await _client.getUrl(
+        Uri.parse(
+          '$_storage/storage/v1/b/$_bucket/o/${Uri.encodeComponent(path)}'
+          '?alt=media',
+        ),
+      );
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close().timeout(const Duration(seconds: 30));
+      if (resp.statusCode != HttpStatus.ok) {
+        await resp.drain<void>();
+        return null;
+      }
+      final bytes = BytesBuilder(copy: false);
+      await resp.forEach(bytes.add);
+      return bytes.takeBytes();
+    } catch (e) {
+      stderr.writeln('A file could not be read: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// Where the file behind a link of [storeFile] or of the app is stored. Null
+  /// for links to anywhere else.
+  String? storedPathOf(String link) {
+    final uri = Uri.tryParse(link.trim());
+    if (uri == null) return null;
+    final parts = uri.pathSegments;
+    return parts.length == 5 &&
+            parts[0] == 'v0' &&
+            parts[1] == 'b' &&
+            parts[2] == _bucket &&
+            parts[3] == 'o'
+        ? parts[4]
+        : null;
+  }
+
+  /// Removes a file. False if it may still be there.
+  Future<bool> removeFile(String path) async {
+    final token = await _resolveToken();
+    if (token == null) return false;
     try {
       final req = await _client.deleteUrl(
         Uri.parse(
@@ -363,9 +558,12 @@ class FirestoreRestClient {
         ),
       );
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      await (await req.close()).drain<void>();
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      await resp.drain<void>();
+      return resp.statusCode < 300 || resp.statusCode == HttpStatus.notFound;
     } catch (e) {
-      stderr.writeln('An unused file was not removed: ${e.runtimeType}');
+      stderr.writeln('A file was not removed: ${e.runtimeType}');
+      return false;
     }
   }
 
@@ -1099,6 +1297,11 @@ class FirestoreRestClient {
     'groupPartyColor',
     'groupDefaultVisibility',
     'groupMemberUserIds',
+    'isCoordinated',
+    'coordinatorIds',
+    'travelers',
+    'travelerUserIds',
+    'journeyNotNeeded',
     'createdAt',
   };
 
@@ -1108,11 +1311,52 @@ class FirestoreRestClient {
   });
 
   /// Update trip in Firestore (e.g. dayLocations, metadata)
-  Future<bool> saveTrip(Trip trip) => _saveDocument(
-    'trips/${trip.id}',
-    trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
-    keepOtherFields: true,
-  );
+  Future<bool> saveTrip(Trip trip) async {
+    final saved = await _saveDocument(
+      'trips/${trip.id}',
+      trip.toMap()..removeWhere((k, _) => _appManagedTripFields.contains(k)),
+      keepOtherFields: true,
+    );
+    if (saved && trip.isInGroup) {
+      try {
+        await describeTripInGroup(trip.id);
+      } on StoreUnavailable {
+        // The trip is saved. The group gets it with the next change.
+      }
+    }
+    return saved;
+  }
+
+  /// Tells the group of a trip what its members may know about it, as both are
+  /// now. They cannot read the trip itself. False if there was nothing to do.
+  Future<bool> describeTripInGroup(String tripId) async {
+    for (var tries = 0; tries < 5; tries++) {
+      final trip = (await readDocument('trips/$tripId'))?.data;
+      final groupId = trip?['groupId'];
+      if (trip == null || groupId is! String || groupId.isEmpty) return false;
+      final path = 'trip_groups/$groupId';
+      final group = await readDocument(path);
+      final parties = group?.data['partyTrips'];
+      final party = parties is Map ? parties[tripId] : null;
+      if (group == null || party is! Map) return false;
+      final now = {
+        'tripTitle': trip['title'],
+        'tripStartDate': trip['startDate'],
+        'tripEndDate': trip['endDate'],
+        'tripOwnerId': trip['ownerId'],
+      };
+      if (now.entries.every((e) => party[e.key] == e.value)) return false;
+      if (await updateDocument(path, {
+        'partyTrips': {
+          ...parties as Map<String, dynamic>,
+          tripId: {...party, ...now},
+        },
+      }, ifUnchangedSince: group.version)) {
+        return true;
+      }
+    }
+    throw StoreUnavailable();
+  }
 
   /// Makes the code of [trip] work for joining, like the app does.
   Future<bool> saveTripInvite(Trip trip) {
@@ -1171,7 +1415,7 @@ class FirestoreRestClient {
 
     try {
       final uri = Uri.parse(
-        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
+        '$_identity/v1/projects/$projectId/accounts:lookup',
       );
       final req = await _client.postUrl(uri);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -1203,6 +1447,39 @@ class FirestoreRestClient {
     return null;
   }
 
+  /// The account of a user, or null if it could not be read. A guest has none
+  /// that they could sign in to again.
+  Future<({String? name, bool isGuest})?> accountOf(String userId) async {
+    final token = await _resolveToken();
+    if (token == null) return null;
+    try {
+      final req = await _client.postUrl(Uri.parse(
+        '$_identity/v1/projects/$projectId/accounts:lookup',
+      ));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.headers.set('X-Goog-User-Project', projectId);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({
+        'localId': [userId],
+      }));
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != HttpStatus.ok) return null;
+      final users = (jsonDecode(body) as Map<String, dynamic>)['users'];
+      if (users is! List || users.isEmpty) return null;
+      final user = users.first as Map<String, dynamic>;
+      final name = '${user['displayName'] ?? ''}'.trim();
+      return (
+        name: name.isEmpty ? null : name,
+        isGuest: (user['providerUserInfo'] as List? ?? const []).isEmpty &&
+            user['email'] == null,
+      );
+    } catch (e) {
+      stderr.writeln('FirestoreRestClient: No account: ${e.runtimeType}');
+      return null;
+    }
+  }
+
   /// Cryptographically verify a Firebase Auth ID Token using Google Identity Toolkit.
   /// Returns a Map with 'uid' and 'email' if valid, or null if invalid or expired.
   Future<Map<String, String>?> verifyIdToken(String idToken) async {
@@ -1210,12 +1487,15 @@ class FirestoreRestClient {
     if (token == null) return null;
 
     try {
-      final uri = Uri.parse(
-        'https://identitytoolkit.googleapis.com/v1/projects/$projectId/accounts:lookup',
-      );
+      // The emulator checks tokens only for requests of apps, with a key
+      final uri = Uri.parse(_isIdentityEmulated
+          ? '$_identity/v1/accounts:lookup?key=emulator'
+          : '$_identity/v1/projects/$projectId/accounts:lookup');
       final req = await _client.postUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      req.headers.set('X-Goog-User-Project', projectId);
+      if (!_isIdentityEmulated) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        req.headers.set('X-Goog-User-Project', projectId);
+      }
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({'idToken': idToken.trim()}));
 

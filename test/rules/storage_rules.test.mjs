@@ -251,3 +251,16 @@ test('user files: only for that user', async () => {
   }
   await ok(remove('sam', path));
 });
+
+test('travel documents: Storage refuses everybody, also for a link', async () => {
+  const path = 'travel_documents/d1/abc';
+  await ok(upload('ADMIN', path));
+  for (const uid of ['sam', 'eve', 'vic', 'leo', null]) {
+    await unreadable(uid, path);
+    await denied(list(uid, 'travel_documents/d1'));
+    await denied(upload(uid, 'travel_documents/d1/new'));
+    await denied(changeMetadata(uid, path, { contentType: 'text/html' }));
+    await denied(remove(uid, path));
+  }
+  await ok(remove('ADMIN', path));
+});

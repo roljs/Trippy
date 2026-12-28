@@ -22,6 +22,8 @@ void main() {
     late List<String> removedFiles;
     late List<String> ownDataOf;
     late List<String?> tripsWhenFilesWent;
+    late List<String> documents;
+    late bool documentsFail;
 
     AccountDeletion deletion() => AccountDeletion(
       trips: repo,
@@ -32,6 +34,11 @@ void main() {
         );
       },
       removeOwnData: (userId) async => ownDataOf.add(userId),
+      removeTravelDocuments: () async {
+        if (documentsFail) throw Exception('offline');
+        documents.add('account');
+      },
+      tidyTravelDocuments: (tripId) async => documents.add(tripId),
     );
 
     setUp(() async {
@@ -39,9 +46,11 @@ void main() {
       removedFiles = [];
       ownDataOf = [];
       tripsWhenFilesWent = [];
+      documents = [];
+      documentsFail = false;
       // Only the user is in Italy; Japan is shared.
       final italy = (await repo.getTripById('trip_italy_2026'))!;
-      await repo.updateTrip(
+      await repo.createTrip(
         italy.copyWith(
           members: {me: MemberRole.owner},
           attachments: ['https://firebasestorage.googleapis.com/v0/b/x/o/a.pdf'],
@@ -62,6 +71,18 @@ void main() {
       expect(ownDataOf, [me]);
     });
 
+    test('passports go first, and without that nothing is deleted', () async {
+      documentsFail = true;
+      await expectLater(deletion().removeData(me), throwsException);
+      expect(await repo.getTripById('trip_italy_2026'), isNotNull);
+      expect(ownDataOf, isEmpty);
+
+      documentsFail = false;
+      await deletion().removeData(me);
+      expect(documents.first, 'account');
+      expect(documents, contains('trip_italy_2026'));
+    });
+
     test('hands a shared trip to an editor and leaves it', () async {
       await deletion().removeData(me);
 
@@ -75,7 +96,7 @@ void main() {
 
     test('leaves trips others own', () async {
       final japan = (await repo.getTripById('trip_japan_2026'))!;
-      await repo.updateTrip(
+      await repo.createTrip(
         japan.copyWith(
           ownerId: 'user_alex',
           members: {

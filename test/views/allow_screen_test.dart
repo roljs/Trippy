@@ -96,7 +96,8 @@ void main() {
         find.text('Create trips, add, change and remove plans'),
         findsOneWidget,
       );
-      expect(find.text('Delete trips or invite people'), findsOneWidget);
+      expect(find.text('Delete trips, send invitations or let others in, unless you '
+              'confirm it'), findsOneWidget);
       expect(
         find.textContaining('claude.ai', findRichText: true),
         findsOneWidget,

@@ -26,6 +26,14 @@ class _Store extends FirestoreRestClient {
           ];
 
   @override
+  Future<List<({String path, Map<String, dynamic> data, String version})>>
+      listDocuments(String collection) async => [
+            for (final MapEntry(:key, value: doc) in docs.entries)
+              if (key.startsWith('$collection/'))
+                (path: key, data: doc.data, version: doc.version),
+          ];
+
+  @override
   Future<({Map<String, dynamic> data, String version})?> readDocument(
           String path) async =>
       docs[path];
@@ -62,6 +70,9 @@ void main() {
         'title': 'Shared trip',
         'ownerId': 'kim',
         'members': {'kim': 'owner', 'guest': 'editor', 'ann': 'viewer'},
+        'isCoordinated': true,
+        'coordinatorIds': ['kim'],
+        'travelerUserIds': {'guest': 'p_1', 'lee': 'p_2'},
         'memberIds': ['kim', 'guest', 'ann'],
       })
       ..put('trips/other', {
@@ -73,10 +84,18 @@ void main() {
       ..put('trip_groups/lisbon', {
         'title': 'Lisbon in May',
         'createdByUserId': 'kim',
+        'ownerUserId': 'guest',
         'memberUserIds': ['kim', 'guest'],
+        'coordinators': {
+          'guest': {'name': 'Sam'},
+        },
         'partyTrips': {
           'kims': {'memberIds': ['kim'], 'displayName': 'Kim'},
-          'own': {'memberIds': ['guest'], 'displayName': 'Sam'},
+          'own': {
+            'memberIds': ['guest'],
+            'displayName': 'Sam',
+            'tripOwnerId': 'guest',
+          },
         },
       });
   });
@@ -95,12 +114,17 @@ void main() {
     expect(shared['members'], {'kim': 'owner', 'ann': 'editor'});
     expect(shared['memberIds'], ['kim', 'ann']);
     expect(shared['ownerId'], 'kim');
+    expect(shared['coordinatorIds'], ['kim']);
+    expect(shared['travelerUserIds'], {'ann': 'p_1', 'lee': 'p_2'});
+    expect(own.containsKey('travelerUserIds'), isFalse);
 
     final group = store.docs['trip_groups/lisbon']!.data;
     expect(group['memberUserIds'], ['kim', 'ann']);
     expect((group['partyTrips'] as Map)['own'],
-        {'memberIds': ['ann'], 'displayName': 'Sam'});
+        {'memberIds': ['ann'], 'displayName': 'Sam', 'tripOwnerId': 'ann'});
     expect(group['createdByUserId'], 'kim');
+    expect(group['ownerUserId'], 'ann');
+    expect(group['coordinators'], {'ann': {'name': 'Sam'}});
 
     expect(store.docs['trips/other']!.data['memberIds'], ['kim']);
   });

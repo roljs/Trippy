@@ -35,3 +35,4 @@ Every time a new iteration is implemented successfully and all tests pass, autom
      ```bash
      gcloud run deploy trippy-mcp-server --source . --region us-central1 --port 8080 --project trippy-prod-4524f --allow-unauthenticated --set-env-vars TRIPPY_PROJECT_ID=trippy-prod-4524f
      ```
+   - Then deploy the job that removes travel documents again, as it uses the same image: see "Remove travel documents every day" in `deployment commands.md`.

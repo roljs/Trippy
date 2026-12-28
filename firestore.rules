@@ -19,6 +19,7 @@ rules_version = '2';
 //   - members: map (required, <= 100 entries, userId -> 'owner' | 'editor' | 'viewer')
 //   - memberIds: list of strings (optional, <= 100 items) - indexed user UIDs for queries
 //   - dayLocations: map (optional, <= 500 entries, date string -> list of location strings)
+//   - dayCountries: map (optional, <= 500 entries, date string -> list of ISO 3166-1 codes)
 //   - startLocation: string (optional, <= 200 chars) - trip origin city
 //   - endLocation: string (optional, <= 200 chars) - trip return city
 //   - notes: string (optional, <= 5000 chars)
@@ -30,14 +31,32 @@ rules_version = '2';
 //   - groupPartyColor: string (optional, <= 20 chars) - hex color for party pill
 //   - groupDefaultVisibility: string (optional, 'shared' or 'private') - default for new items
 //   - groupMemberUserIds: list of strings (optional, <= 200 items) - synced group member UIDs
+//   - isCoordinated: bool (optional) - the coordinators of its group may manage it
+//   - coordinatorIds: list of strings (optional, <= 10) - members who are here as
+//     coordinators. Their entry in members is what gives access; this says why.
+//   - travelers: list of {id, name} (optional, <= 20) - whom the trip is for
+//   - travelerUserIds: map (optional, uid -> traveler id) - who joined as whom
+//   - journeyNotNeeded: list (optional) of 'there' and 'back'
 //   - createdAt: string or timestamp (required, immutable)
 //   - updatedAt: string or timestamp (required)
 //   - lastModifiedAt: string or timestamp (optional)
 //   - lastModifiedSource: string (optional, 'ui' or 'mcp')
 //   - joinCode: string (optional, <= 150 chars) - "{CODE}:{uid}" of the last user who
 //     joined by code; it proves that this user had the code
-// Read: trip members, and members of the linked group. Others use trip_invites.
-// Join: a user with the code adds only themselves, without reading the trip.
+// Read: trip members only. Others use trip_invites or traveler_invites.
+// Join: a user with the code adds only themselves, without reading the trip. While
+//   the trip is coordinated, only personal invitations (traveler_invites) work.
+//
+// Collection: traveler_invites / coordinator_invites
+// Document ID: {CODE}. One use. Get with the exact code only.
+//   Works while whoever made it (createdBy) may still invite, for 30 and 14 days.
+//   Used in the same commit that adds the user, by setting usedBy.
+//
+// Collection: trips/{tripId}/open_invites
+// Document ID: {travelerId}. Fields: code, createdAt. For coordinators and the owner.
+//
+// Collection: trip_groups/{groupId}/private_contacts
+// Document ID: {tripId}. Fields: emails (map, traveler id -> email). Coordinators only.
 //
 // Collection: trip_invites
 // Document ID: {CODE} (the trip's inviteCode, trimmed and upper-cased)
@@ -170,6 +189,9 @@ rules_version = '2';
 // Delete: effective owner of the group.
 //
 // Collection: trip_groups
+// Coordination: mode ('self' or 'coordinated'), coordinators (map, uid -> {name,
+//   joinedAt}, <= 10; the owner always counts as one) and coordinatorCode (the last
+//   invitation of a co-manager that was used).
 // Document ID: {groupId}
 // Fields:
 //   - id: string (required, matches {groupId}, 1-100 chars, immutable)
@@ -420,6 +442,92 @@ service cloud.firestore {
              groupStatus(getAfter(/databases/$(database)/documents/trip_groups/$(groupId)).data) == 'active';
     }
 
+    // --- Coordinators ---
+
+    function isCoordinatorId(group, uid) {
+      return uid == groupOwnerId(group) || uid in group.get('coordinators', {});
+    }
+
+    function groupData(groupId) {
+      return get(/databases/$(database)/documents/trip_groups/$(groupId)).data;
+    }
+
+    function isGroupCoordinator(groupId) {
+      return isAuthenticated() && isCoordinatorId(groupData(groupId), request.auth.uid);
+    }
+
+    // Guests lose their account when they sign out, and with it everybody's trips
+    function hasAccount() {
+      return isAuthenticated() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isCoordinated(trip) {
+      return trip.get('isCoordinated', false) == true;
+    }
+
+    function coordinatorIds(trip) {
+      return trip.get('coordinatorIds', []);
+    }
+
+    function travelerUserIds(trip) {
+      return trip.get('travelerUserIds', {});
+    }
+
+    // Who may see the travel documents of this traveler: Owner, Editors, coordinators
+    // who still are, and the traveler. As TravelDocumentStore in the server.
+    function maySeeDocumentsOf(trip, travelerId) {
+      let uid = request.auth.uid;
+      let isOwner = trip.ownerId == uid;
+      return isOwner ||
+             (trip.members.get(uid, '') in ['owner', 'editor'] &&
+              (!(uid in coordinatorIds(trip)) ||
+               isCoordinatorId(groupData(trip.groupId), uid))) ||
+             (uid in trip.members &&
+              travelerId == (trip.get('travelers', []).size() > 0
+                ? travelerUserIds(trip).get(uid, null)
+                : (uid in coordinatorIds(trip) ? null : uid)));
+    }
+
+    // What people set that a country asks for
+    function isValidEntryRule(data, country) {
+      return data.keys().hasOnly(['country', 'visa', 'visaOfTraveler', 'validMonths',
+               'otherDocuments', 'toCheck']) &&
+             data.country == country && country.matches('[A-Z]{2}') &&
+             data.visa is map && data.visa.size() <= 260 &&
+             data.visaOfTraveler is map && data.visaOfTraveler.size() <= 60 &&
+             data.toCheck is map && data.toCheck.size() <= 320 &&
+             (!('validMonths' in data) ||
+              (data.validMonths is int && data.validMonths >= 0 && data.validMonths <= 24)) &&
+             isValidStringList(data.get('otherDocuments', null), 20);
+    }
+
+    function mayInviteTo(trip) {
+      return isAuthenticated() &&
+             (trip.ownerId == request.auth.uid ||
+              (isCoordinated(trip) && request.auth.uid in coordinatorIds(trip)));
+    }
+
+    // The party whose trip owns a Group Item may change it, or the coordinators if
+    // it belongs to them.
+    function ownsGroupItem(group, item) {
+      return 'ownedByCoordinators' in item
+        ? isCoordinatorId(group, request.auth.uid)
+        : canDocEditTrip(get(/databases/$(database)/documents/trips/$(item.ownerTripId)).data);
+    }
+
+    function canCreateSharedPlan(groupId, item) {
+      let group = groupData(groupId);
+      return isDocGroupMember(group) &&
+             groupStatus(group) == 'active' &&
+             ('ownedByCoordinators' in item ||
+              item.ownerTripId in group.partyTrips) &&
+             ownsGroupItem(group, item);
+    }
+
+    function canDeleteGroupItem(groupId) {
+      return isGroupMember(groupId) && ownsGroupItem(groupData(groupId), resource.data);
+    }
+
     // A new Group Item needs an active group, and an owning party in that group
     // whose trip the user can edit. Denies (by error) when the group is missing.
     function canCreateGroupItem(groupId, ownerTripId) {
@@ -434,7 +542,8 @@ service cloud.firestore {
     // pre-commit item, so it still works when the item is deleted in the same batch.
     function canEditGroupItemOwnerTrip(groupId, collectionName, itemId) {
       return exists(/databases/$(database)/documents/trip_groups/$(groupId)/$(collectionName)/$(itemId)) &&
-             canEditParentTrip(get(/databases/$(database)/documents/trip_groups/$(groupId)/$(collectionName)/$(itemId)).data.ownerTripId);
+             ownsGroupItem(groupData(groupId),
+               get(/databases/$(database)/documents/trip_groups/$(groupId)/$(collectionName)/$(itemId)).data);
     }
 
     // Delete of a party_details overlay. The item owner's path comes first so a
@@ -456,17 +565,14 @@ service cloud.firestore {
              isGroupMember(get(/databases/$(database)/documents/trips/$(tripId)).data.groupId);
     }
 
-    // Read-only peer check for /trips/{tripId} document get
-    function isDocTripPeerGroupMember(tripData) {
-      return isAuthenticated() &&
-             'groupId' in tripData &&
-             tripData.groupId is string &&
-             tripData.groupId.size() > 0 && (
-               isGroupMember(tripData.groupId) ||
-               ('groupMemberUserIds' in tripData &&
-                tripData.groupMemberUserIds is list &&
-                request.auth.uid in tripData.groupMemberUserIds)
-             );
+    // An Editor cannot give or take access through memberIds, which also lets its
+    // users read the trip. Older apps write it anew from members, in any order.
+    function isMemberIdsKept(oldTrip, newTrip) {
+      let oldIds = oldTrip.get('memberIds', []);
+      let newIds = newTrip.get('memberIds', []);
+      let members = oldTrip.members.keys();
+      return newIds.removeAll(oldIds).removeAll(members).size() == 0 &&
+             members.removeAll(newIds).removeAll(members.removeAll(oldIds)).size() == 0;
     }
 
     // ===============================================================
@@ -483,15 +589,22 @@ service cloud.firestore {
              isValidOptionalDate(data, 'promotedAt');
     }
 
+    function hasGroupItemOwner(data) {
+      return 'ownedByCoordinators' in data
+        ? data.ownedByCoordinators == true && !('ownerTripId' in data)
+        : data.ownerTripId.size() > 0;
+    }
+
     function isValidTrip(data) {
       let allowed = [
         'id', 'title', 'destination', 'startDate', 'endDate',
         'coverImageUrl', 'ownerId', 'inviteCode', 'defaultInviteRole',
-        'members', 'memberIds', 'dayLocations', 'startLocation',
+        'members', 'memberIds', 'dayLocations', 'dayCountries', 'startLocation',
         'endLocation', 'notes', 'links', 'attachments', 'attachmentMeta',
         'groupId', 'groupPartyName', 'groupPartyColor',
         'groupDefaultVisibility', 'groupMemberUserIds',
-        'createdAt', 'updatedAt',
+        'isCoordinated', 'coordinatorIds', 'travelers', 'travelerUserIds',
+        'journeyNotNeeded', 'createdAt', 'updatedAt',
         'lastModifiedAt', 'lastModifiedSource', 'joinCode'
       ];
       return data.keys().hasOnly(allowed) &&
@@ -515,14 +628,54 @@ service cloud.firestore {
              isValidAttachmentMeta(data) &&
              isValidStringList(data.get('memberIds', null), 100) &&
              (!('dayLocations' in data) || data.dayLocations == null || (data.dayLocations is map && data.dayLocations.size() <= 500)) &&
+             data.get('dayCountries', {}) is map && data.get('dayCountries', {}).size() <= 500 &&
              isValidOptionalString(data, 'groupId', 100) &&
              isValidOptionalString(data, 'groupPartyName', 100) &&
              isValidOptionalString(data, 'groupPartyColor', 20) &&
              isValidOptionalString(data, 'joinCode', 150) &&
              (!('groupDefaultVisibility' in data) || data.groupDefaultVisibility == null || data.groupDefaultVisibility in ['shared', 'private']) &&
              isValidStringList(data.get('groupMemberUserIds', null), 200) &&
+             isCoordinated(data) in [true, false] &&
+             coordinatorIds(data).size() <= 10 &&
+             data.get('travelers', []) is list && data.get('travelers', []).size() <= 20 &&
+             travelerUserIds(data) is map && travelerUserIds(data).size() <= 40 &&
+             data.get('journeyNotNeeded', []).hasOnly(['there', 'back']) &&
              isValidOptionalDate(data, 'lastModifiedAt') &&
              data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
+    }
+
+    // Members and travelers are the same as before. Moving a coordinated trip to
+    // another group would give that group's coordinators access.
+    function isEditorUpdate(oldTrip, newTrip) {
+      return canDocEditTrip(oldTrip) &&
+             newTrip.ownerId == oldTrip.ownerId &&
+             newTrip.inviteCode == oldTrip.inviteCode &&
+             newTrip.defaultInviteRole == oldTrip.defaultInviteRole &&
+             isMemberIdsKept(oldTrip, newTrip) &&
+             isCoordinated(newTrip) == isCoordinated(oldTrip) &&
+             coordinatorIds(newTrip) == coordinatorIds(oldTrip) &&
+             (!isCoordinated(oldTrip) ||
+              newTrip.get('groupId', null) == oldTrip.get('groupId', null));
+    }
+
+    // Somebody other than the owner joins, leaves or removes others. Each case says
+    // which fields may change, so the rest of the trip needs no validation.
+    function isAccessChange(oldTrip, newTrip, tripId) {
+      let uid = request.auth.uid;
+      return isValidDate(newTrip.updatedAt) &&
+             isValidOptionalDate(newTrip, 'lastModifiedAt') &&
+             newTrip.get('lastModifiedSource', null) in [null, 'ui', 'mcp'] &&
+             (isCoordinated(oldTrip) &&
+              newTrip.get('joinCode', '') != oldTrip.get('joinCode', '')
+               ? isJoiningWithInvitation(oldTrip, newTrip, tripId)
+               : uid in oldTrip.members
+                 ? (uid in newTrip.members ? isRemovingOthers(oldTrip, newTrip) :
+                    isCoordinated(oldTrip) && !isCoordinated(newTrip)
+                      ? isEndingCoordination(oldTrip, newTrip)
+                      : isLeavingTrip(oldTrip, newTrip))
+                 : (isCoordinated(oldTrip)
+                     ? isCoordinatorJoining(oldTrip, newTrip)
+                     : isJoiningTripWithCode(oldTrip, newTrip)));
     }
 
     // The joiner cannot read the trip, so this is a blind update. joinCode stays on the
@@ -547,10 +700,150 @@ service cloud.firestore {
       let uid = request.auth.uid;
       return uid in oldTrip.members &&
              oldTrip.ownerId != uid &&
-             newTrip.diff(oldTrip).affectedKeys().hasOnly(['members', 'memberIds', 'updatedAt']) &&
+             arePeopleRemoved(oldTrip, newTrip, [uid]);
+    }
+
+    // Exactly these users lose their place on the trip, and nothing else changes
+    function arePeopleRemoved(oldTrip, newTrip, out) {
+      return newTrip.diff(oldTrip).affectedKeys().hasOnly([
+               'members', 'memberIds', 'coordinatorIds', 'travelerUserIds', 'updatedAt'
+             ]) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly(out) &&
+             !newTrip.members.keys().hasAny(out) &&
+             newTrip.get('memberIds', []) == oldTrip.get('memberIds', []).removeAll(out) &&
+             coordinatorIds(newTrip) == coordinatorIds(oldTrip).removeAll(out) &&
+             travelerUserIds(newTrip).diff(travelerUserIds(oldTrip)).affectedKeys().hasOnly(out) &&
+             !travelerUserIds(newTrip).keys().hasAny(out);
+    }
+
+    // A coordinator removes a traveler, such as the wrong person who joined. The
+    // group's owner removes a co-manager, also from trips that travelers own.
+    function isRemovingOthers(oldTrip, newTrip) {
+      let uid = request.auth.uid;
+      let out = oldTrip.memberIds.removeAll(newTrip.memberIds);
+      return isCoordinated(oldTrip) &&
+             out.size() > 0 &&
+             !(oldTrip.ownerId in out) &&
+             arePeopleRemoved(oldTrip, newTrip, out) &&
+             ((uid in coordinatorIds(oldTrip) &&
+               travelerUserIds(oldTrip).keys().hasAll(out)) ||
+              (coordinatorIds(oldTrip).hasAll(out) &&
+               uid == groupOwnerId(groupData(oldTrip.groupId))));
+    }
+
+    // Someone who coordinates the group adds themselves to a trip whose owner
+    // allows it.
+    function isCoordinatorJoining(oldTrip, newTrip) {
+      let uid = request.auth.uid;
+      return isCoordinated(oldTrip) &&
+             !(uid in oldTrip.members) &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly(
+               ['members', 'memberIds', 'coordinatorIds', 'updatedAt']) &&
              newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly([uid]) &&
-             !(uid in newTrip.members) &&
-             newTrip.get('memberIds', []) == oldTrip.get('memberIds', []).removeAll([uid]);
+             newTrip.members[uid] == 'editor' &&
+             newTrip.memberIds == oldTrip.memberIds.concat([uid]) &&
+             coordinatorIds(newTrip) == coordinatorIds(oldTrip).concat([uid]) &&
+             isCoordinatorId(groupData(oldTrip.groupId), uid);
+    }
+
+    // A coordinator takes the trip out of the group, which ends the coordination
+    function isEndingCoordination(oldTrip, newTrip) {
+      let out = coordinatorIds(oldTrip).removeAll([oldTrip.ownerId]);
+      return isCoordinated(oldTrip) &&
+             request.auth.uid in coordinatorIds(oldTrip) &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly([
+               'members', 'memberIds', 'isCoordinated', 'coordinatorIds', 'groupId',
+               'groupPartyName', 'groupPartyColor', 'groupDefaultVisibility',
+               'groupMemberUserIds', 'updatedAt', 'lastModifiedAt', 'lastModifiedSource'
+             ]) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly(out) &&
+             !newTrip.members.keys().hasAny(out) &&
+             newTrip.memberIds == oldTrip.memberIds.removeAll(out) &&
+             !isCoordinated(newTrip) &&
+             coordinatorIds(newTrip).size() == 0 &&
+             newTrip.get('groupId', null) == null;
+    }
+
+    // Someone with a personal invitation joins as its traveler, without reading the
+    // trip first. A coordinator who does so is a traveler from then on.
+    function isJoiningWithInvitation(oldTrip, newTrip, tripId) {
+      let uid = request.auth.uid;
+      let code = newTrip.joinCode.split(':')[0];
+      let invite = get(/databases/$(database)/documents/traveler_invites/$(code)).data;
+      return newTrip.joinCode == code + ':' + uid &&
+             uid != oldTrip.ownerId &&
+             isInviteUsed(invite, /databases/$(database)/documents/traveler_invites/$(code), 30) &&
+             invite.tripId == tripId &&
+             (invite.createdBy == oldTrip.ownerId ||
+              isCoordinatorId(groupData(oldTrip.groupId), invite.createdBy)) &&
+             isOnlyTravelerAdded(oldTrip, newTrip, uid) &&
+             newTrip.members[uid] == invite.role &&
+             newTrip.travelerUserIds[uid] == invite.travelerId;
+    }
+
+    function isOnlyTravelerAdded(oldTrip, newTrip, uid) {
+      let oldIds = oldTrip.get('memberIds', []);
+      return isCoordinated(oldTrip) &&
+             newTrip.diff(oldTrip).affectedKeys().hasOnly([
+               'members', 'memberIds', 'coordinatorIds', 'travelerUserIds', 'joinCode',
+               'updatedAt', 'lastModifiedAt', 'lastModifiedSource'
+             ]) &&
+             newTrip.members.diff(oldTrip.members).affectedKeys().hasOnly([uid]) &&
+             newTrip.memberIds == (uid in oldIds ? oldIds : oldIds.concat([uid])) &&
+             coordinatorIds(newTrip) == coordinatorIds(oldTrip).removeAll([uid]) &&
+             travelerUserIds(newTrip).diff(travelerUserIds(oldTrip)).affectedKeys().hasOnly([uid]);
+    }
+
+    // The same commit marks the invitation as used by this user, so that it works
+    // only once even if two people use it at the same moment.
+    function isInviteUsed(invite, path, days) {
+      return !('usedBy' in invite) &&
+             request.time < invite.createdAt + duration.value(days, 'd') &&
+             getAfter(path).data.usedBy == request.auth.uid;
+    }
+
+    // A co-manager prepares a trip for a traveler. It belongs to the group's owner,
+    // and only coordinators are on it.
+    function isCreatingForGroupOwner(trip, tripId) {
+      let group = getAfter(/databases/$(database)/documents/trip_groups/$(trip.groupId)).data;
+      return isCoordinated(trip) &&
+             isCoordinatorId(group, request.auth.uid) &&
+             trip.ownerId == groupOwnerId(group) &&
+             trip.members[trip.ownerId] == 'owner' &&
+             trip.members[request.auth.uid] == 'editor' &&
+             trip.members.keys().hasOnly(
+               group.get('coordinators', {}).keys().concat([trip.ownerId])) &&
+             trip.memberIds.hasOnly(trip.members.keys()) &&
+             travelerUserIds(trip).size() == 0 &&
+             tripId in group.partyTrips;
+    }
+
+    function isValidTravelerInvite(data, code) {
+      let trip = getAfter(/databases/$(database)/documents/trips/$(data.tripId)).data;
+      return data.keys().hasOnly([
+               'tripId', 'travelerId', 'travelerName', 'role', 'startDate', 'endDate',
+               'title', 'groupId', 'createdBy', 'coordinatorNames', 'createdAt'
+             ]) &&
+             isValidString(code, 8, 20) &&
+             isOwner(data.createdBy) &&
+             data.createdAt == request.time &&
+             data.role in ['editor', 'viewer'] &&
+             isValidString(data.travelerId, 1, 100) &&
+             isValidString(data.travelerName, 1, 100) &&
+             isValidString(data.title, 1, 200) &&
+             isValidStringList(data.coordinatorNames, 10) &&
+             isCoordinated(trip) &&
+             mayInviteTo(trip);
+    }
+
+    function isValidCoordinatorInvite(data, code) {
+      return data.keys().hasOnly(['groupId', 'title', 'createdBy', 'coordinatorNames', 'createdAt']) &&
+             isValidString(code, 8, 20) &&
+             isOwner(data.createdBy) &&
+             data.createdAt == request.time &&
+             isValidString(data.title, 1, 200) &&
+             isValidStringList(data.coordinatorNames, 10) &&
+             isGroupOwner(data.groupId);
     }
 
     // Must match the trip as it is after the commit
@@ -570,7 +863,7 @@ service cloud.firestore {
         'id', 'tripId', 'type', 'name', 'address', 'checkInDate',
         'checkInTime', 'checkOutDate', 'checkOutTime', 'confirmationCode',
         'notes', 'overnightFlight', 'linkedActivityIds', 'links', 'attachments', 'attachmentMeta',
-        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName', 'ownedByCoordinators',
         'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
@@ -603,7 +896,7 @@ service cloud.firestore {
     function isValidGroupStay(data, groupId) {
       return isValidStayFields(data) &&
              data.groupId == groupId &&
-             data.ownerTripId.size() > 0;
+             hasGroupItemOwner(data);
     }
 
     function isValidFlightFields(data) {
@@ -613,7 +906,8 @@ service cloud.firestore {
         'isNightStay', 'isMainArrival', 'isMainDeparture', 'terminal',
         'gate', 'seat', 'bookingRef', 'notes', 'linkedActivityIds',
         'links', 'attachments', 'attachmentMeta',
-        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName', 'ownedByCoordinators',
+        'journeyPart',
         'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
@@ -639,6 +933,7 @@ service cloud.firestore {
              isValidStringList(data.get('links', null), 100) &&
              isValidStringList(data.get('attachments', null), 100) &&
              isValidAttachmentMeta(data) &&
+             data.get('journeyPart', null) in [null, 'there', 'between', 'back'] &&
              hasValidGroupItemOptionalFields(data) &&
              isValidOptionalDate(data, 'lastModifiedAt') &&
              data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
@@ -651,7 +946,7 @@ service cloud.firestore {
     function isValidGroupFlight(data, groupId) {
       return isValidFlightFields(data) &&
              data.groupId == groupId &&
-             data.ownerTripId.size() > 0;
+             hasGroupItemOwner(data);
     }
 
     function isValidActivityFields(data) {
@@ -662,7 +957,8 @@ service cloud.firestore {
         'flightId', 'mealType', 'fromLocation', 'toLocation',
         'transportDirection', 'fromStayId', 'toStayId',
         'links', 'attachments', 'attachmentMeta',
-        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName',
+        'isVisibleToGroup', 'groupId', 'ownerTripId', 'ownerPartyName', 'ownedByCoordinators',
+        'journeyPart',
         'participantTripIds', 'excludedTripIds', 'promotedAt',
         'lastModifiedAt', 'lastModifiedSource'
       ];
@@ -693,6 +989,7 @@ service cloud.firestore {
              isValidStringList(data.get('links', null), 100) &&
              isValidStringList(data.get('attachments', null), 100) &&
              isValidAttachmentMeta(data) &&
+             data.get('journeyPart', null) in [null, 'there', 'between', 'back'] &&
              hasValidGroupItemOptionalFields(data) &&
              isValidOptionalDate(data, 'lastModifiedAt') &&
              data.get('lastModifiedSource', null) in [null, 'ui', 'mcp'];
@@ -705,7 +1002,7 @@ service cloud.firestore {
     function isValidGroupActivity(data, groupId) {
       return isValidActivityFields(data) &&
              data.groupId == groupId &&
-             data.ownerTripId.size() > 0;
+             hasGroupItemOwner(data);
     }
 
     function isValidGroupInvitePreview(data, inviteCode) {
@@ -734,7 +1031,10 @@ service cloud.firestore {
         'inviteCode', 'createdByUserId', 'memberUserIds',
         'partyTrips', 'createdAt', 'updatedAt'
       ];
-      return data.keys().hasOnly(required.concat(['ownerUserId', 'status'])) &&
+      return data.keys().hasOnly(required.concat([
+               'ownerUserId', 'status', 'mode', 'coordinators', 'coordinatorCode'])) &&
+             data.get('mode', 'self') in ['self', 'coordinated'] &&
+             data.get('coordinators', {}) is map && data.get('coordinators', {}).size() <= 10 &&
              data.keys().hasAll(required) &&
              isValidString(groupOwnerId(data), 1, 128) &&
              groupStatus(data) in ['active', 'dissolved'] &&
@@ -814,7 +1114,8 @@ service cloud.firestore {
       let dropped = oldGroup.memberUserIds.removeAll(newGroup.memberUserIds);
       let added = ownParty.memberIds.removeAll(oldPartyIds);
       let claimed = added.removeAll(added.removeAll(oldGroup.memberUserIds))
-                         .removeAll([request.auth.uid, groupOwnerId(oldGroup)]);
+                         .removeAll([request.auth.uid, groupOwnerId(oldGroup)])
+                         .removeAll(oldGroup.get('coordinators', {}).keys());
       return (dropped.size() == 0 && claimed.size() == 0) ||
              (dropped.removeAll(ownParty.memberIds) == dropped &&
               unlisted(dropped.concat(claimed), newGroup.partyTrips.values().removeAll([ownParty])) == dropped);
@@ -861,10 +1162,63 @@ service cloud.firestore {
               groupOwnerId(newGroup) in oldGroup.memberUserIds) &&
              (groupStatus(newGroup) == groupStatus(oldGroup) ||
               groupStatus(newGroup) == 'dissolved') &&
+             isCoordinationKept(oldGroup, newGroup) &&
              (added.size() == 0 ||
               (added.size() == 1 &&
                groupStatus(newGroup) == 'active' &&
                canEditTripAfter(added[0])));
+    }
+
+    // Co-managers only join by invitation, and a coordinated group is only handed to
+    // one of them: travelers were told who can see their trips.
+    function isCoordinationKept(oldGroup, newGroup) {
+      let old = oldGroup.get('coordinators', {});
+      let isCoordinatedGroup = newGroup.get('mode', 'self') == 'coordinated';
+      return newGroup.get('coordinators', {}).keys().removeAll(old.keys())
+               .removeAll([groupOwnerId(oldGroup)]).size() == 0 &&
+             (oldGroup.get('mode', 'self') == 'self' || isCoordinatedGroup) &&
+             (newGroup.get('mode', 'self') == oldGroup.get('mode', 'self') || hasAccount()) &&
+             (!isCoordinatedGroup || isCoordinatorId(oldGroup, groupOwnerId(newGroup)));
+    }
+
+    // Someone with an invitation becomes co-manager, without reading the group first
+    function isBecomingCoordinator(oldGroup, newGroup, groupId) {
+      let uid = request.auth.uid;
+      let path = /databases/$(database)/documents/coordinator_invites/$(newGroup.coordinatorCode);
+      let invite = get(path).data;
+      return hasAccount() &&
+             groupStatus(oldGroup) == 'active' &&
+             isInviteUsed(invite, path, 14) &&
+             invite.groupId == groupId &&
+             invite.createdBy == groupOwnerId(oldGroup) &&
+             isOnlyCoordinatorAdded(oldGroup, newGroup, uid);
+    }
+
+    function isOnlyCoordinatorAdded(oldGroup, newGroup, uid) {
+      let old = oldGroup.get('coordinators', {});
+      let oldIds = oldGroup.memberUserIds;
+      return newGroup.diff(oldGroup).affectedKeys().hasOnly(
+               ['coordinators', 'memberUserIds', 'coordinatorCode', 'updatedAt']) &&
+             !(uid in old) &&
+             newGroup.coordinators.diff(old).affectedKeys().hasOnly([uid]) &&
+             newGroup.coordinators.size() <= 10 &&
+             newGroup.coordinators[uid].keys().hasOnly(['name', 'joinedAt']) &&
+             isValidString(newGroup.coordinators[uid].name, 1, 100) &&
+             isValidDate(newGroup.coordinators[uid].joinedAt) &&
+             newGroup.memberUserIds == (uid in oldIds ? oldIds : oldIds.concat([uid]));
+    }
+
+    // A co-manager stops being one, such as on deleting their account
+    function isLeavingCoordinators(oldGroup, newGroup) {
+      let uid = request.auth.uid;
+      let old = oldGroup.get('coordinators', {});
+      let oldIds = oldGroup.memberUserIds;
+      return newGroup.diff(oldGroup).affectedKeys().hasOnly(
+               ['coordinators', 'memberUserIds', 'updatedAt']) &&
+             uid in old &&
+             !(uid in newGroup.get('coordinators', {})) &&
+             newGroup.get('coordinators', {}).diff(old).affectedKeys().hasOnly([uid]) &&
+             (newGroup.memberUserIds == oldIds || newGroup.memberUserIds == oldIds.removeAll([uid]));
     }
 
     // New invite code: changes nothing else, and replaces the invite document in the
@@ -975,12 +1329,11 @@ service cloud.firestore {
     function canUpdateGroupItem(groupId) {
       let group = get(/databases/$(database)/documents/trip_groups/$(groupId)).data;
       let data = request.resource.data;
-      return isDocGroupMember(group) &&
+      return request.auth.uid in group.memberUserIds &&
              data.id == resource.data.id &&
-             resource.data.groupId == groupId &&
-             (data.ownerTripId == resource.data.ownerTripId ||
-              data.ownerTripId in group.partyTrips) &&
-             canEditParentTrip(resource.data.ownerTripId);
+             ('ownedByCoordinators' in data || data.ownerTripId in group.partyTrips ||
+              data.ownerTripId == resource.data.ownerTripId) &&
+             ownsGroupItem(group, resource.data);
     }
 
     function isValidPhotoAlbum(data, albumId) {
@@ -1043,13 +1396,12 @@ service cloud.firestore {
     // ===============================================================
 
     match /trips/{tripId} {
-      // Members can read their trips.
-      // Peer group members can read linked Party Trip documents read-only.
+      // Members can read their trips. Other members of its group cannot: the trip holds
+      // its invite code and links to files. What they may know is in the group.
       // Anyone else needs the invite code, and finds the trip through trip_invites.
       allow get: if isAuthenticated() && (
         resource == null ||
-        isDocTripMember(resource.data) ||
-        isDocTripPeerGroupMember(resource.data)
+        isDocTripMember(resource.data)
       );
 
       // Must stay provable for the app's memberIds and ownerId queries
@@ -1062,38 +1414,25 @@ service cloud.firestore {
       // Creator must be authenticated, assign themselves as owner, and provide valid schema.
       allow create: if isAuthenticated() &&
         isValidTrip(request.resource.data) &&
-        isOwner(request.resource.data.ownerId) &&
-        request.resource.data.members[request.auth.uid] == 'owner';
+        ((isOwner(request.resource.data.ownerId) &&
+          request.resource.data.members[request.auth.uid] == 'owner') ||
+         isCreatingForGroupOwner(request.resource.data, tripId));
 
-      // Updating a trip:
-      // 1. Owner: Full edit rights (cannot change trip id or createdAt).
-      // 2. Editor: Can edit itinerary details, locations, dates, and group settings
-      //    (cannot change ownerId, members, inviteCode, or defaultInviteRole).
-      // 3. Joining User: Can add only themselves, with the invite code and
-      //    defaultInviteRole (cannot change anything else).
+      // Updating a trip, by who does it and whether anyone's place on it changes. Only
+      // one path is evaluated, as all of them would exceed the limit of 1000 expressions:
+      // 1. Owner: full edit rights (cannot change trip id or createdAt).
+      // 2. Editor: itinerary, dates and group settings; nobody's access.
+      // 3. Anyone else, or a member: one of the exact changes in isAccessChange.
       allow update: if isAuthenticated() &&
-        isValidTrip(request.resource.data) &&
         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
-        (
-          // Case 1: Owner updates
-          (
-            isDocTripOwner(resource.data) &&
+        (isDocTripOwner(resource.data)
+          ? isValidTrip(request.resource.data) &&
             request.resource.data.members[request.resource.data.ownerId] == 'owner'
-          ) ||
-          // Case 2: Existing editor updates trip itinerary/dates/group settings
-          (
-            canDocEditTrip(resource.data) &&
-            request.resource.data.ownerId == resource.data.ownerId &&
-            request.resource.data.inviteCode == resource.data.inviteCode &&
-            request.resource.data.defaultInviteRole == resource.data.defaultInviteRole &&
-            request.resource.data.members == resource.data.members
-          ) ||
-          // Case 3: Co-traveler joining with invite code
-          isJoiningTripWithCode(resource.data, request.resource.data) ||
-          // Case 4: A member who is not the owner leaves, such as on deleting
-          // their account. Takes out only themselves.
-          isLeavingTrip(resource.data, request.resource.data)
-        );
+          : (request.resource.data.members == resource.data.members &&
+             travelerUserIds(request.resource.data) == travelerUserIds(resource.data)
+              ? isValidTrip(request.resource.data) &&
+                isEditorUpdate(resource.data, request.resource.data)
+              : isAccessChange(resource.data, request.resource.data, tripId)));
 
       // Only the trip owner can delete the trip
       allow delete: if isAuthenticated() && isDocTripOwner(resource.data);
@@ -1144,6 +1483,43 @@ service cloud.firestore {
       }
 
       // =============================================================
+      // Subcollection Rules: Open Invitations
+      // =============================================================
+      match /open_invites/{travelerId} {
+        allow read: if resource == null ||
+                       mayInviteTo(get(/databases/$(database)/documents/trips/$(tripId)).data);
+        allow create, update: if
+          mayInviteTo(get(/databases/$(database)/documents/trips/$(tripId)).data) &&
+          request.resource.data.keys().hasOnly(['code', 'createdAt']) &&
+          isValidString(request.resource.data.code, 8, 20);
+        // Also by whoever just used it
+        allow delete: if isAuthenticated() && (
+          resource == null ||
+          mayInviteTo(get(/databases/$(database)/documents/trips/$(tripId)).data) ||
+          getAfter(/databases/$(database)/documents/traveler_invites/$(resource.data.code))
+            .data.usedBy == request.auth.uid
+        );
+      }
+
+      // =============================================================
+      // Subcollection Rules: Travel Documents
+      // =============================================================
+      // Only the MCP server writes them. Their numbers, birth dates and files are in
+      // travel_document_secrets and in Storage, which only the server can read.
+      match /travel_documents/{documentId} {
+        allow read: if isAuthenticated() && maySeeDocumentsOf(
+          get(/databases/$(database)/documents/trips/$(tripId)).data,
+          resource.data.travelerId);
+      }
+
+      match /entry_rules/{country} {
+        allow read: if isParentTripMember(tripId);
+        allow create, update: if canEditParentTrip(tripId) &&
+                                 isValidEntryRule(request.resource.data, country);
+        allow delete: if canEditParentTrip(tripId);
+      }
+
+      // =============================================================
       // Subcollection Rules: Photo Albums (private to the trip)
       // =============================================================
       match /photo_albums/{albumId} {
@@ -1179,6 +1555,41 @@ service cloud.firestore {
         resource == null ||
         isDocTripOwner(get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data)
       );
+    }
+
+    // ===============================================================
+    // Collection Rules: Personal Invitations (Get by Code, One Use)
+    // ===============================================================
+
+    match /traveler_invites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isValidTravelerInvite(request.resource.data, code);
+      allow update: if isAuthenticated() &&
+        !('usedBy' in resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']) &&
+        isOwner(request.resource.data.usedBy) &&
+        getAfter(/databases/$(database)/documents/trips/$(resource.data.tripId))
+          .data.travelerUserIds[request.auth.uid] == resource.data.travelerId;
+      allow delete: if isAuthenticated() && (
+        resource == null ||
+        isOwner(resource.data.createdBy) ||
+        mayInviteTo(get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data)
+      );
+    }
+
+    match /coordinator_invites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if isOwner(resource.data.createdBy);
+      allow create: if isValidCoordinatorInvite(request.resource.data, code);
+      allow update: if isAuthenticated() &&
+        !('usedBy' in resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']) &&
+        isOwner(request.resource.data.usedBy) &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/trip_groups/$(resource.data.groupId))
+          .data.coordinators;
+      allow delete: if isAuthenticated() &&
+        (resource == null || isOwner(resource.data.createdBy));
     }
 
     // ===============================================================
@@ -1230,13 +1641,17 @@ service cloud.firestore {
       // partyTrips may be empty (standalone group)
       allow create: if isAuthenticated() &&
         isValidTripGroup(request.resource.data, groupId) &&
+        (request.resource.data.get('mode', 'self') == 'self' || hasAccount()) &&
+        request.resource.data.get('coordinators', {}).keys().hasOnly([request.auth.uid]) &&
         isOwner(request.resource.data.createdByUserId) &&
         isOwner(groupOwnerId(request.resource.data)) &&
         groupStatus(request.resource.data) == 'active' &&
         request.auth.uid in request.resource.data.memberUserIds;
 
-      // The effective owner must always remain a member
+      // The effective owner and the co-managers must always remain members
       allow update: if isAuthenticated() &&
+        request.resource.data.memberUserIds.hasAll(
+          request.resource.data.get('coordinators', {}).keys()) &&
         areImmutableFieldsUnchanged(['id', 'createdAt', 'createdByUserId']) &&
         groupOwnerId(request.resource.data) in request.resource.data.memberUserIds &&
         (isOwner(groupOwnerId(resource.data))
@@ -1244,24 +1659,43 @@ service cloud.firestore {
              isOwnerGroupUpdate(resource.data, request.resource.data) &&
              (request.resource.data.inviteCode == resource.data.inviteCode ||
               isGroupCodeRotation(resource.data, request.resource.data, groupId)))
-          : isValidNonOwnerGroupUpdate(resource.data, request.resource.data) &&
-            (isPartyGroupUpdate(resource.data, request.resource.data) ||
-             isTripMemberJoiningGroup(resource.data, request.resource.data, groupId)));
+          : ((isValidNonOwnerGroupUpdate(resource.data, request.resource.data) &&
+              (isPartyGroupUpdate(resource.data, request.resource.data) ||
+               isTripMemberJoiningGroup(resource.data, request.resource.data, groupId))) ||
+             isLeavingCoordinators(resource.data, request.resource.data) ||
+             isBecomingCoordinator(resource.data, request.resource.data, groupId)));
 
       allow delete: if isOwner(groupOwnerId(resource.data));
+
+      // Without exceptions for single travelers, as all parties read this
+      match /entry_rules/{country} {
+        allow read: if isGroupMember(groupId);
+        allow create, update: if isGroupCoordinator(groupId) &&
+                                 isValidEntryRule(request.resource.data, country) &&
+                                 request.resource.data.visaOfTraveler.size() == 0;
+        allow delete: if isGroupCoordinator(groupId);
+      }
+
+      // Emails that coordinators entered. No one else in the group sees them.
+      match /private_contacts/{tripId} {
+        allow read, delete: if isGroupCoordinator(groupId);
+        allow create, update: if isGroupCoordinator(groupId) &&
+          request.resource.data.keys().hasOnly(['emails']) &&
+          request.resource.data.emails is map &&
+          request.resource.data.emails.size() <= 20;
+      }
 
       // =============================================================
       // Subcollection Rules: Group Activities
       // =============================================================
       match /activities/{activityId} {
         allow read: if isGroupMember(groupId);
-        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+        allow create: if canCreateSharedPlan(groupId, request.resource.data) &&
                          isValidGroupActivity(request.resource.data, groupId);
         allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
                          (canUpdateGroupItem(groupId) &&
                           isValidGroupActivity(request.resource.data, groupId));
-        allow delete: if isGroupMember(groupId) &&
-                         canEditParentTrip(resource.data.ownerTripId);
+        allow delete: if canDeleteGroupItem(groupId);
 
         match /party_details/{partyTripId} {
           allow read: if isAuthenticated() && (
@@ -1287,13 +1721,12 @@ service cloud.firestore {
       // =============================================================
       match /stays/{stayId} {
         allow read: if isGroupMember(groupId);
-        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+        allow create: if canCreateSharedPlan(groupId, request.resource.data) &&
                          isValidGroupStay(request.resource.data, groupId);
         allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
                          (canUpdateGroupItem(groupId) &&
                           isValidGroupStay(request.resource.data, groupId));
-        allow delete: if isGroupMember(groupId) &&
-                         canEditParentTrip(resource.data.ownerTripId);
+        allow delete: if canDeleteGroupItem(groupId);
 
         match /party_details/{partyTripId} {
           allow read: if isAuthenticated() && (
@@ -1319,13 +1752,12 @@ service cloud.firestore {
       // =============================================================
       match /flights/{flightId} {
         allow read: if isGroupMember(groupId);
-        allow create: if canCreateGroupItem(groupId, request.resource.data.ownerTripId) &&
+        allow create: if canCreateSharedPlan(groupId, request.resource.data) &&
                          isValidGroupFlight(request.resource.data, groupId);
         allow update: if (isGroupItemOptOut(groupId) && isGroupMember(groupId)) ||
                          (canUpdateGroupItem(groupId) &&
                           isValidGroupFlight(request.resource.data, groupId));
-        allow delete: if isGroupMember(groupId) &&
-                         canEditParentTrip(resource.data.ownerTripId);
+        allow delete: if canDeleteGroupItem(groupId);
 
         match /party_details/{partyTripId} {
           allow read: if isAuthenticated() && (
@@ -1384,6 +1816,12 @@ service cloud.firestore {
 
     match /mcp_connections/{connectionId} {
       allow read, delete: if isOwner(resource.data.userId);
+    }
+
+    // Passports of an account. Only the MCP server writes them. What is not here is in
+    // travel_document_secrets, which nobody but the server can read.
+    match /users/{userId}/passports/{passportId} {
+      allow read: if isOwner(userId);
     }
 
     // Default deny all other paths

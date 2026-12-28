@@ -37,7 +37,7 @@ void main() {
       expect(result['serverInfo']['name'], 'trippy-mcp-server');
     });
 
-    test('tools/list returns 18 registered tools with valid schema', () async {
+    test('tools/list returns all registered tools with valid schema', () async {
       final req = JsonRpcRequest(id: 2, method: 'tools/list');
       final resp = await server.handleRequest(req);
 
@@ -45,7 +45,7 @@ void main() {
       final result = resp!.result as Map<String, dynamic>;
       final tools = result['tools'] as List<dynamic>;
 
-      expect(tools.length, 18);
+      expect(tools.length, 36);
       final toolNames = tools.map((t) => t['name'] as String).toList();
       expect(toolNames, contains('trippy_list_trips'));
       expect(toolNames, contains('trippy_get_trip_details'));

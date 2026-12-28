@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/city_color_helper.dart';
+import '../../core/utils/countries.dart';
 import '../../core/utils/date_formatters.dart';
 import '../../core/utils/home_location_helper.dart';
 import '../../core/utils/location_inference_helper.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/travel_wallet_providers.dart';
+import '../../state/trip_countries.dart';
 import '../../state/trip_providers.dart';
 import '../common/open_editors.dart';
 import '../common/day_list.dart';
@@ -64,7 +66,14 @@ class _Day {
     ];
     final stays = [for (final s in ref.watch(lensScopedStaysProvider)) s.item];
     final during = flightsDuring(allFlights, date);
-    final country = LocationInferenceHelper.inferTargetCountryForDay(
+    final main = ref
+        .watch(tripCountriesProvider)
+        .where((d) => isSameDay(d.date, date))
+        .firstOrNull
+        ?.main;
+    final country = main != null
+        ? Country.nameOf(main)
+        : LocationInferenceHelper.inferTargetCountryForDay(
       date: date,
       flights: allFlights,
       activities: [

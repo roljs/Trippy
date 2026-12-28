@@ -84,7 +84,18 @@ class AttachmentCard extends ConsumerWidget {
   });
 
   Future<void> _changeCategory(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final picked = await pickAttachmentCategory(context, category);
+    if (picked != category &&
+        (picked == AttachmentCategory.visa ||
+            picked == AttachmentCategory.idPassport)) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+            content: Text('Everybody on the trip can open it here. Plans, Docs '
+                'offers to move it, so that only its traveler and Editors '
+                'can.')));
+    }
     if (picked != null) onCategoryChanged!(picked);
   }
 

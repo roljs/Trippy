@@ -5,13 +5,13 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/utils/invite_text.dart';
 import '../models/models.dart';
 import '../services/deep_links/install_invite.dart';
 import '../services/deep_links/url_bar.dart';
 import 'trip_providers.dart';
 
-/// Where invite links lead. Must match the host in AndroidManifest.xml.
-const appWebOrigin = 'https://trippy-prod-4524f.web.app';
+export '../core/utils/invite_text.dart' show appWebOrigin, groupInviteLink;
 
 /// Where the app can be installed from.
 const androidStoreUrl = String.fromEnvironment('TRIPPY_ANDROID_STORE_URL',
@@ -51,9 +51,6 @@ String? inviteCodeIn(String text) {
       .lastOrNull;
   return code?.group(1)!.toUpperCase();
 }
-
-String groupInviteLink(String inviteCode) =>
-    '$appWebOrigin/join/${Uri.encodeComponent(inviteCode.toUpperCase())}';
 
 /// The code in a `/join/<code>` address, or null for any other address.
 String? inviteCodeFromUri(Uri uri) {

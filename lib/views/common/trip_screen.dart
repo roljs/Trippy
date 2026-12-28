@@ -11,6 +11,7 @@ import '../../state/group_trip_providers.dart';
 import '../../state/photo_hub_providers.dart';
 import '../../state/travel_wallet_providers.dart';
 import '../../state/trip_providers.dart';
+import '../coordination/new_coordinator_note.dart';
 import '../dashboard/group_trip_detail_screen.dart';
 import '../dashboard/invite_people_sheet.dart';
 import '../dashboard/trip_editor.dart';
@@ -150,6 +151,7 @@ class _TripScreenState extends ConsumerState<TripScreen>
       children: [
         _header(context),
         const ParticipantLensBar(),
+        const NewCoordinatorNote(),
         ?widget.bar,
         Expanded(
           child: NotificationListener<ScrollNotification>(
@@ -361,6 +363,7 @@ class _TripName extends ConsumerWidget {
     final c = context.tide;
     final trip = ref.watch(activeTripProvider);
     final role = ref.watch(activeTripRoleProvider);
+    final userId = ref.watch(currentUserIdProvider);
     if (trip == null) {
       return Text('Trippy',
           style: TideText.heading.copyWith(color: c.onHeader));
@@ -380,7 +383,7 @@ class _TripName extends ConsumerWidget {
             children: [
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
-                  child: Text(trip.title,
+                  child: Text(trip.titleFor(userId),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TideText.heading.copyWith(color: c.onHeader)),
@@ -390,7 +393,10 @@ class _TripName extends ConsumerWidget {
               ]),
               Text(
                 [
-                  if (!role.isOwner) role.displayName,
+                  if (trip.isCoordinatedBy(userId))
+                    'You coordinate'
+                  else if (!role.isOwner)
+                    role.displayName,
                   DateFormatters.tripDates(trip.startDate, trip.endDate,
                       now: ref.watch(currentTimeProvider)),
                 ].join(' · '),
@@ -459,7 +465,9 @@ class TripMenuButton extends ConsumerWidget {
       actions: [
         MenuAction(Icons.description_outlined, 'Trip details & notes',
             () => openTripEditor(context, trip: trip)),
-        MenuAction(Icons.ios_share_rounded, 'Invite people',
+        MenuAction(
+            Icons.ios_share_rounded,
+            trip.isCoordinated ? 'On this trip' : 'Invite people',
             () => InvitePeopleSheet.show(context, trip)),
         if (ref.watch(tripShowsGroupProvider(trip.groupId)))
           MenuAction(Icons.groups_outlined, 'Group settings',

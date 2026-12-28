@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'document_tool_definitions.dart';
+import 'group_tool_definitions.dart';
+
 /// Added to the description of every `attachments` parameter.
 const attachmentObjectHint =
     'Also accepts {"label", "url", "category", "isPinned"} objects, where '
@@ -32,7 +35,7 @@ class McpTool {
           'title': title,
           'readOnlyHint': TrippyMcpToolDefinitions.onlyRead.contains(name),
           'destructiveHint':
-              RegExp('^trippy_(delete|update|set|apply)_').hasMatch(name),
+              RegExp('^trippy_(delete|update|set|apply|remove|manage)_').hasMatch(name),
           'idempotentHint':
               RegExp('^trippy_(delete|update|set)_').hasMatch(name),
           // Downloads files from addresses
@@ -128,9 +131,24 @@ class JsonRpcResponse {
 /// Definitions of all Trippy MCP tools.
 class TrippyMcpToolDefinitions {
   /// The tools that change nothing
-  static const onlyRead = {'trippy_list_trips', 'trippy_get_trip_details'};
+  static const onlyRead = {
+    'trippy_list_trips',
+    'trippy_get_trip_details',
+    'trippy_list_groups',
+    'trippy_get_group',
+    'trippy_get_logistics',
+    'trippy_list_travel_documents',
+  };
+
+  /// These check for themselves what the user may do.
+  static final forGroups = {
+    for (final t in [...groupTools, ...documentTools]) t.name,
+  };
+  static final forDocuments = {for (final t in documentTools) t.name};
 
   static final List<McpTool> tools = [
+    ...groupTools,
+    ...documentTools,
     // 2. List Trips
     const McpTool(
       name: 'trippy_list_trips',
@@ -244,19 +262,37 @@ class TrippyMcpToolDefinitions {
     // 6. Set Day Locations
     const McpTool(
       name: 'trippy_set_day_locations',
-      description: 'Update the list of locations/cities planned for a specific day of the trip.',
+      description:
+          'Set where the trip is on one day, or on several days in a row: the '
+          'main country, other countries visited that day, and names of cities '
+          'or other places. What you leave out stays as it is. Without a main '
+          'country, Trippy works it out from stays and travel. Changing planes '
+          'in a country is not a visit, unless it needs a visa.',
       inputSchema: {
         'type': 'object',
         'properties': {
           'tripId': {'type': 'string', 'description': 'Trip ID.'},
           'date': {'type': 'string', 'description': 'Date in YYYY-MM-DD format.'},
+          'untilDate': {
+            'type': 'string',
+            'description': 'Last day, to set the same for several days (YYYY-MM-DD).',
+          },
+          'mainCountry': {
+            'type': 'string',
+            'description': 'Name or ISO 3166-1 code, such as "Vietnam" or "VN".',
+          },
+          'otherCountries': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Other countries of the day, such as after crossing a border. Replaces those that are set.',
+          },
           'locations': {
             'type': 'array',
             'items': {'type': 'string'},
-            'description': 'List of locations (e.g. ["Tokyo", "Shibuya"]).',
+            'description': 'Cities or other places (e.g. ["Tokyo", "Shibuya"]). Replaces those that are set.',
           },
         },
-        'required': ['tripId', 'date', 'locations'],
+        'required': ['tripId', 'date'],
       },
     ),
 
@@ -856,12 +892,13 @@ class TrippyMcpToolDefinitions {
     'tripId': {'type': 'string', 'description': 'Trip ID.'},
     'targetType': {
       'type': 'string',
-      'enum': ['flight', 'stay', 'activity', 'trip'],
-      'description': 'What to add the file to. "trip" is the trip itself.',
+      'enum': ['flight', 'stay', 'activity', 'trip', 'travel_document'],
+      'description': 'What to add the file to. "trip" is the trip itself, and "travel_document" a passport, '
+          'visa or other document of trippy_save_travel_document.',
     },
     'targetId': {
       'type': 'string',
-      'description': 'ID of the flight, stay or activity. Not needed for a trip.',
+      'description': 'ID of the flight, stay, activity or travel document. Not needed for a trip.',
     },
     'targetName': {
       'type': 'string',
@@ -882,7 +919,17 @@ class TrippyMcpToolDefinitions {
         'boarding_pass', 'visa', 'hotel_confirmation', 'ticket',
         'id_passport', 'insurance', 'other',
       ],
-      'description': 'Document type shown in the Travel Wallet.',
+      'description': 'Document type shown in the Travel Wallet. A file marked "visa" or "id_passport" is '
+          'stored privately with the travel documents of the trip instead.',
+    },
+    'travelerId': {
+      'type': 'string',
+      'description': 'For a passport or visa: whose it is. Needed if the trip has several travelers.',
+    },
+    'countries': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description': 'For a passport or visa: the countries it is for.',
     },
     'isPinned': {
       'type': 'boolean',

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../common/documents_badge.dart';
 import '../../core/utils/attachment_upload_helper.dart';
 import '../../core/utils/date_formatters.dart';
+import '../../core/utils/plan_text.dart';
 import '../../models/models.dart';
 import '../../state/group_trip_providers.dart';
 import '../../state/plan_actions.dart';
@@ -11,42 +12,38 @@ import '../../state/trip_providers.dart';
 import '../common/notes_view.dart';
 import '../common/open_editors.dart';
 import '../common/participant_lens_bar.dart';
+import '../coordination/add_to_trips_sheet.dart';
 import '../ui/ui.dart';
+
+export '../../core/utils/plan_text.dart';
 
 /// Does [action] and says so if it did not work. True if it did.
 Future<bool> attempt(BuildContext context, Future<void> Function() action,
     {required String failed, String? done}) async {
   final messenger = ScaffoldMessenger.of(context);
-  void say(String text) => messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
   try {
     await action();
-    if (done != null) say(done);
+    if (done != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(done)));
+    }
     return true;
   } catch (e) {
     debugPrint('$failed: $e');
-    say('$failed. Check your connection and try again.');
+    // It may have closed meanwhile
+    showFailure(
+        // ignore: use_build_context_synchronously
+        context,
+        messenger,
+        '$failed. Check your connection and try again.');
     return false;
   }
-}
-
-/// The name of a flight, such as "TAP 202"
-String flightName(Flight flight) {
-  final number = flight.flightNumber.trim();
-  final airline = flight.airline.trim();
-  if (number.isEmpty) return airline.isEmpty ? 'Flight' : airline;
-  return RegExp(r'^\d+$').hasMatch(number) ? '$airline $number'.trim() : number;
 }
 
 /// Such as "6h 45m"
 String durationText(Duration duration) =>
     '${duration.inHours}h ${duration.inMinutes.remainder(60)}m';
-
-String nightsText(int nights) => nights == 1 ? '1 night' : '$nights nights';
-
-String activityTime(Activity activity) =>
-    DateFormatters.timeRange(activity.startTime, activity.endTime);
 
 /// Opens Day at [date], and at [time] if given.
 void showInDay(WidgetRef ref, DateTime date, [String? time]) {
@@ -229,6 +226,10 @@ Future<bool> deletePlan(
 Future<bool> sharePlan(BuildContext context, WidgetRef ref, Object item) async {
   final trip = ref.read(activeTripProvider);
   if (trip == null || !trip.isInGroup) return false;
+  if (trip.isCoordinatedBy(ref.read(currentUserIdProvider))) {
+    return AddToTripsSheet.show(context,
+        groupId: trip.groupId!, item: item, sourceTripId: trip.id);
+  }
   if (!await confirm(
         context,
         title: 'Share with the group?',
@@ -270,7 +271,10 @@ class PlanMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final inGroup = ref.watch(activeTripProvider)?.isInGroup ?? false;
+    final trip = ref.watch(activeTripProvider);
+    final inGroup = trip?.isInGroup ?? false;
+    final coordinates =
+        trip?.isCoordinatedBy(ref.watch(currentUserIdProvider)) ?? false;
     return ActionsButton(
       tooltip: 'More for $name',
       title: name,
@@ -282,7 +286,8 @@ class PlanMenu extends ConsumerWidget {
           MenuAction(Icons.attach_file_rounded, 'Docs & Links', onDocuments!),
         ...more,
         if (canShare && inGroup)
-          MenuAction(Icons.groups_outlined, 'Share as a group $kind',
+          MenuAction(Icons.groups_outlined,
+              coordinates ? 'Add to other trips' : 'Share as a group $kind',
               () => sharePlan(context, ref, item)),
         MenuAction(Icons.delete_outline_rounded, 'Delete',
             () => deletePlan(context, ref, item),

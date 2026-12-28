@@ -6,174 +6,11 @@
 // The `demo-` project id keeps the emulator away from any real project.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-
-const host = process.env.FIRESTORE_EMULATOR_HOST;
-assert.ok(host, 'Run this through `firebase emulators:exec`.');
-const project = 'demo-trippy';
-const root = `projects/${project}/databases/(default)/documents`;
-const api = `http://${host}/v1/${root}`;
-const now = '2026-12-19T12:00:00.000';
-
-// --- Minimal REST client ---
-
-const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const token = (uid) =>
-  `${b64({ alg: 'none', typ: 'JWT' })}.${b64({
-    iss: `https://securetoken.google.com/${project}`, aud: project, sub: uid,
-    user_id: uid, iat: 1, exp: 4102444800,
-    firebase: { sign_in_provider: 'password', identities: {} },
-  })}.`;
-
-function enc(v) {
-  if (v === null) return { nullValue: null };
-  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
-  switch (typeof v) {
-    case 'string': return { stringValue: v };
-    case 'boolean': return { booleanValue: v };
-    case 'number': return { integerValue: String(v) };
-    default: return { mapValue: { fields: fields(v) } };
-  }
-}
-const fields = (o) =>
-  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
-function dec(v) {
-  if ('arrayValue' in v) return (v.arrayValue.values ?? []).map(dec);
-  if ('mapValue' in v) return decFields(v.mapValue.fields);
-  if ('integerValue' in v) return Number(v.integerValue);
-  return Object.values(v)[0];
-}
-const decFields = (f = {}) =>
-  Object.fromEntries(Object.entries(f).map(([k, v]) => [k, dec(v)]));
-const q = (k) => `\`${k}\``;
-/** Field paths a `set(merge: true)` writes: the leaves of nested maps. */
-const leaves = (o, p = '') => Object.entries(o).flatMap(([k, v]) =>
-  v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length
-    ? leaves(v, `${p}${q(k)}.`) : [`${p}${q(k)}`]);
-
-const name = (path) => `${root}/${path}`;
-const set = (path, data) => ({ update: { name: name(path), fields: fields(data) } });
-const merge = (path, data) =>
-  ({ ...set(path, data), updateMask: { fieldPaths: leaves(data) } });
-/** `paths` maps field paths (arrays) to values; undefined deletes the field. */
-function update(path, paths) {
-  const data = {};
-  const mask = [];
-  for (const [keys, value] of paths) {
-    mask.push(keys.map(q).join('.'));
-    if (value === undefined) continue;
-    let at = data;
-    for (const k of keys.slice(0, -1)) at = at[k] ??= {};
-    at[keys.at(-1)] = value;
-  }
-  return { ...set(path, data), updateMask: { fieldPaths: mask }, currentDocument: { exists: true } };
-}
-const patch = (path, o) => update(path, Object.entries(o).map(([k, v]) => [[k], v]));
-const del = (path) => ({ delete: name(path) });
-
-async function call(uid, url, init = {}) {
-  const headers = { 'content-type': 'application/json' };
-  if (uid) headers.authorization = `Bearer ${uid === 'ADMIN' ? 'owner' : token(uid)}`;
-  const res = await fetch(url, { ...init, headers });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null, text };
-}
-const commit = (uid, ...writes) =>
-  call(uid, `${api}:commit`, { method: 'POST', body: JSON.stringify({ writes }) });
-const get = (uid, path) => call(uid, `${api}/${path}`);
-const query = (uid, path, filter, limit) => {
-  const at = path.split('/');
-  const collectionId = at.pop();
-  return call(uid, `${api}${at.length ? `/${at.join('/')}` : ''}:runQuery`, {
-    method: 'POST',
-    body: JSON.stringify({ structuredQuery: {
-      from: [{ collectionId }],
-      ...(filter && { where: { fieldFilter: {
-        field: { fieldPath: filter[0] }, op: filter[1], value: enc(filter[2]) } } }),
-      ...(limit && { limit }),
-    } }),
-  });
-};
-const where = {
-  mine: (uid) => ['memberUserIds', 'ARRAY_CONTAINS', uid],
-  owned: (tripId) => ['ownerTripId', 'EQUAL', tripId],
-};
-
-async function ok(promise) {
-  const r = await promise;
-  assert.equal(r.status, 200, r.text.slice(0, 600));
-  return r.body;
-}
-/** Only a permission error counts: a malformed request must not look safe. */
-async function denied(promise) {
-  const r = await promise;
-  assert.equal(r.status, 403, `expected a denial, got ${r.status}: ${r.text.slice(0, 300)}`);
-}
-const admin = (...writes) => ok(commit('ADMIN', ...writes));
-async function read(path) {
-  const r = await get('ADMIN', path);
-  return r.status === 404 ? null : decFields(r.body.fields);
-}
-
-// --- Documents, shaped like the Dart models' toMap() ---
-
-const trip = (id, ownerId, others = {}) => ({
-  id, title: `Trip ${id}`, destination: 'Lisbon',
-  startDate: '2027-05-02T00:00:00.000', endDate: '2027-05-08T00:00:00.000',
-  ownerId, inviteCode: `TRP-${id}`, defaultInviteRole: 'editor',
-  members: { [ownerId]: 'owner', ...others },
-  memberIds: [ownerId, ...Object.keys(others)],
-  dayLocations: {}, links: [], attachments: [], createdAt: now, updatedAt: now,
-});
-const linkFields = (groupId, members) => ({
-  groupId, groupPartyName: 'Party', groupPartyColor: '#2563EB',
-  groupDefaultVisibility: 'shared', groupMemberUserIds: members,
-});
-const party = (t) => ({
-  tripId: t.id, displayName: `Party ${t.id}`, colorHex: '#2563EB',
-  memberIds: t.memberIds, defaultVisibility: 'shared', joinedAt: now,
-});
-function groupDoc(ownerUserId, trips = [], extra = {}) {
-  return {
-    id: 'g', title: 'Lisbon 2027', destination: 'Lisbon',
-    startDate: '2027-05-01T00:00:00.000', endDate: '2027-05-10T00:00:00.000',
-    inviteCode: 'GRP-G001', createdByUserId: ownerUserId, ownerUserId, status: 'active',
-    memberUserIds: [...new Set([ownerUserId, ...trips.flatMap((t) => t.memberIds)])],
-    partyTrips: Object.fromEntries(trips.map((t) => [t.id, party(t)])),
-    createdAt: now, updatedAt: now, ...extra,
-  };
-}
-const invite = (g) => ({
-  inviteCode: g.inviteCode, groupId: g.id, title: g.title, destination: g.destination,
-  startDate: g.startDate, endDate: g.endDate, hostPartyName: 'Host',
-  partyCount: Object.keys(g.partyTrips).length, updatedAt: now, status: 'active',
-});
-const stay = (id, tripId, extra = {}) => ({
-  id, tripId, type: 'rental', name: 'Alfama House',
-  checkInDate: '2027-05-02T00:00:00.000', checkOutDate: '2027-05-05T00:00:00.000',
-  links: [], attachments: [], linkedActivityIds: [], isVisibleToGroup: true, ...extra,
-});
-const activity = (id, tripId, extra = {}) => ({
-  id, tripId, date: '2027-05-03T00:00:00.000', startTime: '10:00', title: 'Tram 28',
-  category: 'attraction', bookingStatus: 'planned', isCompleted: false,
-  links: [], attachments: [], isVisibleToGroup: true, ...extra,
-});
-const flight = (id, tripId, extra = {}) => ({
-  id, tripId, airline: 'TAP', flightNumber: 'TP1', departureAirport: 'JFK',
-  arrivalAirport: 'LIS', departureTime: '2027-05-01T20:00:00.000',
-  arrivalTime: '2027-05-02T08:00:00.000', isOvernight: true, isNightStay: false,
-  isMainArrival: true, isMainDeparture: false, links: [], attachments: [],
-  linkedActivityIds: [], isVisibleToGroup: true, ...extra,
-});
-const items = { stays: stay, activities: activity, flights: flight };
-const itemType = { stays: 'stay', activities: 'activity', flights: 'flight' };
-const asGroupItem = (tripId) => ({
-  groupId: 'g', ownerTripId: tripId, ownerPartyName: 'Party', promotedAt: now,
-});
-const details = (kind, itemId, tripId, shared = false) => ({
-  partyTripId: tripId, partyDisplayName: 'Party', groupId: 'g',
-  itemType: itemType[kind], itemId, isSharedWithGroup: shared, seat: '1A',
-  links: [], attachments: [], updatedAt: now,
-});
+import {
+  host, root, now, enc, decFields, q, leaves, name, set, merge, update, patch, del,
+  commit, get, query, where, ok, denied, admin, read, trip, linkFields, party,
+  groupDoc, invite, stay, items, asGroupItem, details,
+} from './firestore_client.mjs';
 
 // --- Requests, as FirestoreTripRepository makes them ---
 
@@ -569,8 +406,8 @@ test('flow: items with every field filled in can be added, moved and edited in a
   const full = {
     activities: { ...common, endTime: '11:00', location: 'x', locations: ['x'], confirmationRef: 'x', ticketUrl: 'x',
       cost: 3, stayId: 'x', flightId: 'x', mealType: 'x', fromLocation: 'x', toLocation: 'x', fromStayId: 'x',
-      toStayId: 'x', transportDirection: 'from_airport' },
-    flights: { ...common, terminal: '1', gate: '1', seat: '1', bookingRef: '1' },
+      toStayId: 'x', transportDirection: 'from_airport', journeyPart: 'back' },
+    flights: { ...common, journeyPart: 'back', terminal: '1', gate: '1', seat: '1', bookingRef: '1' },
     stays: { ...common, address: 'x', checkInTime: '1', checkOutTime: '1', confirmationCode: 'x', overnightFlight: { a: 1 } },
   };
   for (const kind of Object.keys(items)) {
@@ -588,12 +425,25 @@ test('flow: items with every field filled in can be added, moved and edited in a
 test('flow: link a trip with 100 members and every field filled in', async () => {
   const crowd = Object.fromEntries(Array.from({ length: 98 }, (_, i) => [`p${i}`, 'viewer']));
   const big = { ...trip('x', 'xena', { xed: 'editor', ...crowd }), coverImageUrl: 'https://x.y', startLocation: 'x',
-    endLocation: 'x', notes: 'x', attachmentMeta: attachmentMeta(500) };
+    endLocation: 'x', notes: 'x', attachmentMeta: attachmentMeta(500),
+    dayCountries: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`day${i}`, ['KH', 'TH']])) };
   for (const uid of ['xena', 'xed']) {
     await seed();
     await admin(set('trips/x', big));
     await ok(commit(uid, ...joinWrites(big, { partyCount: 3 })));
   }
+});
+
+test('countries: Owners and Editors set them for a day, Viewers cannot', async () => {
+  await seed();
+  await admin(set('trips/solo', trip('solo', 'sam', { sue: 'viewer', ed: 'editor' })));
+  const day = (value) => update('trips/solo', [[['dayCountries', '2027-05-02'], value], [['updatedAt'], now]]);
+  for (const uid of ['sam', 'ed']) await ok(commit(uid, day(['KH', 'TH'])));
+  assert.deepEqual((await read('trips/solo')).dayCountries, { '2027-05-02': ['KH', 'TH'] });
+  for (const uid of ['sue', 'eve']) await denied(commit(uid, day(['VN'])));
+  await denied(commit('sam', update('trips/solo', [[['dayCountries'], 'Vietnam']])));
+  const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`day${i}`, ['KH']]));
+  await denied(commit('sam', update('trips/solo', [[['dayCountries'], many]])));
 });
 
 test('attachmentMeta: joining a trip keeps it, and cannot change it', async () => {
@@ -624,7 +474,7 @@ const tripInvite = (t, extra = {}) =>
   ({ inviteCode: codeOf(t), tripId: t.id, defaultInviteRole: t.defaultInviteRole, updatedAt: now, ...extra });
 const TI = (t) => `trip_invites/${codeOf(t)}`;
 
-test('trips: only members and group peers can read one, by ID or by query', async () => {
+test('trips: only members can read one, by ID or by query', async () => {
   await seed();
   await admin(set('trips/solo', trip('solo', 'sam', { sue: 'viewer' })));
   for (const uid of ['sam', 'sue']) {
@@ -633,7 +483,12 @@ test('trips: only members and group peers can read one, by ID or by query', asyn
     assert.equal(rows.filter((r) => r.document).length, 1);
   }
   await ok(query('sam', 'trips', ['ownerId', 'EQUAL', 'sam']));
-  await ok(get('leo', 'trips/m'));
+  // The trip has its invite code and links to files. The group says the rest.
+  for (const uid of ['leo', 'alex', 'eve']) await denied(get(uid, 'trips/m'));
+  await admin(set('trips/m/stays/shared', stay('shared', 'm')),
+    set('trips/m/stays/private', stay('private', 'm', { isVisibleToGroup: false })));
+  await ok(get('leo', 'trips/m/stays/shared'));
+  await denied(get('leo', 'trips/m/stays/private'));
   assert.equal((await get('mallory', 'trips/none')).status, 404);
   for (const uid of ['mallory', 'maya', null]) {
     await denied(get(uid, 'trips/solo'));
@@ -673,6 +528,46 @@ test('trip invites: only the owner writes one, and it must match the trip', asyn
   await ok(commit('sam', patch('trips/s', { defaultInviteRole: 'viewer' }),
     set(TI(s), tripInvite(s, { defaultInviteRole: 'viewer' }))));
   await ok(commit('sam', del(TI(s)), del('trips/s')));
+});
+
+test('trips: an editor gives and takes no access through memberIds', async () => {
+  await seed();
+  const ids = (memberIds) => commit('eve', patch('trips/a', { memberIds, title: 'New', updatedAt: now }));
+  await denied(ids(['alex', 'eve', 'vic', 'mallory']));
+  await denied(ids(['alex', 'eve']));
+  await denied(ids(['eve', 'vic', 'alex', 'leo']));
+  await denied(commit('eve', update('trips/a', [[['memberIds'], undefined]])));
+  // Older apps write the list anew with every change, in the order of members.
+  await ok(ids(['vic', 'alex', 'eve']));
+  await ok(commit('eve', patch('trips/a', { title: 'Newer', updatedAt: now })));
+  // Trips from before memberIds, or with someone missing, can be repaired.
+  await admin(update('trips/a', [[['memberIds'], undefined]]));
+  await ok(commit('eve', patch('trips/a', { title: 'Newest', updatedAt: now })));
+  await ok(ids(['alex', 'eve', 'vic']));
+  await denied(get('mallory', 'trips/a'));
+});
+
+test('flow: an editor keeps what the group knows about the trip up to date', async () => {
+  await seed();
+  const about = { tripTitle: 'New', tripStartDate: now, tripEndDate: now, tripOwnerId: 'maya' };
+  const write = (uid, tripId) => commit(uid, update(G,
+    [[['partyTrips', tripId], { ...FULL.partyTrips[tripId], ...about }], [['updatedAt'], now]]));
+  await ok(write('max', 'm'));
+  await ok(get('leo', G));
+  about.tripTitle = 'Changed';
+  await denied(write('leo', 'm'));
+  await denied(write('vic', 'a'));
+  await denied(write('mallory', 'm'));
+});
+
+test('flow: an editor leaves the trip and the group in one commit', async () => {
+  await seed();
+  await ok(commit('max',
+    patch('trips/m', { members: { maya: 'owner' }, memberIds: ['maya'], updatedAt: now }),
+    { ...update(G, [[['partyTrips', 'm'], { ...FULL.partyTrips.m, memberIds: ['maya'], tripOwnerId: 'maya' }], [['updatedAt'], now]]),
+      updateTransforms: [{ fieldPath: 'memberUserIds', removeAllFromArray: { values: [enc('max')] } }] }));
+  await denied(get('max', G));
+  await denied(get('max', 'trips/m'));
 });
 
 test('join by code: needs the code, and adds only the joiner', async () => {

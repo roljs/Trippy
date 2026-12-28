@@ -1,3 +1,5 @@
+import 'trip.dart';
+import 'trip_coordination.dart';
 import 'attachment_meta.dart';
 
 enum GroupVisibilityDefault {
@@ -95,6 +97,16 @@ class GroupPartySummary {
   final GroupVisibilityDefault defaultVisibility;
   final DateTime joinedAt;
 
+  /// What the rest of the group may know about the trip, which they cannot
+  /// read. Null in entries that were last saved by an older version.
+  final String? tripTitle;
+  final DateTime? tripStartDate;
+  final DateTime? tripEndDate;
+  final String? tripOwnerId;
+
+  /// See [Trip.isCoordinated]
+  final bool isCoordinated;
+
   const GroupPartySummary({
     required this.tripId,
     required this.displayName,
@@ -102,7 +114,22 @@ class GroupPartySummary {
     required this.memberIds,
     this.defaultVisibility = GroupVisibilityDefault.shared,
     required this.joinedAt,
+    this.tripTitle,
+    this.tripStartDate,
+    this.tripEndDate,
+    this.tripOwnerId,
+    this.isCoordinated = false,
   });
+
+  /// The same party, with what [trip] says now
+  GroupPartySummary describing(Trip trip) => copyWith(
+        memberIds: <String>{trip.ownerId, ...trip.members.keys}.toList(),
+        tripTitle: trip.title,
+        tripStartDate: trip.startDate,
+        tripEndDate: trip.endDate,
+        tripOwnerId: trip.ownerId,
+        isCoordinated: trip.isCoordinated,
+      );
 
   String get initials {
     final trimmed = displayName.trim();
@@ -124,6 +151,11 @@ class GroupPartySummary {
     List<String>? memberIds,
     GroupVisibilityDefault? defaultVisibility,
     DateTime? joinedAt,
+    String? tripTitle,
+    DateTime? tripStartDate,
+    DateTime? tripEndDate,
+    String? tripOwnerId,
+    bool? isCoordinated,
   }) {
     return GroupPartySummary(
       tripId: tripId ?? this.tripId,
@@ -132,6 +164,11 @@ class GroupPartySummary {
       memberIds: memberIds ?? this.memberIds,
       defaultVisibility: defaultVisibility ?? this.defaultVisibility,
       joinedAt: joinedAt ?? this.joinedAt,
+      tripTitle: tripTitle ?? this.tripTitle,
+      tripStartDate: tripStartDate ?? this.tripStartDate,
+      tripEndDate: tripEndDate ?? this.tripEndDate,
+      tripOwnerId: tripOwnerId ?? this.tripOwnerId,
+      isCoordinated: isCoordinated ?? this.isCoordinated,
     );
   }
 
@@ -143,6 +180,11 @@ class GroupPartySummary {
       'memberIds': memberIds,
       'defaultVisibility': defaultVisibility.toJson(),
       'joinedAt': joinedAt.toIso8601String(),
+      'tripTitle': ?tripTitle,
+      'tripStartDate': ?tripStartDate?.toIso8601String(),
+      'tripEndDate': ?tripEndDate?.toIso8601String(),
+      'tripOwnerId': ?tripOwnerId,
+      if (isCoordinated) 'isCoordinated': true,
     };
   }
 
@@ -160,6 +202,11 @@ class GroupPartySummary {
       joinedAt: map['joinedAt'] != null
           ? (DateTime.tryParse(map['joinedAt'].toString()) ?? DateTime.now())
           : DateTime.now(),
+      tripTitle: map['tripTitle'] as String?,
+      tripStartDate: DateTime.tryParse('${map['tripStartDate']}'),
+      tripEndDate: DateTime.tryParse('${map['tripEndDate']}'),
+      tripOwnerId: map['tripOwnerId'] as String?,
+      isCoordinated: map['isCoordinated'] == true,
     );
   }
 }
@@ -244,6 +291,11 @@ class TripGroup {
   final TripGroupStatus status;
   final List<String> memberUserIds;
   final Map<String, GroupPartySummary> partyTrips;
+  final GroupMode mode;
+
+  /// The co-managers, and the owner once the group is coordinated. Members
+  /// even without a trip of their own.
+  final Map<String, GroupCoordinator> coordinators;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -259,6 +311,8 @@ class TripGroup {
     this.status = TripGroupStatus.active,
     required this.memberUserIds,
     required this.partyTrips,
+    this.mode = GroupMode.self,
+    this.coordinators = const {},
     required this.createdAt,
     required this.updatedAt,
   });
@@ -276,14 +330,16 @@ class TripGroup {
   bool hasMember(String userId) =>
       isOwnedBy(userId) || memberUserIds.contains(userId);
 
-  /// The only users who belong in a group: its owner (always, even with no
-  /// linked trip) plus everyone in a linked party.
+  /// The only users who belong in a group: its owner and co-managers (always,
+  /// even with no linked trip) plus everyone in a linked party.
   static List<String> computeMemberUserIds({
     required String ownerUserId,
     required Iterable<GroupPartySummary> parties,
+    Iterable<String> coordinatorUserIds = const [],
   }) =>
       <String>{
         ownerUserId,
+        ...coordinatorUserIds,
         for (final party in parties) ...party.memberIds,
       }.where((id) => id.isNotEmpty).toList();
 
@@ -293,6 +349,7 @@ class TripGroup {
         memberUserIds: computeMemberUserIds(
           ownerUserId: effectiveOwnerUserId,
           parties: parties.values,
+          coordinatorUserIds: coordinators.keys,
         ),
       );
 
@@ -333,6 +390,8 @@ class TripGroup {
     TripGroupStatus? status,
     List<String>? memberUserIds,
     Map<String, GroupPartySummary>? partyTrips,
+    GroupMode? mode,
+    Map<String, GroupCoordinator>? coordinators,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -348,13 +407,19 @@ class TripGroup {
       status: status ?? this.status,
       memberUserIds: memberUserIds ?? this.memberUserIds,
       partyTrips: partyTrips ?? this.partyTrips,
+      mode: mode ?? this.mode,
+      coordinators: coordinators ?? this.coordinators,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
   Map<String, dynamic> toMap() {
-    final allUserIds = <String>{effectiveOwnerUserId, ...memberUserIds};
+    final allUserIds = <String>{
+      effectiveOwnerUserId,
+      ...coordinators.keys,
+      ...memberUserIds,
+    };
     for (final party in partyTrips.values) {
       allUserIds.addAll(party.memberIds);
     }
@@ -370,6 +435,9 @@ class TripGroup {
       'status': status.toJson(),
       'memberUserIds': allUserIds.where((id) => id.isNotEmpty).toList(),
       'partyTrips': partyTrips.map((k, v) => MapEntry(k, v.toMap())),
+      if (mode != GroupMode.self) 'mode': mode.name,
+      if (coordinators.isNotEmpty)
+        'coordinators': coordinators.map((k, v) => MapEntry(k, v.toMap())),
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -408,6 +476,8 @@ class TripGroup {
               .toList() ??
           const [],
       partyTrips: parsedParties,
+      mode: GroupMode.fromString(map['mode'] as String?),
+      coordinators: GroupCoordinator.mapFrom(map['coordinators']),
       createdAt: map['createdAt'] != null
           ? (DateTime.tryParse(map['createdAt'].toString()) ?? now)
           : now,

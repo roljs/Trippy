@@ -204,7 +204,9 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet>
         c.text.trim().isEmpty ? null : c.text.trim();
     final flight = Flight(
       id: edit?.id ?? 'flt_${DateTime.now().millisecondsSinceEpoch}',
-      tripId: trip?.id ?? edit?.tripId ?? '',
+      tripId: edit != null && edit.ownedByCoordinators
+          ? edit.tripId
+          : trip?.id ?? edit?.tripId ?? '',
       airline: _airline.text.trim(),
       flightNumber: _number.text.trim(),
       departureAirport: _from.text.trim(),
@@ -226,13 +228,15 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet>
       linkedActivityIds: edit?.linkedActivityIds ?? const [],
       isVisibleToGroup: visibleToGroup,
       groupId: edit?.groupId,
+      journeyPart: edit?.journeyPart,
       ownerTripId: edit?.ownerTripId,
+      ownedByCoordinators: edit?.ownedByCoordinators ?? false,
       ownerPartyName: edit?.ownerPartyName,
       participantTripIds: edit?.participantTripIds,
       excludedTripIds: edit?.excludedTripIds ?? const [],
       promotedAt: edit?.promotedAt,
     );
-    await save(flightName(flight), () async {
+    await save(flightName(flight), flight, () async {
       final there = await _storeRide(flight, there: true);
       final back = await _storeRide(flight, there: false);
       final complete = flight.copyWith(
@@ -448,7 +452,8 @@ class _AddFlightSheetState extends ConsumerState<AddFlightSheet>
       FieldPair(field(_terminal, 'Terminal', hint: 'Not known yet'),
           field(_gate, 'Gate', hint: 'Not known yet')),
       FieldPair(field(_seat, 'Seat'), field(_code, 'Booking code')),
-      RowBlock(children: [
+      if (PlanReceiver.of(context) == null)
+        RowBlock(children: [
         for (final ride in [?there, ?back, ...others])
           LinkedPlan(ride,
               owner: _edited,

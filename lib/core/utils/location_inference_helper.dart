@@ -1,112 +1,24 @@
 import 'city_color_helper.dart';
+import 'countries.dart';
 import '../../models/models.dart';
 import 'world_cities.dart';
 
 /// Helper to infer default country or location for a day based on the most
 /// recent flight or transport booking in the itinerary.
 class LocationInferenceHelper {
-  /// Known airport and city mappings to countries
-  static final Map<String, String> _knownKeywordsToCountry = {
-    // Japan
-    'japan': 'Japan',
-    'tokyo': 'Japan',
-    'kyoto': 'Japan',
-    'osaka': 'Japan',
-    'hnd': 'Japan',
-    'nrt': 'Japan',
-    'kix': 'Japan',
-    'haneda': 'Japan',
-    'narita': 'Japan',
-    'shinkansen': 'Japan',
-
-    // Italy
-    'italy': 'Italy',
-    'rome': 'Italy',
-    'roma': 'Italy',
-    'florence': 'Italy',
-    'firenze': 'Italy',
-    'positano': 'Italy',
-    'amalfi': 'Italy',
-    'naples': 'Italy',
-    'napoli': 'Italy',
-    'venice': 'Italy',
-    'milan': 'Italy',
-    'fco': 'Italy',
-    'cia': 'Italy',
-    'flr': 'Italy',
-    'nap': 'Italy',
-    'mxp': 'Italy',
-    'frecciarossa': 'Italy',
-
-    // USA
-    'usa': 'United States',
-    'united states': 'United States',
-    'seattle': 'United States',
-    'sea': 'United States',
-    'san francisco': 'United States',
-    'sfo': 'United States',
-    'new york': 'United States',
-    'jfk': 'United States',
-    'ewr': 'United States',
-    'lax': 'United States',
-    'ord': 'United States',
-
-    // France
-    'france': 'France',
-    'paris': 'France',
-    'cdg': 'France',
-    'ory': 'France',
-
-    // UK
-    'uk': 'United Kingdom',
-    'united kingdom': 'United Kingdom',
-    'london': 'United Kingdom',
-    'lhr': 'United Kingdom',
-    'lgw': 'United Kingdom',
-
-    // Spain
-    'spain': 'Spain',
-    'madrid': 'Spain',
-    'barcelona': 'Spain',
-    'bcn': 'Spain',
-    'mad': 'Spain',
-
-    // Germany
-    'germany': 'Germany',
-    'berlin': 'Germany',
-    'munich': 'Germany',
-    'fra': 'Germany',
-    'muc': 'Germany',
-  };
-
   /// Extracts country name from a freeform location or airport string
   static String? extractCountry(String? text) {
     if (text == null || text.trim().isEmpty) return null;
+    if (Country.inText(text) case final country?) return country.name;
     final lower = text.toLowerCase();
+    if (lower.contains('shinkansen')) return 'Japan';
+    if (lower.contains('frecciarossa')) return 'Italy';
 
-    // 1. Direct keyword match
-    for (final entry in _knownKeywordsToCountry.entries) {
-      final reg = RegExp(r'\b' + RegExp.escape(entry.key) + r'\b', caseSensitive: false);
-      if (reg.hasMatch(lower)) {
-        return entry.value;
-      }
-    }
-
-    // 2. Comma separated country pattern (e.g. "City, Country" or "Airport (City, Country)")
+    // Such as "Airport (Town, Region)", for a region nobody knows
     if (text.contains(',')) {
-      final parts = text.split(',');
-      final candidate = parts.last.replaceAll(RegExp(r'[\(\)]'), '').trim();
-      if (candidate.isNotEmpty) {
-        // Check if candidate matches any known country
-        for (final entry in _knownKeywordsToCountry.entries) {
-          if (candidate.toLowerCase() == entry.key) {
-            return entry.value;
-          }
-        }
-        return candidate;
-      }
+      final last = text.split(',').last.replaceAll(RegExp(r'[\(\)]'), '').trim();
+      if (last.isNotEmpty) return last;
     }
-
     return null;
   }
 
@@ -326,16 +238,9 @@ class LocationInferenceHelper {
     return knownCities.contains(lower) || WorldCity.byName(lower) != null;
   }
 
-  static bool isCountryName(String lower) {
-    const countries = {
-      'thailand', 'japan', 'vietnam', 'cambodia', 'singapore',
-      'south korea', 'korea', 'usa', 'united states', 'france',
-      'italy', 'germany', 'spain', 'uk', 'united kingdom',
-      'indonesia', 'malaysia', 'philippines', 'mexico', 'canada',
-      'australia', 'new zealand', 'china', 'india', 'taiwan',
-    };
-    return countries.contains(lower);
-  }
+  /// Not a town that is a country as well, such as Singapore
+  static bool isCountryName(String name) =>
+      Country.byName(name) != null && WorldCity.byName(name) == null;
 
   static String extractCityFromAirportString(String str) {
     if (str.contains('(') && str.contains(')')) {

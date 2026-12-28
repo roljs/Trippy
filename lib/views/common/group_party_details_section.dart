@@ -89,7 +89,7 @@ class _GroupPartyDetailsSectionState
       failed: 'Your details could not be saved',
       done: _shared
           ? 'Your details are saved and shared with the group'
-          : 'Your details are saved. Only your party sees them.',
+          : 'Your details are saved. Only ${trip.privateTo} can see them.',
     );
     if (mounted) setState(() => _saving = false);
   }
@@ -231,7 +231,7 @@ class _GroupPartyDetailsSectionState
           title: 'Share with the group',
           subtitle: _shared
               ? 'The others see these details'
-              : 'Only your party sees this',
+              : 'Only ${trip.privateTo} can see this',
           value: _shared,
           onChanged: canEdit ? (v) => setState(() => _shared = v) : null,
         ),

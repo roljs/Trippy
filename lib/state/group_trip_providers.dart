@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/date_formatters.dart';
 import '../models/models.dart';
+import 'plan_actions.dart';
 import 'trip_providers.dart';
 
 enum ParticipantLensMode { solo, peek, combine }
@@ -277,12 +278,6 @@ final peerVisibleFlightsProvider =
   return ref.watch(tripRepositoryProvider).watchPeerVisibleFlights(tripId);
 });
 
-// Peer trip metadata lookup (for union date range and dayLocations)
-final peerTripProvider = FutureProvider.family<Trip?, String>((ref, tripId) {
-  if (tripId.isEmpty) return Future.value(null);
-  return ref.watch(tripRepositoryProvider).getTripById(tripId);
-});
-
 // Convenience providers for active trip's group items
 final activeGroupActivitiesProvider = Provider<List<Activity>>((ref) {
   final trip = ref.watch(activeTripProvider);
@@ -342,6 +337,45 @@ GroupPartySummary _resolvePartyMeta(
   );
 }
 
+/// Whether the user coordinates the group of the open trip
+final coordinatesActiveGroupProvider = Provider<bool>((ref) =>
+    ref
+        .watch(activeGroupProvider)
+        .value
+        ?.isCoordinator(ref.watch(currentUserIdProvider)) ??
+    false);
+
+/// A plan of the group, with who it is by
+ScopedItem<T> _groupItem<T extends Object>(
+    Ref ref, T item, Trip activeTrip, TripGroup group, bool canEdit) {
+  final owner = ownerOf(item);
+  if (owner.ownedByCoordinators) {
+    return ScopedItem<T>(
+      item: item,
+      sourceTripId: owner.tripId,
+      partyName: coordinatorsPartyName,
+      partyInitials: 'TC',
+      colorHex: '#475569',
+      isOwnParty: false,
+      isGroupItem: true,
+      isEditable: ref.watch(coordinatesActiveGroupProvider),
+    );
+  }
+  final ownerTripId = owner.ownerTripId ?? owner.tripId;
+  final party = _resolvePartyMeta(ownerTripId, activeTrip, group);
+  final isOwnedByMe = ownerTripId == activeTrip.id;
+  return ScopedItem<T>(
+    item: item,
+    sourceTripId: ownerTripId,
+    partyName: owner.ownerPartyName ?? party.displayName,
+    partyInitials: party.initials,
+    colorHex: party.colorHex,
+    isOwnParty: isOwnedByMe,
+    isGroupItem: true,
+    isEditable: isOwnedByMe && canEdit,
+  );
+}
+
 // Merged lens-scoped Activities
 final lensScopedActivitiesProvider = Provider<List<ScopedItem<Activity>>>((ref) {
   final activeTrip = ref.watch(activeTripProvider);
@@ -378,19 +412,7 @@ final lensScopedActivitiesProvider = Provider<List<ScopedItem<Activity>>>((ref) 
     for (final ga in groupActs) {
       final appliesToAny = selectedIds.any((tid) => ga.appliesToParty(tid));
       if (!appliesToAny) continue;
-      final ownerTripId = ga.ownerTripId ?? ga.tripId;
-      final ownerParty = _resolvePartyMeta(ownerTripId, activeTrip, group);
-      final isOwnedByMe = ownerTripId == activeTrip.id;
-      result.add(ScopedItem<Activity>(
-        item: ga,
-        sourceTripId: ownerTripId,
-        partyName: ga.ownerPartyName ?? ownerParty.displayName,
-        partyInitials: ownerParty.initials,
-        colorHex: ownerParty.colorHex,
-        isOwnParty: isOwnedByMe,
-        isGroupItem: true,
-        isEditable: isOwnedByMe && canEdit,
-      ));
+      result.add(_groupItem<Activity>(ref, ga, activeTrip, group, canEdit));
     }
   }
 
@@ -433,19 +455,7 @@ final lensScopedFlightsProvider = Provider<List<ScopedItem<Flight>>>((ref) {
     for (final gf in groupFlights) {
       final appliesToAny = selectedIds.any((tid) => gf.appliesToParty(tid));
       if (!appliesToAny) continue;
-      final ownerTripId = gf.ownerTripId ?? gf.tripId;
-      final ownerParty = _resolvePartyMeta(ownerTripId, activeTrip, group);
-      final isOwnedByMe = ownerTripId == activeTrip.id;
-      result.add(ScopedItem<Flight>(
-        item: gf,
-        sourceTripId: ownerTripId,
-        partyName: gf.ownerPartyName ?? ownerParty.displayName,
-        partyInitials: ownerParty.initials,
-        colorHex: ownerParty.colorHex,
-        isOwnParty: isOwnedByMe,
-        isGroupItem: true,
-        isEditable: isOwnedByMe && canEdit,
-      ));
+      result.add(_groupItem<Flight>(ref, gf, activeTrip, group, canEdit));
     }
   }
 
@@ -488,19 +498,7 @@ final lensScopedStaysProvider = Provider<List<ScopedItem<Stay>>>((ref) {
     for (final gs in groupStays) {
       final appliesToAny = selectedIds.any((tid) => gs.appliesToParty(tid));
       if (!appliesToAny) continue;
-      final ownerTripId = gs.ownerTripId ?? gs.tripId;
-      final ownerParty = _resolvePartyMeta(ownerTripId, activeTrip, group);
-      final isOwnedByMe = ownerTripId == activeTrip.id;
-      result.add(ScopedItem<Stay>(
-        item: gs,
-        sourceTripId: ownerTripId,
-        partyName: gs.ownerPartyName ?? ownerParty.displayName,
-        partyInitials: ownerParty.initials,
-        colorHex: ownerParty.colorHex,
-        isOwnParty: isOwnedByMe,
-        isGroupItem: true,
-        isEditable: isOwnedByMe && canEdit,
-      ));
+      result.add(_groupItem<Stay>(ref, gs, activeTrip, group, canEdit));
     }
   }
 
@@ -618,11 +616,9 @@ final lensEffectiveDateWindowProvider = Provider<EffectiveDateWindow?>((ref) {
   final selectedIds = ref.watch(effectiveLensTripIdsProvider);
   for (final tid in selectedIds) {
     if (tid == activeTrip.id) continue;
-    final peerTrip = ref.watch(peerTripProvider(tid)).value;
-    if (peerTrip != null) {
-      includeDate(peerTrip.startDate);
-      includeDate(peerTrip.endDate);
-    }
+    final party = ref.watch(activeGroupProvider).value?.partyTrips[tid];
+    if (party?.tripStartDate case final start?) includeDate(start);
+    if (party?.tripEndDate case final end?) includeDate(end);
   }
 
   // Expand dates for any active Group Items or visible peer items in current lens
