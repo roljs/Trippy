@@ -21,6 +21,29 @@ The system SHALL ask the creator of a Group Trip whether each traveler plans the
 - **WHEN** the owner of a self-managed group adds a traveler
 - **THEN** a coordinated trip is created for them and all other trips stay as they are
 
+### Requirement: Coordinator who travels too
+The system SHALL ask whoever creates a coordinated Group Trip whether they travel too, without assuming an answer, and let them choose a new trip, one of their own trips that is in no group, or no trip. Their trip SHALL be created or linked together with the group. It SHALL stay theirs: co-managers see only what it shares with the group.
+
+#### Scenario: New trip
+- **WHEN** the coordinator chooses `Yes, with a new trip`
+- **THEN** the group starts with a trip of theirs that has the group's name, destination and dates
+
+#### Scenario: Existing trip
+- **WHEN** the coordinator chooses `Yes, with one of my trips` and picks one
+- **THEN** that trip is in the group with its own dates and plans, and the group's dates that were entered stay
+
+#### Scenario: Only planning
+- **WHEN** the coordinator chooses `No, I only plan`
+- **THEN** the group has only the trips of the travelers, and they can add their own later
+
+#### Scenario: No answer
+- **WHEN** the coordinator continues without an answer, or without picking the trip
+- **THEN** the system asks for it and creates nothing
+
+#### Scenario: No trip to choose from
+- **WHEN** the coordinator has no trip that can join the group
+- **THEN** only a new trip and no trip are offered
+
 ### Requirement: Trips created from traveler names
 The system SHALL create one trip in the group for each traveler or set of travelers who share a trip, with the group's destination and dates. A name SHALL be enough; emails SHALL be optional and can be added later. The group owner SHALL own these trips, also when a co-manager adds them, and their plans SHALL start as Private.
 

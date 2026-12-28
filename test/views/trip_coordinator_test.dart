@@ -152,6 +152,7 @@ void main() {
         await pump(tester, opener(), size: size);
         await details(tester);
         await tapKey(tester, 'mode_coordinated');
+        await tapKey(tester, 'traveling_no');
         await tapKey(tester, 'create_group_submit_button');
         await enter(tester, 'traveler_name_field', 'Kim & Jo');
         await enter(tester, 'traveler_email_field', 'kim@example.com');
@@ -200,6 +201,7 @@ void main() {
     await pump(tester, opener());
     await details(tester);
     await tapKey(tester, 'mode_coordinated');
+    await tapKey(tester, 'traveling_newTrip');
     await tapKey(tester, 'create_group_submit_button');
     for (final name in ['Maya', 'Leo']) {
       await enter(tester, 'traveler_name_field', name);
@@ -212,7 +214,82 @@ void main() {
     await tapKey(tester, 'create_traveler_trips');
     expect(key('trips_ready'), findsOneWidget);
     final groups = await now(tester, repo.watchGroupsForUser(me));
-    expect(groups.single.partyTrips, hasLength(2));
+    // The coordinator's own trip is there once, too
+    expect(groups.single.partyTrips, hasLength(3));
+    final trips = await now(tester, repo.watchTripsForUser(me));
+    expect(trips.where((t) => t.groupId == groups.single.id), hasLength(3));
+    expect(trips.where((t) => t.title == 'Lisbon in May'), hasLength(3));
+  });
+
+  group('the coordinator travels too:', () {
+    Future<TripGroup> createWithLeo(WidgetTester tester) async {
+      await tapKey(tester, 'create_group_submit_button');
+      expect(key('own_trip_row'), findsOneWidget);
+      await enter(tester, 'traveler_name_field', 'Leo');
+      await tapKey(tester, 'create_traveler_trips');
+      expect(key('own_trip_ready'), findsOneWidget);
+      await tapKey(tester, 'start_planning');
+      return (await now(tester, repo.watchGroupsForUser(me))).single;
+    }
+
+    testWidgets('nothing goes on without an answer', (tester) async {
+      for (final t in await now(tester, repo.watchTripsForUser(me))) {
+        await repo.deleteTrip(t.id);
+      }
+      await pump(tester, opener());
+      await details(tester);
+      await tapKey(tester, 'mode_coordinated');
+      expect(key('traveling_error'), findsNothing);
+      // No trip of theirs could join
+      expect(key('traveling_existingTrip'), findsNothing);
+      await tapKey(tester, 'create_group_submit_button');
+      expect(key('traveling_error'), findsOneWidget);
+      expect(key('traveler_name_field'), findsNothing);
+    });
+
+    testWidgets('with a new trip, which stays their own', (tester) async {
+      await pump(tester, opener());
+      await details(tester);
+      await tapKey(tester, 'mode_coordinated');
+      await tapKey(tester, 'traveling_newTrip');
+      final group = await createWithLeo(tester);
+      final own = group.partyTrips.values
+          .singleWhere((p) => p.displayName == 'Alex Reed');
+      final mine = await trip(own.tripId);
+      expect(mine.title, 'Lisbon in May');
+      expect(mine.startDate, group.startDate);
+      expect(mine.isCoordinated, isFalse);
+      expect(mine.ownerId, me);
+      expect(group.partyTrips, hasLength(2));
+      expect(find.textContaining('Your party'), findsOneWidget);
+    });
+
+    testWidgets('with one of their trips, which keeps its dates',
+        (tester) async {
+      await repo.createTrip(buildTrip('mine', me));
+      final before = await trip('mine');
+      await pump(tester, opener());
+      await details(tester);
+      await tapKey(tester, 'mode_coordinated');
+      await tapKey(tester, 'traveling_existingTrip');
+      await tapKey(tester, 'create_group_submit_button');
+      expect(key('traveler_name_field'), findsNothing);
+      await tapKey(tester, 'own_trip_field');
+      await tester.tap(find.text(before.title).last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Private'));
+      await tester.tap(find.text('Private'));
+      await tester.pumpAndSettle();
+      final group = await createWithLeo(tester);
+      final after = await trip('mine');
+      expect(after.groupId, group.id);
+      expect(after.startDate, before.startDate);
+      expect(after.endDate, before.endDate);
+      expect(after.groupDefaultVisibility, GroupVisibilityDefault.private);
+      expect(group.title, 'Lisbon in May');
+      expect(group.startDate, isNot(before.startDate));
+      expect(group.partyTrips, hasLength(2));
+    });
   });
 
   testWidgets('a guest signs in first and keeps what they entered',
@@ -222,6 +299,12 @@ void main() {
     await details(tester);
     await tapKey(tester, 'mode_coordinated');
     expect(key('coordinator_sign_in_note'), findsOneWidget);
+    expect(find.text('Are you traveling too?'), findsNothing);
+    await tapKey(tester, 'create_group_submit_button');
+    // Now that they have a name and trips, they are asked
+    expect(find.text('Are you traveling too?'), findsOneWidget);
+    expect(key('traveling_error'), findsNothing);
+    await tapKey(tester, 'traveling_no');
     await tapKey(tester, 'create_group_submit_button');
     expect(find.text('Travelers'), findsOneWidget);
     expect(find.textContaining('in Lisbon'), findsOneWidget);

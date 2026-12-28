@@ -22,6 +22,8 @@ Every task also requires `flutter analyze` without issues and its tests passing.
 - [x] 2.4 Accepting a prepared trip, leaving it, removing a person, and "On this trip"; widget tests
 - [x] 2.5 Opt-in when joining and in the group, ending it, and making a traveler the owner; widget tests
 
+- [x] 2.6 Ask the coordinator of a new group whether they travel too, with a new or an existing trip, in the app and for assistants; widget, MCP and rules tests
+
 ## 3. Co-managers
 
 - [x] 3.1 Invite, accept, remove and hand over the group; widget and rules tests, including an expired and a used invitation

@@ -39,12 +39,12 @@ String _noGroupMessage(String code) =>
 
 /// A trip with the name, place and dates of a group
 Trip _tripLikeGroup(WidgetRef ref, String title, String destination,
-    DateTime start, DateTime end) {
+    DateTime start, DateTime end, {String? id}) {
   final userId = ref.read(currentUserIdProvider);
   final home = ref.read(userHomeLocationProvider) != null ? 'Home' : null;
   final now = DateTime.now();
   return Trip(
-    id: const Uuid().v4(),
+    id: id ?? const Uuid().v4(),
     title: title,
     destination: destination,
     startDate: start,
@@ -92,6 +92,9 @@ mixin _Action<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       ];
 }
 
+/// Whether whoever coordinates a new group travels too, and on which trip
+enum _Traveling { newTrip, existingTrip, no }
+
 /// A new group, with or without a trip in it
 class CreateGroupTripDialog extends ConsumerStatefulWidget {
   const CreateGroupTripDialog({super.key});
@@ -118,8 +121,14 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
   bool _coordinates = false;
   bool _choosingTravelers = false;
 
-  /// Stays the same when creating is tried again
-  TripGroup? _coordinated;
+  /// Null until the coordinator answers
+  _Traveling? _traveling;
+  bool _checked = false;
+
+  /// These stay the same when creating is tried again.
+  final _groupId = 'grp_${const Uuid().v4().substring(0, 8)}';
+  final _ownTripId = const Uuid().v4();
+  bool _triedToCreate = false;
 
   @override
   void initState() {
@@ -137,30 +146,40 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
   }
 
   Future<void> _continue({bool withApple = false}) async {
+    final guest = _guest;
+    setState(() => _checked = !guest);
     if (!_form.currentState!.validate()) return;
     if (!_coordinates) return _create();
-    if (_guest &&
-        !await (withApple ? signInWithApple : signInWithGoogle)(
-            context, ref)) {
+    if (guest) {
+      if (!await (withApple ? signInWithApple : signInWithGoogle)(
+          context, ref)) {
+        return;
+      }
+      if (!mounted) return;
+      if (_ownName.text.trim().isEmpty) _ownName.text = ownName(ref);
+      // Their account may have other trips
+      setState(() => _trip = null);
       return;
     }
-    if (!mounted) return;
-    if (_ownName.text.trim().isEmpty) _ownName.text = ownName(ref);
-    setState(() => _choosingTravelers = _ownName.text.trim().isNotEmpty);
+    if (_traveling == null ||
+        _traveling == _Traveling.existingTrip && _trip == null) {
+      return;
+    }
+    setState(() => _choosingTravelers = true);
   }
 
   Future<TripGroup> _createCoordinated() async {
     final repo = ref.read(tripRepositoryProvider);
     final userId = ref.read(currentUserIdProvider);
     final now = DateTime.now();
-    final before = _coordinated;
     // The answer may have been lost, not the group
-    if (before != null) {
-      final saved = await repo.getTripGroup(before.id).catchError((_) => null);
+    if (_triedToCreate) {
+      final saved = await repo.getTripGroup(_groupId).catchError((_) => null);
       if (saved != null) return saved;
     }
-    final group = _coordinated ??= TripGroup(
-      id: 'grp_${const Uuid().v4().substring(0, 8)}',
+    _triedToCreate = true;
+    final group = TripGroup(
+      id: _groupId,
       title: _title.text.trim(),
       destination: _destination.text.trim(),
       startDate: _start!,
@@ -178,7 +197,19 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
       updatedAt: now,
     );
     return repo
-        .createTripGroup(group: group)
+        .createTripGroup(
+          group: group,
+          initialPartyTrip: switch (_traveling) {
+            _Traveling.newTrip => _tripLikeGroup(ref, group.title,
+                group.destination, group.startDate, group.endDate,
+                id: _ownTripId),
+            _Traveling.existingTrip => _trip,
+            _ => null,
+          },
+          partyDisplayName: _ownName.text.trim(),
+          partyColorHex: _party.color,
+          defaultVisibility: _party.visibility,
+        )
         .timeout(const Duration(seconds: 20));
   }
 
@@ -194,8 +225,11 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
   void _choose(Trip? trip) => setState(() {
         _trip = trip;
         if (trip == null) return;
-        _start = trip.startDate;
-        _end = trip.endDate;
+        // The coordinator's own trip may be shorter than that of the others
+        if (!_coordinates || _start == null || _end == null) {
+          _start = trip.startDate;
+          _end = trip.endDate;
+        }
         if (_title.text.trim().isEmpty) _title.text = '${trip.title} (Group)';
         if (_destination.text.trim().isEmpty) {
           _destination.text = trip.destination;
@@ -232,6 +266,58 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
         if (mounted) Navigator.pop(context, group);
       });
 
+  /// Asks the coordinator whether they are one of the travelers.
+  List<Widget> _ownTripFields() {
+    final hasTrips =
+        ref.watch(linkableTripsProvider).isNotEmpty || _trip != null;
+    RowEntry answer(_Traveling value, IconData icon, String title,
+            String subtitle) =>
+        RowEntry(
+          key: ValueKey('traveling_${value.name}'),
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+          subtitleLines: 3,
+          selected: _traveling == value,
+          onTap: () => setState(() => _traveling = value),
+        );
+    return [
+      const GroupTitle('Are you traveling too?'),
+      RowBlock(children: [
+        answer(_Traveling.newTrip, Icons.add_rounded, 'Yes, with a new trip',
+            'Trippy makes one for you, with the group\'s destination and dates.'),
+        if (hasTrips)
+          answer(
+              _Traveling.existingTrip,
+              Icons.luggage_outlined,
+              'Yes, with one of my trips',
+              'It joins the group as it is, with its own dates and plans.'),
+        answer(_Traveling.no, Icons.edit_calendar_outlined,
+            'No, I only plan', 'You can add a trip of your own later.'),
+      ]),
+      if (_checked && _traveling == null)
+        Text('Choose whether you are traveling',
+            key: const ValueKey('traveling_error'),
+            style: TideText.detail.copyWith(color: context.tide.danger)),
+      if (_traveling == _Traveling.existingTrip)
+        _TripField(
+          key: const ValueKey('own_trip_field'),
+          label: 'Your trip',
+          trip: _trip,
+          error: _checked && _trip == null ? 'Choose a trip' : null,
+          onChanged: _choose,
+        ),
+      if (_traveling != null && _traveling != _Traveling.no) ...[
+        const GroupTitle('Your plans start as'),
+        PlansPrivacy(
+          value: _party.visibility,
+          text: 'The others see them. You can make any plan private later.',
+          onChanged: (v) => setState(() => _party.visibility = v),
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_choosingTravelers) {
@@ -240,6 +326,11 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
         destination: _destination.text.trim(),
         start: _start!,
         end: _end!,
+        own: switch (_traveling) {
+          _Traveling.newTrip => (name: _ownName.text.trim(), trip: null),
+          _Traveling.existingTrip => (name: _ownName.text.trim(), trip: _trip),
+          _ => null,
+        },
         group: _createCoordinated,
         onBack: () => setState(() => _choosingTravelers = false),
       );
@@ -321,6 +412,7 @@ class _CreateGroupTripDialogState extends ConsumerState<CreateGroupTripDialog>
                 validator: (v) =>
                     v == null || v.trim().isEmpty ? 'Enter your name' : null,
               ),
+            if (_coordinates && !guest) ..._ownTripFields(),
             if (guest)
               const NoteBanner(
                 key: ValueKey('coordinator_sign_in_note'),

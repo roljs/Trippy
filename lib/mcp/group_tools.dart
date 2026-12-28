@@ -182,6 +182,12 @@ class GroupTools {
     _checkDates(start, end);
     final drafts = _draftsIn(args, isNeeded: false);
     final ownTripId = store.idIn(args, 'tripId');
+    final newOwnTrip = args['newTripForUser'] == true;
+    if (newOwnTrip && ownTripId != null) {
+      throw const ToolProblem(
+          'Send either "tripId", for a trip the user has already, or '
+          '"newTripForUser".');
+    }
     if (mode == GroupMode.self && drafts.isNotEmpty) {
       throw const ToolProblem(
           'In a group where each traveler plans their own trip, people join '
@@ -197,7 +203,7 @@ class GroupTools {
       final own = ownTripId == null
           ? null
           : await store.tripIn({'tripId': ownTripId}, TripAction.editPlans);
-      final name = mode == GroupMode.coordinated || own != null
+      final name = mode == GroupMode.coordinated || own != null || newOwnTrip
           ? await _ownName(args, mode)
           : '';
       final empty = TripGroup(
@@ -218,11 +224,23 @@ class GroupTools {
         createdAt: now,
         updatedAt: now,
       );
-      final link = own == null
+      final link = own == null && !newOwnTrip
           ? null
           : _orProblem(() => TripGroupLink.build(
                 group: empty,
-                trip: own.value,
+                trip: own?.value ??
+                    Trip(
+                      id: store.newId('', requestId, ['own']),
+                      title: title,
+                      destination: destination,
+                      startDate: start,
+                      endDate: end,
+                      ownerId: _me,
+                      inviteCode: CodeGenerator.generateInviteCode(prefix: 'TRP'),
+                      members: {_me: MemberRole.owner},
+                      createdAt: now,
+                      updatedAt: now,
+                    ),
                 partyDisplayName: name,
                 partyColorHex: kGroupPartyColorPalette.first,
                 defaultVisibility: GroupVisibilityDefault.shared,
@@ -233,7 +251,13 @@ class GroupTools {
         StoreWrite.create('trip_groups/${group.id}', group.toMap()),
         StoreWrite.set('group_invites/${group.inviteCode}',
             group.toInvitePreview().toMap()),
-        if (link != null) store.saveTrip(own!, link.trip),
+        if (link != null)
+          own != null
+              ? store.saveTrip(own, link.trip)
+              : StoreWrite.create(
+                  'trips/${link.trip.id}',
+                  GroupStore.tripData(
+                      link.trip.copyWith(lastModifiedSource: 'mcp'))),
       ])) {
         throw const ToolProblem(
             'The group could not be created, and nothing was changed. Try '

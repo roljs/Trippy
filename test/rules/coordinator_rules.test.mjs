@@ -101,6 +101,17 @@ test('group: an account creates a coordinated one, a guest does not', async () =
   await ok(commit('alex', set(G, own)));
 });
 
+for (const exists of [false, true]) {
+  test(`group: a coordinator starts one with ${exists ? 'a trip they have' : 'a new trip'}`, async () => {
+    const own = trip('own', 'alex');
+    if (exists) await admin(set('trips/own', own));
+    const g = group([own], { coordinators: people('alex') });
+    await ok(commit('alex', set(G, g), set(`group_invites/${g.inviteCode}`, invite(g)),
+      set('trips/own', { ...own, ...linkFields('g', g.memberUserIds) })));
+    assert.equal((await read('trips/own')).groupId, 'g');
+  });
+}
+
 for (const uid of ['alex', 'bea']) {
   test(`travelers: ${uid} adds one, with an email that only coordinators read`, async () => {
     const kim = coordinated('kim', 'alex', { joined: { kim: 't1' } });
